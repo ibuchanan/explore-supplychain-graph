@@ -94,6 +94,10 @@ through the disconnected connector.
 
 ## Documentation
 
+- [Demo flow](docs/tutorials/demo-flow.md): presenter runbook for the current
+  local rehearsal and the future two-site pilot, with explicit evidence gates.
+- [End-user acceptance checklist](docs/how-to/user-acceptance-checklist.md):
+  repeatable checks, expected outcomes, evidence, feedback, and pilot decisions.
 - [Development guide](DEVELOPMENT.md): edit/check loop, contracts, authentication,
   cloud-test boundaries, and troubleshooting.
 - [Admin connection guide](docs/how-to/how-to.md): create and verify UI setup.

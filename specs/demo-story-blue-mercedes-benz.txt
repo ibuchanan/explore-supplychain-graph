@@ -1,0 +1,150 @@
+BLUE SITE DEMO DATA GENERATION BRIEF — MERCEDES-BENZ VEHICLE INTEGRATION
+
+Purpose
+Create synthetic Jira Software demo data for a Forge app demonstration on the blue site. The app exports an eligible Jira Epic as Workdown: Markdown with YAML frontmatter, the parent Epic description, and included child issue titles. Child descriptions, comments, and live Jira link behavior are not the focus. This brief is for generating data only. It is not an execution script, not a deployment instruction, and not a request to write to any real customer site.
+
+Safety boundaries
+All program details below are invented for demo use. Mercedes-Benz and Schaeffler are used only as recognizable company names for a fictional shared program named AURORA E48. Do not create real employee names, real emails, real URLs, VINs, customer records, credentials, transport records, confidential engineering data, or claims of an actual partnership. Use invented role names and invented people only. Keep all issues synthetic and unrestricted inside the demo workspace. Do not hardcode numeric issue IDs, custom-field IDs, tenant IDs, cloud IDs, retained sequence values, graph acceptance IDs, or publication receipts. Do not imply Jira mirroring or native cross-site issue sharing.
+
+Site role
+Blue represents Mercedes-Benz vehicle integration. Blue owns the vehicle integration gate, cockpit readiness story, vehicle-level risk register, and release narrative. Green, created by another agent, will represent supplier validation readiness for Schaeffler. Blue can reference supplier status narratively, but must not depend on real cross-site Jira links or remote document receipts.
+
+Suggested projects
+Create two company-managed Jira Software projects if the data tool asks for project shape:
+- MBVI — Mercedes-Benz Vehicle Integration
+- MBVR — Mercedes-Benz Validation Readiness
+These are seed suggestions, not preexisting IDs. Use normal Jira Software issue types such as Epic, Story, Task, Bug, and Spike. Use company-managed workflow statuses, for example Backlog, Selected for Development, In Progress, In Review, Blocked, Done. Keep dates coherent across January to March 2027.
+
+Shared program anchors
+Program name: AURORA E48.
+Shared traceability package: AURORA-E48-IF07.
+Interface revision: C.
+Sample batch: S17.
+Release gate date: 2027-03-19.
+Supplier narrative: Schaeffler validates an electric drive bearing cartridge; blue consumes readiness signals for vehicle integration. Treat supplier readiness as a referenced external input, not as a live linked Jira dependency.
+
+Overall story arc
+The vehicle integration team is preparing a March 2027 gate for a fictional electric drive pilot. Blue must prove that the interface package AURORA-E48-IF07 revision C is ready for vehicle-level integration using sample batch S17. The work should feel like a real delivery program: requirements alignment in January, prototype fit checks in late January, software and diagnostic integration in February, evidence review in early March, and a release gate decision on 2027-03-19. The narrative should stay optimistic but believable, with normal friction around evidence completeness, timing, and ownership.
+
+Hero Epic
+Project: MBVI
+Issue type: Epic
+Summary: AURORA E48 vehicle integration gate for IF07 revision C
+Status: In Progress
+Target dates: 2027-01-08 to 2027-03-19
+Owner role: Vehicle integration lead
+Description guidance:
+This is the main Epic for the demo. It should contain the exact parent search phrase amber bridge readiness window once in the Epic description and nowhere else in the generated blue data. The Epic description should explain that Mercedes-Benz vehicle integration is coordinating the blue-site readiness gate for AURORA-E48-IF07 revision C, using sample batch S17 and the 2027-03-19 gate as the visible milestone. The text should mention that Workdown export is expected to capture the parent description and the included child titles, so the demo can search for a parent-only phrase and then a child-title-only phrase inside the same exported document. Do not claim child comments or child descriptions are exported.
+Acceptance criteria for the Epic:
+- Vehicle integration readiness narrative is complete and internally consistent.
+- All child titles needed for the export demo are present under this Epic.
+- The exact interface package, revision, sample batch, and gate date appear in the parent description.
+- The parent-only search phrase appears exactly once in this Epic description.
+- No synthetic issue claims native cross-site Jira synchronization, source ACL replication, or Rovo Chat verification.
+Suggested labels: aurora-e48, blue-site, workdown-demo, vehicle-integration, if07-revc, batch-s17.
+
+Hero Epic children
+Create 11 to 13 child issues under the hero Epic. Keep the titles crisp and unique because titles are included by Workdown. Use the listed search-title child exactly once; do not repeat its phrase elsewhere in blue data.
+
+Suggested child issues for hero Epic:
+1. Story — Confirm IF07 revision C vehicle-side interface assumptions
+Status: Done
+Date: 2027-01-10 to 2027-01-17
+Acceptance: reviewed connector envelope, torque note, thermal note, and diagnostic handshake assumptions against AURORA-E48-IF07.
+Small comment idea: "Vehicle-side assumptions are ready for the January fit review; supplier validation remains a narrative input only."
+
+2. Task — Map S17 sample batch arrival into vehicle integration calendar
+Status: Done
+Date: 2027-01-13 to 2027-01-20
+Acceptance: calendar includes intake check, bench preparation, vehicle fit slot, and contingency day before diagnostics.
+Small comment idea: "Calendar now separates physical intake from software diagnostic prep."
+
+3. Task — silent orbit bearing check
+Status: In Review
+Date: 2027-01-22 to 2027-02-03
+Acceptance: confirms the demonstration child-title phrase is attached to the hero Epic; checks that the bearing cartridge readiness review is represented without confidential measurements.
+Small comment idea: "Use this title as the child-title search proof; do not duplicate the phrase elsewhere."
+
+4. Story — Align vehicle diagnostics handshake for AURORA-E48-IF07
+Status: In Progress
+Date: 2027-01-30 to 2027-02-13
+Acceptance: diagnostic startup, degraded-mode message, and service-screen wording are documented for the demo.
+Small comment idea: "Handshake path is stable enough for the demo; remaining work is wording cleanup."
+
+5. Bug — Resolve dashboard readiness badge flicker on S17 intake view
+Status: Selected for Development
+Date: 2027-02-06 to 2027-02-16
+Acceptance: badge remains stable across refresh, archived mock data is ignored, and no live telemetry claim is shown.
+Small comment idea: "Keep the bug mundane and visual; no vehicle safety implication."
+
+6. Story — Prepare integration evidence summary for release gate review
+Status: In Progress
+Date: 2027-02-10 to 2027-02-24
+Acceptance: summary references fit, diagnostics, readiness risk, and open questions for the 2027-03-19 gate.
+Small comment idea: "Evidence summary should read like a planning artifact, not a certified engineering record."
+
+7. Spike — Compare revision B notes against revision C demo deltas
+Status: Done
+Date: 2027-02-01 to 2027-02-07
+Acceptance: captures three fictional deltas: connector orientation wording, diagnostic timeout language, and readiness badge copy.
+Small comment idea: "Historical comparison is synthetic and only helps the story feel traceable."
+
+8. Task — Draft operator briefing for integration bay walkthrough
+Status: Backlog
+Date: 2027-02-20 to 2027-03-03
+Acceptance: briefing explains program name, batch, interface revision, current risk, and who attends the gate.
+Small comment idea: "Keep the briefing suitable for a demo audience."
+
+9. Story — Capture vehicle-side risk burndown before March gate
+Status: In Progress
+Date: 2027-02-17 to 2027-03-10
+Acceptance: risk table contains evidence gap, schedule confidence, diagnostic wording, and supplier-readiness narrative fields.
+Small comment idea: "Risk table is local to blue and does not represent supplier system data."
+
+10. Task — Reconcile mock release checklist wording with Workdown export
+Status: Selected for Development
+Date: 2027-02-25 to 2027-03-08
+Acceptance: checklist wording does not promise comments, logs, or child descriptions are included in exported Workdown.
+Small comment idea: "The checklist should match the actual app behavior."
+
+11. Story — Finalize source Epic description for publication demo
+Status: In Review
+Date: 2027-03-02 to 2027-03-13
+Acceptance: parent description contains the right program anchors and does not contain generated secrets or real contact details.
+Small comment idea: "This is the final source narrative that the source URL should open from Search."
+
+12. Task — Prepare gate-day readout for AURORA E48 blue site
+Status: Backlog
+Date: 2027-03-11 to 2027-03-19
+Acceptance: readout summarizes what passed, what is deferred, and what still depends on narrative supplier readiness.
+Small comment idea: "End with a credible green/yellow decision, not a perfect all-clear."
+
+Additional blue Epics
+Create four supporting Epics so the data set looks like a modest program, but keep them secondary. The hero Epic should be the obvious one to export.
+
+Supporting Epic 1
+Project: MBVI
+Issue type: Epic
+Summary: AURORA E48 integration bay readiness for S17 intake
+Status: In Progress
+Target dates: 2027-01-05 to 2027-02-10
+Description: Prepare the fictional integration bay for sample batch S17. Include tooling reservations, intake checklist ownership, and demo-safe documentation. Do not include the parent search phrase or the child-title search phrase.
+Children:
+- Task — Reserve integration bay slot for S17 intake, status Done, dates 2027-01-05 to 2027-01-09.
+- Story — Build non-confidential intake checklist for bearing cartridge mock, status In Progress, dates 2027-01-11 to 2027-01-25.
+- Task — Confirm demo-safe signage for AURORA E48 walkthrough, status Selected for Development, dates 2027-01-20 to 2027-02-02.
+- Bug — Intake board shows stale batch tag after refresh, status Backlog, dates 2027-02-03 to 2027-02-10.
+
+Supporting Epics 2-4
+Keep these secondary to the hero Epic.
+
+2) MBVI Epic — AURORA E48 diagnostics and cockpit readiness narrative. Status Selected for Development, dates 2027-01-18 to 2027-03-01. Children: write cockpit readiness copy for IF07 revision C; fix mock cockpit tile truncation; review diagnostic wording with vehicle integration lead.
+
+3) MBVR Epic — AURORA E48 readiness review board for blue stakeholders. Status In Progress, dates 2027-02-01 to 2027-03-17. Children: define local readiness rubric for AURORA-E48-IF07; prepare revision C decision notes; capture final blue recommendation. The board is local to blue; supplier Jira work is not live linked.
+
+4) MBVR Epic — AURORA E48 Workdown demonstration readiness. Status In Progress, dates 2027-02-12 to 2027-03-19. Children: select hero Epic; verify child titles in exported Workdown; draft fallback talk track if publication status is delayed.
+
+People, comments, and demo checks
+Use invented display names only: Rowan Voss, Ari Keller, Morgan Vale, Jules Hart, Casey Noor, Finley Park, Taylor Quinn. Do not assign pronouns. Comments may add texture but are not exported. Preflight blue development-loopback only. Use workdown.export, exchange.start, publication.status, and Search Type Document. Do not deploy, install, mirror Jira, create cross-site receipts, fabricate graph acceptance logs, promise ACL replication, verify native Rovo Chat, create a local Workdown viewer, or claim source deletion withdrawal. Expected result: five Epics and about twenty to twenty-five children, all synthetic and demo-safe.
+
+Tone: credible, concise, traceable, and safe to paste in. Prefer hierarchy and dates over engineering depth. Keep the hero Epic obvious, and do not duplicate either search phrase in summaries, comments, labels, or supporting issue bodies. Keep evidence fictional and locally scoped.

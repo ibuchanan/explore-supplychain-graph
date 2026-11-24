@@ -1,0 +1,111 @@
+GREEN Schaeffler demo-data generation brief
+
+Purpose
+Create synthetic Jira demo data for the GREEN Schaeffler supplier side of fictional AURORA E48, to paste into an AI-driven Jira developer-site demo data tool. Show a supplier team preparing a curated Epic Workdown using today's development-only loopback export, while staying ready for a future cross-site demo once real delivery exists.
+
+Use only fictional, unrestricted, approved demo content. Do not use real employees, secrets, VINs, drawings, measured claims, real Schaeffler programs, or actual partnership claims. AURORA E48 is invented. Mercedes-Benz BLUE is a fictional vehicle integration workspace; Schaeffler GREEN is a fictional supplier workspace validating an electric drive bearing cartridge.
+
+Present-day product truth to respect
+The current Forge app supports development-only loopback: Epic Workdown export to retained document, acknowledged Teamwork Graph publication, then Rovo Search Type Document visibility. Children are title snapshots, not descriptions, and refresh only when the source Epic changes or exchange.start runs. Source Jira ACLs are not replicated; destination document visibility is workspace-wide. Current results open the source Epic, not a local viewer. Real site-to-site delivery is not implemented.
+
+Future design truth to respect
+Describe cross-site delivery only as aspirational and simulated. Peer Connection is mutually authorized by both site admins. A source project admin starts an ongoing Exchange for one Epic. Reverse flow requires separate connection and exchange. The recipient gets read-only document-style workdown content. The app does not mirror issues, mutate Jira, or auto-route work. Optional destination-owned incoming webhook automation is planned, not live, and not a native Forge app event. RetainedSequence and publishedSequence mean retained publication was accepted; they are not Search proof, receipt proof, or action proof. Do not invent future receipt, status, action, or transport records.
+
+Common program anchors
+Program: AURORA E48.
+Package: AURORA-E48-IF07.
+Interface revision: C.
+Sample batch: S17.
+Gate: 2027-03-19.
+Timeline: Jan-Mar 2027.
+BLUE owns Mercedes-Benz vehicle integration gate and acceptance constraints.
+GREEN owns Schaeffler supplier validation, endurance evidence, industrial readiness, and curated package.
+
+Search phrases
+Hero GREEN parent Epic must contain exact phrase copper lantern validation corridor in summary or description, unique to parent and absent from child titles.
+Include one child issue title with exact phrase silver reed endurance review, unique to that title and not repeated in generated parent text or elsewhere.
+Do not use BLUE phrases amber bridge readiness window or silent orbit bearing check in any GREEN issue, description, comment, label, component, or criterion.
+
+Suggested GREEN projects
+Use company-managed software project style data; keys are suggestions, not existing-project claims.
+SCAV - Supplier Cartridge Acceptance Validation: main source project for supplier validation and source-owned Epic Workdown export.
+SCAI - Supplier Cartridge Industrialization Readiness: manufacturing readiness for packaging, inspection, and pilot-line handoff.
+
+Recommended issue shape
+Generate about five Epics across SCAV and SCAI and twenty to twenty-five child issues total. Use statuses such as To Do, In Progress, In Review, Blocked, Ready for Gate, and Done. Use semantic fields: Start date, Target gate date, Interface revision, Sample batch, Shared package, Validation lane, Evidence owner role, Intended sharing level. Do not use numeric custom-field IDs. Use readable labels such as aurora-e48, if07, rev-c, batch-s17, supplier-validation, loopback-rehearsal, future-peer-connection, sanitized-demo.
+
+Epic 1, SCAV source hero Epic
+Summary idea: Curate supplier validation package for AURORA-E48-IF07 Rev C batch S17. Include the parent phrase copper lantern validation corridor exactly once. This safe-share Epic says GREEN owns supplier readiness evidence and prepares a curated Epic Workdown for isolated loopback today and future Peer Connection later. Disclose that destination readers without source access cannot rely on the source Jira link because current results open the source Epic and no local destination viewer exists. Include package, Rev C, S17, gate 2027-03-19, and why child titles must be meaningful because export includes titles, not descriptions.
+
+Child issue ideas under Epic 1
+1. Assemble IF07 Rev C evidence index for S17 handoff.
+2. silver reed endurance review for IF07 S17 supplier package.
+3. Confirm sanitized title vocabulary for cross-site search rehearsal.
+4. Record boundary between GREEN validation and BLUE vehicle gate.
+5. Rehearse exchange.start after child title updates.
+6. Verify retainedSequence and publishedSequence are not Search proof.
+
+Epic 2, SCAV endurance and fit validation
+Summary idea: Validate electric drive bearing cartridge evidence for AURORA E48 supplier readiness. Keep descriptions fictional and qualitative; no torque, speed, heat, materials, tolerances, or proprietary methods. Show supplier-owned endurance review, cartridge fit evidence, revision comparison, batch S17 accountability, and readiness narrative. State that BLUE owns vehicle acceptance constraints and any Mercedes to Schaeffler exchange needs separate authorization.
+
+Child issue ideas under Epic 2
+1. Compare IF07 Rev B to Rev C assumption changes.
+2. Prepare batch S17 sample table with synthetic identifiers.
+3. Draft endurance summary for read-only recipient review.
+4. Mark questions needing BLUE-owned vehicle context exchange.
+5. Capture nonblocking fit-check notes for March gate.
+
+Epic 3, SCAV authorization and disclosure design
+Summary idea: Prepare admin authorization narrative for directional Peer Connection demo. Show both site admins authorize a connection, the source project admin starts an ongoing Epic Exchange, and reverse exchange is separate. Avoid automatic bidirectional sync, Jira issue mirroring, copied comments, or direct Jira mutation. Include loopback limits and future disclosure text.
+
+Child issue ideas under Epic 3
+1. Draft source-to-recipient authorization disclosure.
+2. Add reverse-flow disclaimer for BLUE constraints.
+3. Review workspace-visible document risk in script.
+4. Define no-source-access reading caveat.
+5. Prepare simulated connection checklist without receipts.
+
+Epic 4, SCAI industrial readiness
+Summary idea: Align pilot-line and inspection readiness for IF07 Rev C batch S17, separate from cross-site transport. Include packaging traveler review, inspection readiness, sample handling, gate staging, and supplier-owned internal actions. Industrialization may consume the curated workdown locally, but claim no automatic project routing.
+
+Child issue ideas under Epic 4
+1. Prepare pilot-line traveler update for IF07 Rev C.
+2. Confirm inspection readiness with synthetic labels.
+3. Schedule internal review before 2027-03-19 gate.
+4. Create manual follow-up tasks from read-only workdown.
+5. Document webhook as planned, optional, not live.
+
+Epic 5, SCAI demo operations and freshness
+Summary idea: Practice repeated local deliveries and demo-reset hygiene. Test that the same source Epic can refresh without implying duplicate destination effects. Include freshest version id and sequence in criteria, while stating later destination automation owns idempotency and duplicate suppression. Search and deletion are noninstant and not guaranteed by publication acknowledgement.
+
+Child issue ideas under Epic 5
+1. Re-run loopback publish after child title updates.
+2. Note noninstant Rovo Search indexing in presenter checklist.
+3. Capture deletion caveat for cleanup rehearsal.
+4. Record duplicate-effect risk as destination automation duty.
+5. Prepare reset checklist for synthetic GREEN data.
+
+Comment style
+Add realistic comments from role names only, not personal names: Supplier validation lead, Program coordinator, Site admin, Industrial readiness owner, Demo operator, Security reviewer. Comments coordinate dependencies and demo constraints: future recipient sees read-only workdown, child titles carry export meaning, and reverse BLUE-to-GREEN constraints require separate authorization. Never claim Mercedes remote ingestion, remote receipt, or Rovo Search proof. Keep comments short; dates may fall in Jan-Mar 2027.
+
+Acceptance criteria themes
+For the hero Epic, verify the parent phrase is searchable, the child phrase appears only in one child title, shared tokens AURORA-E48-IF07, Rev C, S17, and 2027-03-19 are present, and descriptions disclose loopback limits. State retainedSequence and publishedSequence mean publication acceptance only, not Search, recipient, or action proof. Repeated deliveries should carry freshest version id plus sequence so a future destination webhook could reason about idempotency; the app does not guarantee downstream duplicate suppression.
+
+For authorization Epics, require separate source-to-recipient and recipient-to-source exchanges, site-admin Peer Connection authorization, source project admin Epic Exchange start, and no replicated source Jira ACLs. Disclose destination workspace visibility. Invent no foreign parent IDs, issue links, remote routing, or remote Jira mutations.
+
+For industrial readiness Epics, represent recipient-owned work as local manual tasks, not mirrored tasks. Label optional incoming webhook automation planned and not live. Any webhook payload task is a future design note, not an operational event.
+
+Data boundaries and identity model
+Use shared business identity terms: package, revision, batch, gate, source workspace, recipient workspace, source Epic, read-only workdown. Do not equate shared business identity with Jira identity. Do not create foreign parent keys, issue links, or remote status histories. Local-only examples like SCAV-101 or SCAI-210 are generated demo issues, not existing records. Express dependencies in plain language: GREEN waits for BLUE-owned vehicle constraints through a future separately authorized exchange. Do not encode fake remote issue keys.
+
+Present-day rehearsal narrative
+Say GREEN can rehearse today by exporting the hero Epic through isolated local loopback. That verifies source packaging, retained document content, acknowledgement wording, and Rovo Search Type Document discovery in development. It does not prove external delivery, remote authorization, destination display, deletion timing, or remote automation. Presenters should open the generated local Jira Epic for source context and treat Rovo Search as discovery only; current results open the source Epic.
+
+Future cross-site scenario narrative
+Show Schaeffler GREEN sharing supplier readiness to Mercedes-Benz BLUE. BLUE shares vehicle acceptance constraints back only through a second authorized exchange. GREEN cannot see BLUE source issues or mutate BLUE projects. BLUE receives no mirrored GREEN Jira issues. The future item is a read-only workdown document. Recipient-owned tasks are manual or destination-owned automation clearly marked planned and outside today's capability.
+
+Tone
+Make issue descriptions coherent and useful, like a supplier readiness program. Use concise engineering-program language without proprietary specifics. Emphasize safe sharing, disclosure, authorization direction, freshness, and search-test uniqueness. Avoid marketing language and do not imply live site-to-site transport.
+
+Output expectation for the demo-data tool
+Generate local GREEN Jira issues only: about five Epics and twenty to twenty-five children. Include summaries, descriptions, labels, roles, semantic fields, dependencies, and comments. Keep content synthetic. Make every child title self-contained because export includes title snapshots, not descriptions. Ensure hero parent and special child title distinguish by exact phrase search. Keep BLUE data as dependency planning, never ingested remote documents or successful cross-site operation.
