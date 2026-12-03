@@ -1,6 +1,30 @@
+import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import { onPeer, runSync } from "../src/index";
+import { onJiraChange } from "../src/jira-trigger";
 import { onRetry } from "../src/retry-trigger";
+
+vi.mock("../src/jira-event-adapter", () => ({
+  eventPrincipal: (accountId: string) => ({
+    accountId,
+    authorization: async (path: string) =>
+      fetch(`https://api.atlassian.com/rest/api/3/${path}`),
+  }),
+}));
+
+const transferDocument = `ari:cloud:jira:11111111-1111-4111-8111-111111111111:issue/10042`;
+const transferWorkdown = () =>
+  readFileSync(
+    new URL(
+      "./fixtures/workdown-export/epic-empty-description.workdown",
+      import.meta.url,
+    ),
+    "utf8",
+  ).replaceAll(
+    "00000000-0000-4000-8000-000000000001",
+    "11111111-1111-4111-8111-111111111111",
+  );
 
 vi.mock("@forge/events", async (original) => ({
   ...(await original<typeof import("@forge/events")>()),
@@ -11,6 +35,7 @@ vi.mock("@forge/events", async (original) => ({
 
 const forge = vi.hoisted(() => ({
   audit: vi.fn(),
+  setObjects: vi.fn(),
   setSecret: vi.fn(),
   getSecret: vi.fn(),
   set: vi.fn(),
@@ -37,12 +62,25 @@ vi.mock("@forge/api", async (original) => ({
       installationId:
         localCloud === sourceCloud
           ? "66666666-6666-4666-8666-666666666666"
-          : "99999999-9999-4999-8999-999999999999",
+          : destinationInstallation,
+    },
+    installation: {
+      ari: {
+        installationId:
+          localCloud === sourceCloud
+            ? "66666666-6666-4666-8666-666666666666"
+            : destinationInstallation,
+      },
+      contexts: [{ cloudId: localCloud }],
     },
     environmentType: "DEVELOPMENT",
   }),
   webTrigger: { getUrl: forge.getUrl },
   fetch: forge.peerFetch,
+}));
+vi.mock("@forge/teamwork-graph", async (original) => ({
+  ...(await original<typeof import("@forge/teamwork-graph")>()),
+  graph: { setObjects: forge.setObjects },
 }));
 vi.mock("@forge/kvs", async (original) => ({
   ...(await original<typeof import("@forge/kvs")>()),
@@ -54,10 +92,14 @@ vi.mock("@forge/kvs", async (original) => ({
 }));
 
 let localCloud = "11111111-1111-4111-8111-111111111111";
+const defaultDestinationInstallation = "99999999-9999-4999-8999-999999999999";
+let destinationInstallation = defaultDestinationInstallation;
 afterEach(() => {
   localCloud = sourceCloud;
+  destinationInstallation = defaultDestinationInstallation;
   vi.resetAllMocks();
   vi.unstubAllGlobals();
+  vi.unstubAllEnvs();
 });
 
 const sourceCloud = "11111111-1111-4111-8111-111111111111";
@@ -95,6 +137,215 @@ function rpc(method: string, params: unknown, id: number | null = 1) {
     { installContext: `ari:cloud:jira::site/${localCloud}` },
   );
 }
+
+function enableRealDelivery() {
+  vi.stubEnv(
+    "WORKDOWN_REAL_PEER_INSTALLATIONS",
+    `66666666-6666-4666-8666-666666666666,${destinationInstallation}`,
+  );
+}
+
+it("reads retained Workdown locally on an enabled incoming Peer Connection", async () => {
+  vi.stubEnv(
+    "WORKDOWN_REAL_PEER_INSTALLATIONS",
+    "66666666-6666-4666-8666-666666666666",
+  );
+  jiraAdmin(false);
+  localCloud = destination.cloudId;
+  const connection = "77777777-7777-4777-8777-777777777777";
+  const document = `ari:cloud:jira:${sourceCloud}:issue/10042`;
+  const workdown = readFileSync(
+    new URL(
+      "./fixtures/workdown-export/epic-empty-description.workdown",
+      import.meta.url,
+    ),
+    "utf8",
+  ).replaceAll("00000000-0000-4000-8000-000000000001", sourceCloud);
+  const key = createHash("sha256")
+    .update(JSON.stringify([localCloud, connection, "destination", document]))
+    .digest("hex");
+  forge.readEntity.mockImplementation(async (id: string) => {
+    if (id === connection)
+      return {
+        revision: "current",
+        payload: {
+          record: {
+            connectionId: connection,
+            direction: "incoming",
+            state: "active",
+            readiness: "confirmed",
+            credentialGeneration: 1,
+            peer: {
+              cloudId: sourceCloud,
+              environmentId: "33333333-3333-4333-8333-333333333333",
+              installationId: "66666666-6666-4666-8666-666666666666",
+            },
+            peerEndpoint: endpoint,
+          },
+        },
+      };
+    if (id === key) return { version: "12", payload: { document } };
+    if (id.startsWith(`${key}:`))
+      return {
+        version: "12",
+        payload: id.endsWith(":0")
+          ? Buffer.from(workdown).toString("base64")
+          : "",
+      };
+    return undefined;
+  });
+  const read = () => rpc("document.get", { connection, document });
+  expect(JSON.parse((await read()).body)).toMatchObject({
+    error: { code: -32010 },
+  });
+  enableRealDelivery();
+  const { result } = JSON.parse((await read()).body);
+  expect(result).toEqual({
+    connection,
+    document,
+    loopback: false,
+    updateSequenceNumber: 12,
+    workdown,
+  });
+  expect(forge.peerFetch).not.toHaveBeenCalled();
+});
+
+it("acknowledges the approved signed transfer and retains it for Destination readers", async () => {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-03T15:22:32.000Z"));
+  try {
+    jiraAdmin(false);
+    localCloud = destination.cloudId;
+    const connection = "77777777-7777-4777-8777-777777777777";
+    const document = transferDocument;
+    const workdown = transferWorkdown();
+    const path = "/public/synthetic-destination";
+    destinationInstallation = "88888888-8888-4888-8888-888888888888";
+    enableRealDelivery();
+    const storage = new Map<string, unknown>();
+    storage.set(connection, {
+      revision: "current",
+      payload: {
+        record: {
+          connectionId: connection,
+          direction: "incoming",
+          state: "active",
+          readiness: "confirmed",
+          credentialGeneration: 1,
+          peer: {
+            cloudId: sourceCloud,
+            environmentId: "33333333-3333-4333-8333-333333333333",
+            installationId: "66666666-6666-4666-8666-666666666666",
+          },
+          peerEndpoint:
+            "https://66666666-6666-4666-8666-666666666666.webtrigger.atlassian.app/public/synthetic-source",
+        },
+      },
+    });
+    forge.getUrl.mockResolvedValue(
+      `https://88888888-8888-4888-8888-888888888888.webtrigger.atlassian.app${path}`,
+    );
+    forge.getSecret.mockResolvedValue(
+      Buffer.alloc(32, 1).toString("base64url"),
+    );
+    forge.readEntity.mockImplementation(async (key) => storage.get(key));
+    forge.transact.mockImplementation(() => {
+      const writes = new Map<string, unknown>();
+      const tx = {
+        check: () => tx,
+        set: (key: string, value: unknown) => {
+          writes.set(key, value);
+          return tx;
+        },
+        execute: async () => {
+          for (const [key, value] of writes) storage.set(key, value);
+        },
+      };
+      return tx;
+    });
+    const response = await onPeer(
+      {
+        method: "POST",
+        path,
+        queryParameters: {},
+        headers: {
+          "Content-Type": ["application/json"],
+          "Workdown-Version": ["1"],
+          "Workdown-Connection-Id": [connection],
+          "Workdown-Generation": ["1"],
+          "Workdown-Operation-Id": ["11111111-1111-4111-8111-000000000046"],
+          "Workdown-Nonce": ["aaaaaaaa-aaaa-4aaa-8aaa-000000000046"],
+          "Workdown-Timestamp": ["2026-12-03T15:22:32.000Z"],
+          "Workdown-Signature": ["sw85rQxelPehlaqei6tZCMAXHJ3rFraGyAWnoWGlk8w"],
+        },
+        body: JSON.stringify({
+          operation: "deliver",
+          document,
+          updateSequenceNumber: 12,
+          workdown,
+        }),
+      },
+      { installContext: `ari:cloud:jira::site/${localCloud}` },
+    );
+    expect(response.statusCode).toBe(200);
+    expect(forge.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { connection, document, sequence: 12, stage: "ingestion" },
+      }),
+    );
+    expect(response.headers?.["Workdown-Signature"]).toEqual([
+      "683-q-gA7Pq02LZkygWmAsIw3OaG97HqrScr2g0MKJo",
+    ]);
+    expect(JSON.parse(response.body ?? "null")).toEqual({
+      outcome: "accepted",
+      document,
+      updateSequenceNumber: 12,
+    });
+    expect(
+      JSON.parse((await rpc("document.get", { connection, document })).body)
+        .result,
+    ).toMatchObject({ workdown, updateSequenceNumber: 12, loopback: false });
+    const externalId = `workdown:v1:${createHash("sha256")
+      .update(JSON.stringify([connection, document]))
+      .digest("hex")}`;
+    forge.get.mockImplementation(async (key) =>
+      key === `workdown-graph:${localCloud}:development-loopback`
+        ? "synthetic-twg-connector"
+        : undefined,
+    );
+    forge.setObjects.mockResolvedValue({
+      success: true,
+      results: {
+        accepted: [
+          { entityType: "atlassian:document", entityId: { id: externalId } },
+        ],
+      },
+    });
+    await onRetry(
+      {
+        queueName: "workdown-retries",
+        jobId: "synthetic-job",
+        eventId: "synthetic-event",
+        body: { connection, document, sequence: 12, stage: "ingestion" },
+      },
+      { installContext: `ari:cloud:jira::site/${localCloud}` },
+    );
+    expect(forge.setObjects).toHaveBeenCalledWith(
+      expect.objectContaining({
+        connectionId: "synthetic-twg-connector",
+        objects: [
+          expect.objectContaining({ id: externalId, updateSequenceNumber: 12 }),
+        ],
+      }),
+    );
+    expect(
+      JSON.parse(
+        (await rpc("publication.status", { connection, document })).body,
+      ).result,
+    ).toMatchObject({ loopback: false, publishedSequence: 12 });
+  } finally {
+    vi.mocked(Date.now).mockRestore();
+  }
+});
 
 it("does not revoke a Connection if the durable attempt audit fails", async () => {
   jiraAdmin();
@@ -377,6 +628,7 @@ it.each([
   "revoke-lost-receipt",
   "revoke-unconfirmed-acceptance",
   "revoke-blocks-readiness",
+  "deliver",
 ])("handles peer handshake scenario: %s", async (lost) => {
   forge.enqueue.mockResolvedValue({ jobId: "synthetic-job" });
   let dropped = false;
@@ -429,16 +681,27 @@ it.each([
   forge.getUrl.mockImplementation(async () =>
     localCloud === sourceCloud ? endpoint : destinationEndpoint,
   );
-  forge.readEntity.mockImplementation(async (key) =>
-    localStore().get(`lifecycle:${key}`),
+  forge.readEntity.mockImplementation(
+    async (key) =>
+      localStore().get(`lifecycle:${key}`) ?? localStore().get(key),
   );
-  forge.transact.mockImplementation(() => ({
-    set: (key: string, value: unknown) => ({
-      execute: async () => {
-        localStore().set(`lifecycle:${key}`, value);
+  forge.transact.mockImplementation(() => {
+    const writes = new Map<string, unknown>();
+    const tx = {
+      check: () => tx,
+      set: (key: string, value: unknown, options?: { entityName: string }) => {
+        writes.set(
+          options?.entityName === "peer-lifecycle" ? `lifecycle:${key}` : key,
+          value,
+        );
+        return tx;
       },
-    }),
-  }));
+      execute: async () => {
+        for (const [key, value] of writes) localStore().set(key, value);
+      },
+    };
+    return tx;
+  });
   forge.deleteSecret.mockImplementation(async (key) => {
     localStore().delete(`secret:${key}`);
   });
@@ -565,6 +828,172 @@ it.each([
       "webtrigger.atlassian.app",
     );
     expect(await accept()).toMatchObject({ error: { code: -32016 } });
+  }
+  if (lost === "deliver") {
+    forge.query.mockImplementation(() => ({
+      where: () => ({
+        limit: () => ({
+          getMany: async () => ({
+            results: [...localStore()]
+              .filter(([key]) => key.startsWith("exchange-registration:"))
+              .map(([key, value]) => ({ key, value })),
+          }),
+        }),
+      }),
+    }));
+    enableRealDelivery();
+    const connection = invitation.connectionId;
+    localCloud = sourceCloud;
+    let summary = "Shared subject";
+    vi.stubGlobal("fetch", async (url: string) => {
+      const path = new URL(url).pathname;
+      if (path.endsWith("/myself"))
+        return Response.json({
+          accountId: "admin",
+          active: true,
+          accountType: "atlassian",
+        });
+      if (path.endsWith("/mypermissions"))
+        return Response.json({
+          permissions: { ADMINISTER_PROJECTS: { havePermission: true } },
+        });
+      if (path.endsWith("/field/search"))
+        return Response.json({
+          startAt: 0,
+          total: 0,
+          isLast: true,
+          values: [],
+        });
+      if (path.endsWith("/serverInfo"))
+        return Response.json({ baseUrl: "https://source.example.com" });
+      if (path.endsWith("/search/jql"))
+        return Response.json({ isLast: true, issues: [] });
+      if (path.includes("/issue/"))
+        return Response.json({
+          id: "10042",
+          key: "DEMO-42",
+          fields: {
+            summary,
+            issuetype: { name: "Epic", hierarchyLevel: 1 },
+            updated: "2026-11-15T10:30:00.000Z",
+            description: null,
+            security: null,
+            project: { id: "10000", simplified: false },
+            status: null,
+            resolution: null,
+            priority: null,
+            labels: [],
+            created: null,
+            duedate: null,
+          },
+        });
+      throw Error("Unexpected Jira request");
+    });
+    expect(
+      JSON.parse(
+        (
+          await rpc("exchange.start", {
+            connection,
+            profile: "jira-epic",
+            issue: "DEMO-42",
+          })
+        ).body,
+      ),
+    ).toMatchObject({ error: { code: -32011 } });
+    expect(dropped).toBe(true);
+    expect(
+      JSON.parse(
+        (
+          await rpc("exchange.status", {
+            connection,
+            document: transferDocument,
+          })
+        ).body,
+      ).result,
+    ).toMatchObject({ loopback: false, delivery: { state: "retrying" } });
+    const sends = () =>
+      forge.peerFetch.mock.calls
+        .map(([, request]) => request as RequestInit)
+        .filter(
+          (request) => JSON.parse(String(request.body)).operation === "deliver",
+        );
+    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10_000);
+    try {
+      const scheduled = forge.enqueue.mock.calls.find(
+        ([event]) => event.body.stage === "delivery",
+      )?.[0];
+      expect(scheduled).toBeDefined();
+      await onRetry(
+        {
+          queueName: "workdown-retries",
+          jobId: "synthetic-job",
+          eventId: "synthetic-delivery",
+          body: scheduled.body,
+        },
+        { installContext: `ari:cloud:jira::site/${localCloud}` },
+      );
+      expect(
+        JSON.parse(
+          (
+            await rpc("exchange.status", {
+              connection,
+              document: transferDocument,
+            })
+          ).body,
+        ).result,
+      ).toMatchObject({
+        loopback: false,
+        delivery: {
+          state: "succeeded",
+          lastSuccessfulSequence: 1,
+          attempts: 2,
+        },
+      });
+    } finally {
+      vi.mocked(Date.now).mockRestore();
+    }
+    const [first, retry] = sends();
+    expect(sends()).toHaveLength(2);
+    expect(retry?.body).toBe(first?.body);
+    expect(new Headers(retry?.headers).get("workdown-operation-id")).toBe(
+      new Headers(first?.headers).get("workdown-operation-id"),
+    );
+    expect(new Headers(retry?.headers).get("workdown-nonce")).not.toBe(
+      new Headers(first?.headers).get("workdown-nonce"),
+    );
+    expect(
+      forge.enqueue.mock.calls.filter(
+        ([event]) => event.body.stage === "ingestion",
+      ),
+    ).toHaveLength(1);
+    localCloud = destination.cloudId;
+    const read = { connection, document: transferDocument };
+    expect(
+      JSON.parse((await rpc("document.get", read)).body).result,
+    ).toMatchObject({ loopback: false, updateSequenceNumber: 1 });
+    summary = "Updated shared subject";
+    localCloud = sourceCloud;
+    await onJiraChange(
+      { eventType: "avi:jira:updated:issue", issue: { id: "10042" } },
+      { installContext: `ari:cloud:jira::site/${localCloud}` },
+    );
+    localCloud = destination.cloudId;
+    expect(
+      JSON.parse((await rpc("document.get", read)).body).result,
+    ).toMatchObject({
+      updateSequenceNumber: 2,
+      workdown: expect.stringContaining(summary),
+    });
+    jiraAdmin();
+    expect(
+      JSON.parse(
+        (await rpc("connections.revoke", { connectionId: connection })).body,
+      ).result,
+    ).toMatchObject({ state: "revoked" });
+    expect(
+      JSON.parse((await rpc("document.get", read)).body).error,
+    ).toMatchObject({ code: -32010 });
+    return;
   }
   if (lost.startsWith("revoke-")) {
     const initiator =

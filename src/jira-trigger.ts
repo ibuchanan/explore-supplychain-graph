@@ -5,6 +5,7 @@ import { installation } from "./jira";
 import { withJiraBudget } from "./jira-budget";
 import { eventPrincipal } from "./jira-event-adapter";
 import { createJiraEventHandler } from "./jira-events";
+import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import { exchange } from "./rpc";
 
 export const onJiraChange = (
@@ -20,7 +21,12 @@ async function handleJiraChange(
   context: { installContext?: string },
 ) {
   const site = installation(context);
-  if (!site || getAppContext().environmentType !== "DEVELOPMENT") return;
+  if (
+    !site ||
+    (getAppContext().environmentType !== "DEVELOPMENT" &&
+      !realPeerDeliveryEnabled())
+  )
+    return;
   const handle = createJiraEventHandler({
     registrations: registeredExchanges,
     republish: (registration) =>

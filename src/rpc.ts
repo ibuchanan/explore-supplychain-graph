@@ -7,6 +7,7 @@ import {
 } from "@forge-ahead/rpc";
 import { commandErrors } from "./command-errors";
 import { connectionCommands } from "./connection-commands";
+import { readLifecycle } from "./connection-storage";
 import { createExchangeCommands } from "./exchange";
 import { rememberExchange } from "./exchange-registry";
 import { exchangeStore } from "./exchange-storage";
@@ -18,6 +19,8 @@ import { isProjectAdmin } from "./jira";
 import { logger } from "./logging";
 import { listLogs } from "./logs";
 import document from "./openrpc.json";
+import { realPeerDeliveryEnabled } from "./peer-delivery-config";
+import { activePeer, sendPeerDelivery } from "./peer-handshake";
 import { exportWorkdown } from "./workdown";
 import { validateWorkdown } from "./workdown-validation";
 
@@ -34,6 +37,28 @@ export const exchange = createExchangeCommands({
   },
   generate: exportWorkdown,
   isProjectAdmin,
+  canReadIncoming: async ({ connection }) =>
+    realPeerDeliveryEnabled() &&
+    activePeer(
+      (await readLifecycle(connection))?.payload.record,
+      connection,
+      "incoming",
+    ),
+  outgoingRevision: async ({ connection }) => {
+    if (!realPeerDeliveryEnabled()) return;
+    const lifecycle = await readLifecycle(connection);
+    return activePeer(lifecycle?.payload.record, connection, "outgoing")
+      ? lifecycle?.revision
+      : undefined;
+  },
+  sendPeer: sendPeerDelivery,
+  incomingRevision: async ({ connection }) => {
+    if (!realPeerDeliveryEnabled()) return;
+    const lifecycle = await readLifecycle(connection);
+    return activePeer(lifecycle?.payload.record, connection, "incoming")
+      ? lifecycle?.revision
+      : undefined;
+  },
   ingest: ingestWorkdown,
   notify: dispatchPublication,
   notificationEnabled: false,

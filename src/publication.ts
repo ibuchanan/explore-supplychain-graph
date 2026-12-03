@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { types } from "@forge/teamwork-graph";
 import { parse } from "yaml";
 import type {
@@ -19,6 +20,14 @@ export function createPublicationDispatcher(
     for (const handler of handlers)
       await handler(notification as PublicationNotification);
   };
+}
+
+export function graphExternalId(connection: string, document: string): string {
+  return connection === "development-loopback"
+    ? document
+    : `workdown:v1:${createHash("sha256")
+        .update(JSON.stringify([connection, document]))
+        .digest("hex")}`;
 }
 
 export function createGraphPublisher(deps: {
@@ -69,12 +78,13 @@ export function createGraphPublisher(deps: {
       }
       // Plain text preserves the canonical Markdown and Frontmatter without
       // claiming Markdown rendering or structured Frontmatter indexing.
+      const externalId = graphExternalId(binding.connection, record.document);
       const response = await deps.setObjects({
         connectionId,
         objects: [
           {
             schemaVersion: "1.0",
-            id: record.document,
+            id: externalId,
             updateSequenceNumber: record.updateSequenceNumber,
             displayName: metadata.title,
             url: metadata.resource,
@@ -105,7 +115,7 @@ export function createGraphPublisher(deps: {
           (accepted) =>
             accepted.entityType === "atlassian:document" &&
             (accepted.entityId?.["entityId"] ?? accepted.entityId?.["id"]) ===
-              record.document,
+              externalId,
         ) === true;
       const acknowledged =
         result.success === true &&

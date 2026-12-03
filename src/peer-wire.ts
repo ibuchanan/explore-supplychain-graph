@@ -37,7 +37,7 @@ export function keys(
   destination: Descriptor,
   connectionId: string,
   generation: string,
-  revocationSender?: "source" | "destination",
+  revocationSender?: "source" | "destination" | "delivery",
 ) {
   const phase = generation === "0" ? "bootstrap" : "operational";
   const base = [
@@ -60,6 +60,11 @@ export function keys(
       ),
     ).toString("base64url");
   }
+  if (revocationSender === "delivery")
+    return {
+      request: derive("source", "delivery-request"),
+      response: derive("destination", "delivery-response"),
+    };
   if (revocationSender) {
     return {
       request: derive(revocationSender, "revocation-request"),

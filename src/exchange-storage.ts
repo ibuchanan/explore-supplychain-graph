@@ -2,6 +2,72 @@ import { createHash, randomUUID } from "node:crypto";
 import { Filter, FilterConditions, kvs } from "@forge/kvs";
 import type { ExchangeStore, RetainedDocument } from "./exchange";
 
+export type DeliveryFence = { connection: string; revision: string };
+export type PeerDeliveryReceipt = {
+  digest: string;
+  sequence: number;
+  expiresAt: number;
+};
+const receiptKey = (connection: string, operation: string) =>
+  `peer-delivery:v1:${connection}:${operation}`;
+export const readDeliveryReceipt = (connection: string, operation: string) =>
+  entity()
+    .get(receiptKey(connection, operation))
+    .then((value) => value?.payload as PeerDeliveryReceipt | undefined);
+function fenceTransaction(
+  tx: ReturnType<typeof kvs.transact>,
+  fence: DeliveryFence,
+) {
+  return tx.check(fence.connection, {
+    entityName: "peer-lifecycle",
+    conditions: new Filter<{ revision: string }>().and(
+      "revision",
+      FilterConditions.equalTo(fence.revision),
+    ),
+  });
+}
+function addReceipt(
+  tx: ReturnType<typeof kvs.transact>,
+  fence: DeliveryFence,
+  operation: string,
+  receipt: PeerDeliveryReceipt,
+) {
+  return tx.set<Stored>(
+    receiptKey(fence.connection, operation),
+    { version: "1", payload: receipt },
+    {
+      entityName,
+      conditions: new Filter<Stored>().and(
+        "version",
+        FilterConditions.notExists(),
+      ),
+    },
+    { ttl: { unit: "SECONDS", value: 87_000 } },
+  );
+}
+export async function saveDeliveryReceipt(
+  fence: DeliveryFence,
+  operation: string,
+  receipt: PeerDeliveryReceipt,
+  key: string,
+  revision: string,
+) {
+  await addReceipt(
+    fenceTransaction(kvs.transact(), fence),
+    fence,
+    operation,
+    receipt,
+  )
+    .check(baseKey(key), {
+      entityName,
+      conditions: new Filter<Stored>().and(
+        "revision",
+        FilterConditions.equalTo(revision),
+      ),
+    })
+    .execute();
+}
+
 type Stored = {
   version: string;
   publication?: string;
@@ -91,7 +157,7 @@ export const exchangeStore: ExchangeStore = {
           : {}),
         ...(before.revision ? { revision: before.revision } : {}),
         ...Object.fromEntries(
-          ["delivery", "ingestion", "notification"]
+          ["delivery", "ingestion", "notification", "peerDelivery"]
             .filter((name) => name in (before.payload as object))
             .map((name) => [
               name,
@@ -107,7 +173,13 @@ export const exchangeStore: ExchangeStore = {
     }
     throw new Error("Concurrent read unavailable");
   },
-  async compareAndSet(key, previous, value: RetainedDocument, publication) {
+  async compareAndSet(
+    key,
+    previous,
+    value: RetainedDocument,
+    publication,
+    peer,
+  ) {
     const base = baseKey(key);
     const version = String(value.updateSequenceNumber);
     const conditions = new Filter<Stored>().and(
@@ -157,6 +229,11 @@ export const exchangeStore: ExchangeStore = {
       },
       { entityName, conditions },
     );
+    if (peer) {
+      fenceTransaction(transaction, peer.fence);
+      if (peer.operationId && peer.receipt)
+        addReceipt(transaction, peer.fence, peer.operationId, peer.receipt);
+    }
     const bytes = Buffer.from(value.workdown, "utf8");
     if (bytes.length > 262144)
       throw new Error("Document exceeds storage bound");

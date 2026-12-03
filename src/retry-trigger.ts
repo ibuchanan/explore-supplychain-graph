@@ -5,6 +5,7 @@ import { installation } from "./jira";
 import { withJiraBudget } from "./jira-budget";
 import { eventPrincipal } from "./jira-event-adapter";
 import { withOperationalLogs } from "./logging";
+import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import { retryPeerRevocation } from "./peer-handshake";
 import { exchange } from "./rpc";
 
@@ -25,13 +26,22 @@ async function handleRetry(
   const body = event.body;
   if (body?.["kind"] === "peer-revocation")
     return retryPeerRevocation(body, context);
-  if (getAppContext().environmentType !== "DEVELOPMENT") return;
+  if (
+    getAppContext().environmentType !== "DEVELOPMENT" &&
+    !realPeerDeliveryEnabled()
+  )
+    return;
   if (
     !body ||
     typeof body["connection"] !== "string" ||
     typeof body["document"] !== "string"
   )
     return;
+  if (
+    body["connection"] !== "development-loopback" &&
+    body["stage"] !== "delivery"
+  )
+    return exchange.consumePeerPublication(event, site.cloudId);
   const registration = (await registeredExchanges(site.cloudId)).find(
     (row) =>
       row.connection === body["connection"] &&

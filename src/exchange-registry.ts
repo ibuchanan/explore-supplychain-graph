@@ -32,7 +32,10 @@ export async function registeredExchanges(cloudId: string) {
         value.cloudId !== cloudId ||
         typeof value.accountId !== "string" ||
         !value.accountId.trim() ||
-        value.connection !== "development-loopback" ||
+        typeof value.connection !== "string" ||
+        !/^(?:development-loopback|[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})$/.test(
+          value.connection,
+        ) ||
         !new RegExp(`^ari:cloud:jira:${cloudId}:issue/[0-9]+$`).test(
           value.document,
         ) ||

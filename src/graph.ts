@@ -5,6 +5,7 @@ import { createForgeLogger } from "@forge-ahead/logging";
 import { type Binding, exchangeDocumentKey } from "./exchange";
 import { exchangeStore } from "./exchange-storage";
 import { installation } from "./jira";
+import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import {
   createGraphPublisher,
   createPublicationDispatcher,
@@ -59,6 +60,7 @@ const connectionKey = (cloudId: string) =>
   `workdown-graph:${cloudId}:development-loopback`;
 export function createGraphConnectionHandler(deps: {
   environment: () => string;
+  realPeerEnabled?: () => boolean;
   get: (key: string) => Promise<string | undefined>;
   set: (key: string, value: string) => Promise<void>;
   remove: (key: string) => Promise<void>;
@@ -82,7 +84,7 @@ export function createGraphConnectionHandler(deps: {
       deps.report?.("invalid-context");
       return { success: false };
     }
-    if (deps.environment() !== "DEVELOPMENT") {
+    if (deps.environment() !== "DEVELOPMENT" && !deps.realPeerEnabled?.()) {
       deps.report?.("inactive-environment");
       return { success: false };
     }
@@ -114,6 +116,7 @@ export function createGraphConnectionHandler(deps: {
 }
 export const onGraphConnectionChange = createGraphConnectionHandler({
   environment: () => getAppContext().environmentType,
+  realPeerEnabled: realPeerDeliveryEnabled,
   get: (key) => kvs.get<string>(key),
   set: (key, value) => kvs.set(key, value),
   remove: (key) => kvs.delete(key),
@@ -127,8 +130,9 @@ const publisherDependencies: Parameters<typeof createGraphPublisher>[0] = {
   connectionId: async (binding: Binding) => {
     const runtime = getAppContext();
     if (
-      runtime.environmentType !== "DEVELOPMENT" ||
-      binding.connection !== "development-loopback"
+      binding.connection === "development-loopback"
+        ? runtime.environmentType !== "DEVELOPMENT"
+        : !realPeerDeliveryEnabled()
     ) {
       logger.info(
         {

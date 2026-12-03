@@ -1,0 +1,39 @@
+# Authenticated Workdown delivery
+
+A real Exchange sends initial and updated Workdown from the Source to a ready
+Destination using the pinned Forge peer trigger and the operational credential
+for that Peer Connection. The public Command shapes are unchanged. Destination
+readers use local Jira authentication and never contact the Source. A local
+revocation blocks reads immediately; removal from app storage and TWG is
+separate withdrawal work.
+
+## Retention and Publication
+
+The signed acceptance response acknowledges the retained sequence, not a
+Publication. The Destination atomically fences retention against its lifecycle
+revision and commits the operation receipt with the retained record. It queues
+TWG ingestion separately. As with other retry stages, a failure between storage
+commit and enqueue can strand pending work. Exact operation retries use the
+same ID and bytes and a new nonce; they neither retain a second copy nor enqueue
+a second ingestion. The Source stops sending after 24 hours; receipt retention
+covers that window plus ten minutes. An authenticated definitive refusal stops
+retrying; an unverifiable response does not imply refusal or acceptance.
+
+A real Peer Connection uses the existing Destination connector, but its TWG
+external ID is `workdown:v1:` followed by the lowercase SHA-256 digest of the
+UTF-8 JSON array `[connection, document]`. Use the same mapping for withdrawal;
+revoking one Connection must not remove another Connection's copy. The public
+document identity and the development-loopback external ID remain unchanged.
+
+## Operational gate
+
+Real delivery is off by default. `WORKDOWN_REAL_PEER_INSTALLATIONS` is a
+comma-separated allowlist of exact Forge installation IDs, matched to trusted
+runtime context. Setting it is an operational action, not part of local tests.
+Enable only the explicitly approved verification installations, and leave the
+gate off for other installations. There is no fallback to Development loopback.
+
+Local tests use synthetic peer identities, Forge adapters, and TWG responses.
+They do not establish installed transaction, queue, endpoint binding, or TWG
+behavior. Actual remote transfer needs separate approval and a targeted
+verification of both installation bindings and the scoped TWG acknowledgment.

@@ -7,6 +7,7 @@ import {
   webTrigger,
 } from "@forge/api";
 import { Queue } from "@forge/events";
+import { err, ok } from "@forge-ahead/errors";
 import { audit } from "./audit";
 import {
   claimPeerNonce,
@@ -19,8 +20,20 @@ import {
   storePeerSecret,
   writeLifecycle,
 } from "./connection-storage";
+import {
+  exchangeDocumentKey,
+  retainedCandidate,
+  type RetainedDocument,
+  validRetainedDocument,
+} from "./exchange";
+import {
+  exchangeStore,
+  readDeliveryReceipt,
+  saveDeliveryReceipt,
+} from "./exchange-storage";
 import { installation } from "./jira";
 import { runtimeIdentity } from "./log-events";
+import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import {
   type Descriptor,
   decodeHeaders,
@@ -647,6 +660,289 @@ function peerBinding(context: {
   return binding;
 }
 
+export const activePeer = (
+  record: Lifecycle["payload"]["record"] | undefined,
+  connection: string,
+  direction: "incoming" | "outgoing",
+) =>
+  realPeerDeliveryEnabled() &&
+  record?.connectionId === connection &&
+  record.direction === direction &&
+  record.state === "active" &&
+  record.readiness === "confirmed" &&
+  record.credentialGeneration === 1;
+
+export async function sendPeerDelivery(
+  candidate: RetainedDocument,
+  binding: { cloudId: string; connection: string },
+) {
+  const { connection, cloudId } = binding;
+  const attempt = candidate.peerDelivery;
+  if (!attempt || Date.now() >= attempt.startedAt + 86_400_000)
+    return err("delivery-expired");
+  const current = await readLifecycle(connection);
+  const record = current?.payload.record;
+  if (
+    !current?.revision ||
+    !record ||
+    !activePeer(record, connection, "outgoing")
+  )
+    return err("connection-unavailable");
+  const identity = peerBinding({
+    installContext: `ari:cloud:jira::site/${cloudId}`,
+  });
+  if (!identity) return err("connection-unavailable");
+  const local = await localDescriptor(identity);
+  const wire = revocationWire(local, record, false);
+  const secret = await readPeerSecret<string>(connection, "operational");
+  if (
+    !wire ||
+    !validKey(secret) ||
+    (await readLifecycle(connection))?.revision !== current.revision
+  )
+    return err("connection-unavailable");
+  const { source, destination } = wire;
+  const metadata = {
+    connectionId: connection,
+    generation: String(record.credentialGeneration),
+    operationId: attempt.operationId,
+    nonce: randomUUID(),
+    timestamp: new Date(Date.now()).toISOString(),
+  };
+  const { document, updateSequenceNumber, workdown } = candidate;
+  const body = JSON.stringify({
+    operation: "deliver",
+    document,
+    updateSequenceNumber,
+    workdown,
+  });
+  const key = keys(
+    secret,
+    source,
+    destination,
+    connection,
+    metadata.generation,
+    "delivery",
+  );
+  const fields = requestFields(
+    source,
+    destination,
+    metadata,
+    body,
+    destination,
+  );
+  const response = await fetch(destination.peerEndpoint, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(4000),
+    headers: encodeHeaders(metadata, sign(key.request, fields)),
+    body,
+  });
+  const content = await response.text();
+  if (
+    Buffer.byteLength(content) > 4096 ||
+    response.headers.get("content-type") !== "application/json" ||
+    response.headers.has("content-encoding") ||
+    !matches(response.headers.get("workdown-signature"), key.response, [
+      ...fields,
+      String(response.status),
+      digest(content),
+    ])
+  )
+    return err("delivery-unconfirmed");
+  if (response.status === 409 && content === rejected)
+    return err("connection-unavailable");
+  if (response.status !== 200 || !uniqueMembers(content))
+    return err("delivery-unconfirmed");
+  const value = JSON.parse(content);
+  if (
+    !value ||
+    Object.keys(value).length !== 3 ||
+    value.outcome !== "accepted" ||
+    value.document !== document ||
+    !Number.isSafeInteger(value.updateSequenceNumber) ||
+    value.updateSequenceNumber < updateSequenceNumber
+  )
+    return err("delivery-unconfirmed");
+  if ((await readLifecycle(connection))?.revision !== current.revision)
+    return err("connection-unavailable");
+  return ok<number, string>(value.updateSequenceNumber);
+}
+
+async function receiveDelivery(
+  local: Descriptor,
+  before: Lifecycle,
+  decoded: NonNullable<ReturnType<typeof decodeHeaders>>,
+  body: string,
+) {
+  const record = before.payload.record;
+  const { metadata, signature } = decoded;
+  const { connectionId: connection, generation, operationId, nonce } = metadata;
+  if (
+    !before.revision ||
+    !activePeer(record, connection, "incoming") ||
+    generation !== String(record.credentialGeneration)
+  )
+    return notFound;
+  const wire = revocationWire(local, record, true);
+  const secret = await readPeerSecret<string>(connection, "operational");
+  if (!wire || !validKey(secret)) return notFound;
+  const { source, destination } = wire;
+  const key = keys(
+    secret,
+    source,
+    destination,
+    connection,
+    generation,
+    "delivery",
+  );
+  const fields = requestFields(
+    source,
+    destination,
+    metadata,
+    body,
+    destination,
+  );
+  if (!matches(signature, key.request, fields)) return notFound;
+  const reply = (statusCode: number, replyBody: string) => ({
+    statusCode,
+    body: replyBody,
+    headers: {
+      "Content-Type": ["application/json"],
+      "Workdown-Signature": [
+        sign(key.response, [...fields, String(statusCode), digest(replyBody)]),
+      ],
+    },
+  });
+  const unconfirmed = () => reply(503, '{"outcome":"unconfirmed"}');
+  const refusal = () => reply(409, rejected);
+  try {
+    await claimPeerNonce(connection, nonce);
+  } catch {
+    return notFound;
+  }
+  let candidate: RetainedDocument;
+  try {
+    const value = JSON.parse(body);
+    if (
+      value?.operation !== "deliver" ||
+      Object.keys(value).length !== 4 ||
+      !uniqueMembers(body) ||
+      typeof value.document !== "string" ||
+      typeof value.workdown !== "string" ||
+      !value.document.startsWith(`ari:cloud:jira:${source.cloudId}:issue/`)
+    )
+      return refusal();
+    candidate = {
+      document: value.document,
+      workdown: value.workdown,
+      updateSequenceNumber: value.updateSequenceNumber,
+    };
+    if (!validRetainedDocument(candidate)) return refusal();
+  } catch {
+    return refusal();
+  }
+  const binding = { connection, cloudId: local.cloudId };
+  const storageKey = exchangeDocumentKey(
+    "destination",
+    binding,
+    candidate.document,
+  );
+  const fence = { connection, revision: before.revision };
+  const bodyDigest = digest(body);
+  const acceptedReply = (sequence: number) =>
+    reply(
+      200,
+      JSON.stringify({
+        outcome: "accepted",
+        document: candidate.document,
+        updateSequenceNumber: sequence,
+      }),
+    );
+  try {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      if ((await readLifecycle(connection))?.revision !== fence.revision)
+        return unconfirmed();
+      const existing = await readDeliveryReceipt(connection, operationId);
+      if (existing) {
+        if (existing.digest !== bodyDigest || existing.expiresAt <= Date.now())
+          return refusal();
+        if ((await readLifecycle(connection))?.revision !== fence.revision)
+          return unconfirmed();
+        return acceptedReply(existing.sequence);
+      }
+      const current = await exchangeStore.read(storageKey);
+      if (current && !validRetainedDocument(current)) return unconfirmed();
+      if (
+        current?.updateSequenceNumber === candidate.updateSequenceNumber &&
+        current.workdown !== candidate.workdown
+      )
+        return refusal();
+      const sequence = Math.max(
+        current?.updateSequenceNumber ?? 0,
+        candidate.updateSequenceNumber,
+      );
+      const receipt = {
+        digest: bodyDigest,
+        sequence,
+        expiresAt: Date.now() + 87_000_000,
+      };
+      try {
+        if (
+          current &&
+          current.updateSequenceNumber >= candidate.updateSequenceNumber
+        ) {
+          if (!current.revision) return unconfirmed();
+          await saveDeliveryReceipt(
+            fence,
+            operationId,
+            receipt,
+            storageKey,
+            current.revision,
+          );
+        } else {
+          if (
+            !(await exchangeStore.compareAndSet(
+              storageKey,
+              current?.updateSequenceNumber ?? 0,
+              retainedCandidate(candidate, current),
+              {
+                sequence: current?.publishedSequence,
+                pending: current?.notificationPending,
+                revision: current?.revision,
+              },
+              { fence, operationId, receipt },
+            ))
+          )
+            continue;
+          try {
+            await peerQueue.push({
+              body: {
+                connection,
+                document: candidate.document,
+                sequence,
+                stage: "ingestion",
+              },
+              concurrency: {
+                key: JSON.stringify([connection, candidate.document]),
+                limit: 1,
+              },
+            });
+          } catch {
+            // Durable retention is independent of enqueue; status remains pending.
+          }
+        }
+        return acceptedReply(sequence);
+      } catch {
+        // Observe an existing receipt on the next pass if commit was uncertain.
+      }
+    }
+  } catch {
+    return unconfirmed();
+  }
+  return unconfirmed();
+}
+
 async function runPeer(
   request: WebTriggerRequest & { userPath?: string },
   context: { installContext?: string },
@@ -660,7 +956,8 @@ async function runPeer(
     request.userPath ||
     Object.keys(request.queryParameters ?? {}).length ||
     !body ||
-    Buffer.byteLength(body) > 4096
+    Buffer.byteLength(body) >
+      (realPeerDeliveryEnabled() ? 262144 * 6 + 2048 : 4096)
   )
     return notFound;
   const binding = peerBinding(context);
@@ -673,6 +970,16 @@ async function runPeer(
   if (!before || before.payload.record.connectionId !== id) return notFound;
   const record = before.payload.record;
   const bootstrap = metadata.generation === "0";
+  if (
+    !bootstrap &&
+    record.direction === "incoming" &&
+    realPeerDeliveryEnabled() &&
+    record.state === "active"
+  ) {
+    const response = await receiveDelivery(source, before, decoded, body);
+    if (response !== notFound) return response;
+  }
+  if (Buffer.byteLength(body) > 4096) return notFound;
   if (!bootstrap) {
     try {
       const value = JSON.parse(body);

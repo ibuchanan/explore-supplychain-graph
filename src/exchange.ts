@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { parse } from "yaml";
 import type { Commands } from "./generated/contract";
@@ -17,6 +18,11 @@ import { validateWorkdown } from "./workdown-validation";
 export type StageStatus = Commands["exchange.status"]["result"]["delivery"];
 export type RetainedDocument = {
   delivery?: StageStatus;
+  peerDelivery?: {
+    operationId: string;
+    startedAt: number;
+    acceptedSequence?: number;
+  };
   ingestion?: StageStatus;
   notification?: StageStatus;
   revision?: string;
@@ -36,6 +42,11 @@ export type ExchangeStore = {
       sequence?: number | undefined;
       pending?: boolean | undefined;
       revision?: string | undefined;
+    },
+    peer?: {
+      fence: { connection: string; revision: string };
+      operationId?: string;
+      receipt?: { digest: string; sequence: number; expiresAt: number };
     },
   ): Promise<boolean>;
 };
@@ -88,6 +99,10 @@ type Dependencies = PublicationDependencies & {
   ) => Promise<Result<string, string>>;
   isProjectAdmin: (issue: string, context: CommandContext) => Promise<boolean>;
   deliver?: Receipt;
+  canReadIncoming?: (binding: Binding) => Promise<boolean>;
+  outgoingRevision?: (binding: Binding) => Promise<string | undefined>;
+  incomingRevision?: (binding: Binding) => Promise<string | undefined>;
+  sendPeer?: Receipt;
 };
 const active = (environment: string, connection: string) =>
   environment === "DEVELOPMENT" && connection === "development-loopback";
@@ -100,6 +115,7 @@ const identity = (workdown: string): string =>
       source_id: string;
     }
   ).source_id;
+export { valid as validRetainedDocument };
 function valid(record: RetainedDocument): boolean {
   return (
     typeof record === "object" &&
@@ -146,12 +162,19 @@ async function saveStage(
   storageKey: string,
   record: RetainedDocument,
   next: RetainedDocument,
+  fence?: { connection: string; revision: string },
 ) {
-  return store.compareAndSet(storageKey, record.updateSequenceNumber, next, {
-    sequence: record.publishedSequence,
-    pending: record.notificationPending,
-    revision: record.revision,
-  });
+  return store.compareAndSet(
+    storageKey,
+    record.updateSequenceNumber,
+    next,
+    {
+      sequence: record.publishedSequence,
+      pending: record.notificationPending,
+      revision: record.revision,
+    },
+    ...(fence ? [{ fence }] : []),
+  );
 }
 async function scheduleStage(
   deps: PublicationDependencies,
@@ -183,8 +206,24 @@ async function deliverCandidate(
   storageKey: string,
   retryCount?: number,
 ): Promise<Result<number, string>> {
+  const revision = record.peerDelivery
+    ? await deps.outgoingRevision?.(binding)
+    : undefined;
+  if (record.peerDelivery && !revision) return err("connection-unavailable");
+  const fence = revision
+    ? { connection: binding.connection, revision }
+    : undefined;
   const previous = record.delivery;
-  if (previous?.state === "succeeded") return ok(record.updateSequenceNumber);
+  if (previous?.state === "succeeded")
+    return ok(
+      record.peerDelivery?.acceptedSequence ?? record.updateSequenceNumber,
+    );
+  if (
+    record.peerDelivery &&
+    previous?.state === "failed" &&
+    previous.lastFailure === "authorization"
+  )
+    return err("connection-unavailable");
   if (
     stopped(previous) ||
     (previous?.nextAttemptAt &&
@@ -220,9 +259,14 @@ async function deliverCandidate(
     : failureStatus(
         deliveryError ?? {
           kind:
-            "error" in accepted && accepted.error === "invalid-params"
-              ? "validation"
-              : "unknown",
+            "error" in accepted && accepted.error === "connection-unavailable"
+              ? "authorization"
+              : "error" in accepted &&
+                  ["invalid-params", "delivery-expired"].includes(
+                    accepted.error,
+                  )
+                ? "validation"
+                : "unknown",
         },
         record.updateSequenceNumber,
         previous,
@@ -231,10 +275,24 @@ async function deliverCandidate(
         deps.random?.() ?? Math.random(),
       );
   if (
-    !(await saveStage(deps.store, storageKey, record, {
-      ...record,
-      delivery: status,
-    }))
+    !(await saveStage(
+      deps.store,
+      storageKey,
+      record,
+      {
+        ...record,
+        delivery: status,
+        ...(succeeded && "value" in accepted && record.peerDelivery
+          ? {
+              peerDelivery: {
+                ...record.peerDelivery,
+                acceptedSequence: accepted.value,
+              },
+            }
+          : {}),
+      },
+      fence,
+    ))
   )
     return err("delivery-unconfirmed");
   await scheduleStage(deps, status, {
@@ -243,7 +301,10 @@ async function deliverCandidate(
     stage: "delivery",
     sequence: record.updateSequenceNumber,
   });
-  return succeeded ? accepted : err("delivery-unconfirmed");
+  return succeeded ||
+    ("error" in accepted && accepted.error === "connection-unavailable")
+    ? accepted
+    : err("delivery-unconfirmed");
 }
 async function runDestination(
   store: ExchangeStore,
@@ -253,6 +314,7 @@ async function runDestination(
   storageKey: string,
   only?: Stage,
   retryCount?: number,
+  peerFence?: { connection: string; revision: string },
 ) {
   let record = original;
   const now = () => deps.now?.() ?? Date.now();
@@ -277,6 +339,26 @@ async function runDestination(
         retryCount === undefined || only !== stage ? 1 : retryCount + 1,
       ),
     );
+    if (peerFence) {
+      const claimed = {
+        ...record,
+        [stage]: stageStatus(
+          "running",
+          sequence,
+          previous?.lastSuccessfulSequence ?? null,
+          attempts - 1,
+        ),
+      };
+      if (!(await saveStage(store, storageKey, record, claimed, peerFence)))
+        return false;
+      const current = await store.read(storageKey);
+      if (
+        !current ||
+        current.updateSequenceNumber !== record.updateSequenceNumber
+      )
+        return false;
+      record = current;
+    }
     let status: StageStatus;
     try {
       if (stage === "ingestion") {
@@ -294,7 +376,8 @@ async function runDestination(
             ),
             notificationPending: false,
           };
-          if (!(await saveStage(store, storageKey, record, next))) return false;
+          if (!(await saveStage(store, storageKey, record, next, peerFence)))
+            return false;
           record = (await store.read(storageKey)) ?? next;
           return true;
         }
@@ -303,7 +386,7 @@ async function runDestination(
           method: "publication.published",
           params: {
             connection: binding.connection,
-            loopback: true,
+            loopback: binding.connection === "development-loopback",
             document: record.document,
             updateSequenceNumber: sequence,
           },
@@ -331,7 +414,7 @@ async function runDestination(
         ? { notificationPending: false }
         : {}),
     };
-    if (!(await saveStage(store, storageKey, record, next))) {
+    if (!(await saveStage(store, storageKey, record, next, peerFence))) {
       deps.reportPublication?.("acknowledgment-storage", "conflict");
       return false;
     }
@@ -372,6 +455,30 @@ async function runDestination(
   }
   if (record.notificationPending)
     await perform("notification", record.publishedSequence as number);
+}
+
+export function retainedCandidate(
+  candidate: RetainedDocument,
+  current?: RetainedDocument,
+): RetainedDocument {
+  return {
+    document: candidate.document,
+    workdown: candidate.workdown,
+    updateSequenceNumber: candidate.updateSequenceNumber,
+    ...(current?.publishedSequence === undefined
+      ? {}
+      : { publishedSequence: current.publishedSequence }),
+    ...(current?.notificationPending === undefined
+      ? {}
+      : { notificationPending: current.notificationPending }),
+    ingestion: stageStatus(
+      "pending",
+      candidate.updateSequenceNumber,
+      current?.publishedSequence ?? null,
+      0,
+    ),
+    ...(current?.notification ? { notification: current.notification } : {}),
+  };
 }
 
 export function createLoopbackReceiver(
@@ -416,26 +523,7 @@ export function createLoopbackReceiver(
             await publish(current, binding, storageKey);
           return ok(current.updateSequenceNumber);
         }
-        const retained = {
-          document: candidate.document,
-          workdown: candidate.workdown,
-          updateSequenceNumber: candidate.updateSequenceNumber,
-          ...(current?.publishedSequence === undefined
-            ? {}
-            : { publishedSequence: current.publishedSequence }),
-          ...(current?.notificationPending === undefined
-            ? {}
-            : { notificationPending: current.notificationPending }),
-          ingestion: stageStatus(
-            "pending",
-            candidate.updateSequenceNumber,
-            current?.publishedSequence ?? null,
-            0,
-          ),
-          ...(current?.notification
-            ? { notification: current.notification }
-            : {}),
-        };
+        const retained = retainedCandidate(candidate, current);
         if (
           await store.compareAndSet(
             storageKey,
@@ -464,8 +552,17 @@ export function createLoopbackReceiver(
 }
 
 export function createExchangeCommands(deps: Dependencies) {
-  const receive =
+  const loopbackReceive =
     deps.deliver ?? createLoopbackReceiver(deps.store, deps.environment, deps);
+  const receive: Receipt = (record, binding) =>
+    active(deps.environment(), binding.connection)
+      ? loopbackReceive(record, binding)
+      : (deps.sendPeer?.(record, binding) ??
+        Promise.resolve(err("connection-unavailable")));
+  const outgoing = async (binding: Binding) =>
+    active(deps.environment(), binding.connection) ||
+    (binding.connection !== "development-loopback" &&
+      (await deps.outgoingRevision?.(binding)));
   const authenticated = (context: CommandContext) =>
     !!context.principal.accountId && !!context.principal.authorization;
   async function readRecord(
@@ -473,23 +570,23 @@ export function createExchangeCommands(deps: Dependencies) {
     context: CommandContext,
   ) {
     if (!authenticated(context)) return err("forbidden");
-    if (!active(deps.environment(), params.connection))
-      return err("connection-unavailable");
+    const binding = {
+      cloudId: context.installation.cloudId,
+      connection: params.connection,
+    };
+    const loopback = active(deps.environment(), params.connection);
+    const available = () => loopback || deps.canReadIncoming?.(binding);
     try {
+      if (!(await available())) return err("connection-unavailable");
       const record = await deps.store.read(
-        key(
-          "destination",
-          {
-            cloudId: context.installation.cloudId,
-            connection: params.connection,
-          },
-          params.document,
-        ),
+        key("destination", binding, params.document),
       );
+      if (!loopback && !(await available()))
+        return err("connection-unavailable");
       if (!record) return err("document-unavailable");
       if (!valid(record) || record.document !== params.document)
         return err("internal-error");
-      return ok(record);
+      return ok({ record, loopback });
     } catch {
       return err("storage-unavailable");
     }
@@ -502,8 +599,22 @@ export function createExchangeCommands(deps: Dependencies) {
       if (!authenticated(context)) return err("forbidden");
       if (!(await deps.isProjectAdmin(params.issue, context)))
         return err("forbidden");
-      if (!active(deps.environment(), params.connection))
-        return err("connection-unavailable");
+      const loopback = active(deps.environment(), params.connection);
+      const binding = {
+        cloudId: context.installation.cloudId,
+        connection: params.connection,
+      };
+      let admission: string | boolean | undefined;
+      try {
+        admission = await outgoing(binding);
+      } catch {
+        return err("storage-unavailable");
+      }
+      if (!admission) return err("connection-unavailable");
+      const fence =
+        typeof admission === "string"
+          ? { connection: binding.connection, revision: admission }
+          : undefined;
       const generated = await deps.generate(params, context);
       if ("error" in generated) return generated;
       if (
@@ -518,11 +629,9 @@ export function createExchangeCommands(deps: Dependencies) {
         ).test(document)
       )
         return err("internal-error");
-      const binding = {
-        cloudId: context.installation.cloudId,
-        connection: params.connection,
-      };
       try {
+        if (fence && (await outgoing(binding)) !== fence.revision)
+          return err("connection-unavailable");
         if (typeof context.principal.authorization === "string")
           await deps.remember?.({
             ...binding,
@@ -549,6 +658,14 @@ export function createExchangeCommands(deps: Dependencies) {
             document,
             updateSequenceNumber: sequence + 1,
             workdown: generated.value,
+            ...(loopback
+              ? {}
+              : {
+                  peerDelivery: {
+                    operationId: randomUUID(),
+                    startedAt: deps.now?.() ?? Date.now(),
+                  },
+                }),
             delivery: stageStatus(
               "pending",
               sequence + 1,
@@ -556,7 +673,15 @@ export function createExchangeCommands(deps: Dependencies) {
               0,
             ),
           };
-          if (await deps.store.compareAndSet(storageKey, sequence, next)) {
+          if (
+            await deps.store.compareAndSet(
+              storageKey,
+              sequence,
+              next,
+              undefined,
+              fence ? { fence } : undefined,
+            )
+          ) {
             candidate = next;
             break;
           }
@@ -565,21 +690,76 @@ export function createExchangeCommands(deps: Dependencies) {
         return err("storage-unavailable");
       }
       if (!candidate) return err("delivery-unconfirmed");
-      candidate = (await deps.store.read(storageKey)) ?? candidate;
-      const delivered = await deliverCandidate(
-        deps,
-        receive,
-        candidate,
-        binding,
-        storageKey,
-      );
+      let delivered: Result<number, string>;
+      try {
+        candidate = (await deps.store.read(storageKey)) ?? candidate;
+        delivered = await deliverCandidate(
+          deps,
+          receive,
+          candidate,
+          binding,
+          storageKey,
+        );
+      } catch {
+        return err("delivery-unconfirmed");
+      }
       if ("error" in delivered) return delivered;
       return ok({
         connection: params.connection,
-        loopback: true,
+        loopback,
         document,
         updateSequenceNumber: delivered.value,
       });
+    },
+    async consumePeerPublication(event: RetryEvent, cloudId: string) {
+      const body = event.body as Partial<RetryBody> | null;
+      if (
+        !body ||
+        (body.stage !== "ingestion" && body.stage !== "notification") ||
+        typeof body.connection !== "string" ||
+        body.connection === "development-loopback" ||
+        typeof body.document !== "string" ||
+        !Number.isSafeInteger(body.sequence)
+      )
+        return;
+      const { connection, document, sequence, stage } = body;
+      const binding = { connection, cloudId };
+      const revision = await deps.incomingRevision?.(binding);
+      if (!revision) return;
+      const storageKey = key("destination", binding, document);
+      const record = await deps.store.read(storageKey);
+      if (
+        !record ||
+        !valid(record) ||
+        record.document !== document ||
+        record[stage]?.sequence !== sequence ||
+        stopped(record[stage])
+      )
+        return;
+      const status = record[stage];
+      const now = () => deps.now?.() ?? Date.now();
+      if (status?.nextAttemptAt && Date.parse(status.nextAttemptAt) > now())
+        return nativeRetry(status, now());
+      try {
+        await runDestination(
+          deps.store,
+          deps,
+          record,
+          binding,
+          storageKey,
+          stage,
+          event.retryContext?.retryCount ?? 0,
+          { connection, revision },
+        );
+      } catch (error) {
+        if ((await deps.incomingRevision?.(binding)) !== revision) return;
+        throw error;
+      }
+      if ((await deps.incomingRevision?.(binding)) !== revision) return;
+      const latest = (await deps.store.read(storageKey))?.[stage];
+      return latest && latest.sequence === sequence
+        ? nativeRetry(latest, now())
+        : undefined;
     },
     async consume(event: RetryEvent, context: CommandContext) {
       const body = event.body as Partial<RetryBody> | null;
@@ -595,7 +775,15 @@ export function createExchangeCommands(deps: Dependencies) {
         (body.sequence ?? 0) < 1
       )
         return;
-      if (!active(deps.environment(), body.connection)) return;
+      if (
+        body.stage === "delivery"
+          ? !(await outgoing({
+              cloudId: context.installation.cloudId,
+              connection: body.connection,
+            }))
+          : !active(deps.environment(), body.connection)
+      )
+        return;
       const subject = new RegExp(
         `^ari:cloud:jira:${context.installation.cloudId}:issue/([0-9]+)$`,
       ).exec(body.document)?.[1];
@@ -668,9 +856,15 @@ export function createExchangeCommands(deps: Dependencies) {
       ).exec(params.document)?.[1];
       if (!subject || !(await deps.isProjectAdmin(subject, context)))
         return err("forbidden");
-      if (!active(deps.environment(), params.connection))
-        return err("connection-unavailable");
+      const loopback = active(deps.environment(), params.connection);
       try {
+        if (
+          !(await outgoing({
+            cloudId: context.installation.cloudId,
+            connection: params.connection,
+          }))
+        )
+          return err("connection-unavailable");
         const record = await deps.store.read(
           key(
             "source",
@@ -686,7 +880,7 @@ export function createExchangeCommands(deps: Dependencies) {
           return err("internal-error");
         return ok({
           ...params,
-          loopback: true,
+          loopback,
           preparedSequence: record.updateSequenceNumber,
           delivery: record.delivery ?? {
             state: "unknown" as const,
@@ -710,10 +904,10 @@ export function createExchangeCommands(deps: Dependencies) {
         return result.error === "internal-error"
           ? err("storage-unavailable")
           : result;
-      const record = result.value;
+      const { record, loopback } = result.value;
       return ok({
         connection: params.connection,
-        loopback: true,
+        loopback,
         document: record.document,
         retainedSequence: record.updateSequenceNumber,
         publishedSequence: record.publishedSequence ?? null,
@@ -736,10 +930,10 @@ export function createExchangeCommands(deps: Dependencies) {
     ) {
       const result = await readRecord(params, context);
       if ("error" in result) return result;
-      const { document, updateSequenceNumber, workdown } = result.value;
+      const { document, updateSequenceNumber, workdown } = result.value.record;
       return ok({
         connection: params.connection,
-        loopback: true,
+        loopback: result.value.loopback,
         document,
         updateSequenceNumber,
         workdown,
