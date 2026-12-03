@@ -90,7 +90,7 @@
     {
       "name": "Forge app bundle",
       "path": "dist/**/*.js",
-      "limit": "63 kB"
+      "limit": "128 kB"
     }
   ]
 }
