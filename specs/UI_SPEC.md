@@ -57,13 +57,14 @@ No client-side merged timeline is added.
 ## 2. Structure & Skeleton
 
 - **Hero Element:**
-  A newest-first log table with just **Time (UTC)** and **Event** columns.
-  The Event cell displays
-  the complete structured event as compact, single-line JSON.
+  A newest-first log table with **Time (UTC)**, **Event**, and **Actions** columns.
+  The timestamp uses 20% of the width, the event preview 65%, and actions 15%.
+  The Event cell displays compact JSON truncated to one line
+  in a fixed-layout table so long values cannot push actions off-screen.
+  The complete structured event remains available in details.
   Do not derive Result, Level, Method, or other summary columns.
 - **Hierarchy:**
-  Brief purpose/coverage text;
-  Audit/Operational tabs;
+  Audit/Operational tabs without redundant introductory or log-kind text;
   fixed last-hour window and Refresh action;
   log table;
   Load more action and concise batch feedback.
@@ -80,15 +81,12 @@ No client-side merged timeline is added.
 Illustrative content layout (the page heading is supplied by Forge):
 
 ```text
-Inspect recent stored events to assess Workdown's logging.
-This viewer is not a complete audit or system-health report.
-
 [Audit] [Operational]
 Last hour: <from UTC> – <to UTC>                 [Refresh]
 
-Time (UTC)                 Event
-<timestamp>                {"specversion":"1.0",...} [View details]
-<timestamp>                {"specversion":"1.0",...} [View details]
+Time (UTC)          Event                                      Actions
+<timestamp>         {"specversion":"1.0",...}                    [View details]
+<timestamp>         {"specversion":"1.0",...}                    [View details]
 
 <count> events shown. Newest first.
 [Load more]

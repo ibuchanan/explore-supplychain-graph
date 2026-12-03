@@ -11,7 +11,7 @@ import {
 import type { ReactElement, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Cell = { key: string; content: ReactNode };
+type Cell = { key: string; content: ReactNode; width?: number };
 const invoke = vi.fn();
 
 vi.mock("@forge/bridge", () => ({ invoke }));
@@ -25,19 +25,32 @@ vi.mock("@forge/react", async () => {
     label,
     isLoading,
     emptyView,
+    isFixedSize,
   }: {
     head?: { cells: Cell[] };
     rows?: { key: string; cells: Cell[] }[];
     label?: string;
     isLoading?: boolean;
     emptyView?: ReactNode;
+    isFixedSize?: boolean;
   }) => (
     <div aria-busy={isLoading ? "true" : "false"}>
-      <table aria-label={label}>
+      <table
+        aria-label={label}
+        style={{ tableLayout: isFixedSize ? "fixed" : "auto" }}
+      >
         <thead>
           <tr>
-            {head?.cells?.map((cell: any) => (
-              <th key={cell.key}>{cell.content}</th>
+            {head?.cells?.map((cell) => (
+              <th
+                key={cell.key}
+                style={{
+                  width:
+                    cell.width === undefined ? undefined : `${cell.width}%`,
+                }}
+              >
+                {cell.content}
+              </th>
             ))}
           </tr>
         </thead>
@@ -58,9 +71,13 @@ vi.mock("@forge/react", async () => {
   const Stack = ({ children }: { children: React.ReactNode }) => (
     <div>{children}</div>
   );
-  const Text = ({ children }: { children: React.ReactNode }) => (
-    <p>{children}</p>
-  );
+  const Text = ({
+    children,
+    maxLines,
+  }: {
+    children: React.ReactNode;
+    maxLines?: number;
+  }) => <p data-max-lines={maxLines}>{children}</p>;
   const Button = ({ children, onClick, isDisabled }: any) => (
     <button disabled={isDisabled} onClick={onClick} type="button">
       {children}
@@ -198,6 +215,11 @@ describe("LogViewer", () => {
     expect(await screen.findByText("2026-11-23T16:30:00.000Z")).toBeTruthy();
     expect(screen.getByText(JSON.stringify(operationalEvent))).toBeTruthy();
     expect(screen.getByText("1 event shown. Newest first.")).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Operational" })).toBeTruthy();
+    expect(screen.queryByText("Audit logs")).toBeNull();
+    expect(screen.queryByText("Operational logs")).toBeNull();
+    expect(screen.queryByText(/Inspect recent stored events/)).toBeNull();
+    expect(screen.queryByText(/This viewer is not/)).toBeNull();
     expect(screen.queryByRole("button", { name: "Load more" })).toBeNull();
 
     const table = screen.getByRole("table", { name: "Stored log events" });
@@ -281,27 +303,56 @@ describe("LogViewer", () => {
     expect(invoke).toHaveBeenCalledTimes(2);
   });
 
-  it("opens formatted JSON details without another command", async () => {
+  it("bounds long event previews and opens complete formatted details without another command", async () => {
+    const event = {
+      ...operationalEvent,
+      data: { ...operationalEvent.data, correlationId: "x".repeat(10_000) },
+    };
     invoke.mockResolvedValue({
       ok: true,
       page: {
         kind: "operational",
-        events: [operationalEvent],
+        events: [event],
         order: "newest-first",
       },
     });
     const { LogViewer } = await import("../src/log-viewer");
 
     render(<LogViewer />);
-    await screen.findByText("2026-11-23T16:30:00.000Z");
-    fireEvent.click(screen.getByRole("button", { name: "View details" }));
-
-    expect(screen.getByRole("dialog")).toBeTruthy();
+    const preview = await screen.findByText(JSON.stringify(event));
+    expect(preview.getAttribute("data-max-lines")).toBe("1");
+    const table = screen.getByRole("table", { name: "Stored log events" });
+    expect(table.style.tableLayout).toBe("fixed");
     expect(
-      screen.getByText(JSON.stringify(operationalEvent, null, 2), {
+      within(table)
+        .getAllByRole("columnheader")
+        .map((header) => ({
+          name: header.textContent,
+          width: header.style.width,
+        })),
+    ).toEqual([
+      { name: "Time (UTC)", width: "20%" },
+      { name: "Event", width: "65%" },
+      { name: "Actions", width: "15%" },
+    ]);
+    const row = preview.closest("tr");
+    expect(row).not.toBeNull();
+    const cells = within(row!).getAllByRole("cell");
+    expect(cells).toHaveLength(3);
+    expect(within(cells[1]!).queryByRole("button")).toBeNull();
+    fireEvent.click(
+      within(cells[2]!).getByRole("button", { name: "View details" }),
+    );
+
+    const dialog = screen.getByRole("dialog");
+    expect(
+      within(dialog).getByText(JSON.stringify(event, null, 2), {
         normalizer: (text) => text,
       }),
     ).toBeTruthy();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog")).toBeNull();
+    expect(screen.getByText(JSON.stringify(event))).toBeTruthy();
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 

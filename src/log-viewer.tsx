@@ -168,18 +168,12 @@ export function LogViewer() {
       { key: "time", content: <Text>{event.time}</Text> },
       {
         key: "event",
+        content: <Text maxLines={1}>{compactJson(event)}</Text>,
+      },
+      {
+        key: "actions",
         content: (
-          <Stack space="space.200">
-            <CodeBlock
-              text={compactJson(event)}
-              language="json"
-              showLineNumbers={false}
-              shouldWrapLongLines={false}
-            />
-            <Button onClick={() => setSelectedEvent(event)}>
-              View details
-            </Button>
-          </Stack>
+          <Button onClick={() => setSelectedEvent(event)}>View details</Button>
         ),
       },
     ],
@@ -187,8 +181,6 @@ export function LogViewer() {
 
   return (
     <Stack space="space.200">
-      <Text>Inspect recent stored events to assess Workdown's logging.</Text>
-      <Text>This viewer is not a complete audit or system-health report.</Text>
       <Tabs
         id="log-kind-tabs"
         selected={selectedTab}
@@ -198,12 +190,8 @@ export function LogViewer() {
           <Tab>Audit</Tab>
           <Tab>Operational</Tab>
         </TabList>
-        <TabPanel>
-          <Text>Audit logs</Text>
-        </TabPanel>
-        <TabPanel>
-          <Text>Operational logs</Text>
-        </TabPanel>
+        <TabPanel>{null}</TabPanel>
+        <TabPanel>{null}</TabPanel>
       </Tabs>
       <Text>
         Last hour: {query.from} – {query.to}
@@ -214,10 +202,12 @@ export function LogViewer() {
       {loading ? <Spinner label="Loading logs" /> : null}
       {error ? <Text>{errorText(error)}</Text> : null}
       <DynamicTable
+        isFixedSize
         head={{
           cells: [
-            { key: "time", content: "Time (UTC)" },
-            { key: "event", content: "Event" },
+            { key: "time", content: "Time (UTC)", width: 20 },
+            { key: "event", content: "Event", width: 65 },
+            { key: "actions", content: "Actions", width: 15 },
           ],
         }}
         rows={rows}
