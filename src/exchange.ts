@@ -93,6 +93,7 @@ const active = (environment: string, connection: string) =>
   environment === "DEVELOPMENT" && connection === "development-loopback";
 const key = (role: string, binding: Binding, document: string) =>
   JSON.stringify([binding.cloudId, binding.connection, role, document]);
+export { key as exchangeDocumentKey };
 const identity = (workdown: string): string =>
   (
     parse(workdown.slice(4, workdown.indexOf("\n---\n", 4))) as {

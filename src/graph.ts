@@ -2,13 +2,57 @@ import { getAppContext } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { graph } from "@forge/teamwork-graph";
 import { createForgeLogger } from "@forge-ahead/logging";
-import type { Binding } from "./exchange";
+import { type Binding, exchangeDocumentKey } from "./exchange";
+import { exchangeStore } from "./exchange-storage";
 import { installation } from "./jira";
 import {
   createGraphPublisher,
   createPublicationDispatcher,
   type IngestionFailure,
 } from "./publication";
+import { createDeletionProbe } from "./twg-deletion-probe";
+
+async function claimDeletion(document: string) {
+  // The validated Jira ARI contains one slash, which Forge KVS keys disallow.
+  const key = `workdown-deletion-probe:${document.replace("/", ":")}`;
+  if ((await kvs.get(key)) !== undefined) return false;
+  await kvs.set(key, true, { keyPolicy: "FAIL_IF_EXISTS" });
+  return true;
+}
+
+// Not declared in the shipped manifest. Enable only for the approved disposable fixture.
+export async function onDeletionProbe(
+  _event: unknown,
+  context: { installContext?: string },
+) {
+  const outcome = await createDeletionProbe({
+    runtime: () => {
+      const site = installation(context);
+      if (!site) return undefined;
+      const runtime = getAppContext();
+      if (
+        !runtime.installation?.contexts.some(
+          ({ cloudId }) => cloudId === site.cloudId,
+        )
+      )
+        return undefined;
+      return { environment: runtime.environmentType, cloudId: site.cloudId };
+    },
+    target: () => process.env["WORKDOWN_DELETION_PROBE_DOCUMENT"],
+    read: (cloudId, document) =>
+      exchangeStore.read(
+        exchangeDocumentKey(
+          "destination",
+          { cloudId, connection: "development-loopback" },
+          document,
+        ),
+      ),
+    connector: (cloudId) => kvs.get<string>(connectionKey(cloudId)),
+    claim: claimDeletion,
+    remove: (request) => graph.deleteObjectsByExternalId(request),
+  })();
+  logger.info({ outcome }, "workdown.graph.deletion-probe");
+}
 
 const logger = createForgeLogger({ name: "workdown", pretty: false });
 const connectionKey = (cloudId: string) =>

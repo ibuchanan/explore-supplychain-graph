@@ -316,6 +316,74 @@ this accepted scope; it does not add closure gates.
    behavior. There is no rendering surface to verify in this backend slice.
 7. Actual inter-installation delivery remains unverified and disabled.
 
+## Ticket 42: disposable object deletion probe
+
+The probe is implemented locally, not enabled in the checked-in manifest.
+Its target is one `atlassian:document`: the external ID is the retained
+Workdown `source_id` (Jira issue ARI), and the connector ID comes from the
+platform-issued binding stored for that installation. The Peer Connection ID
+`development-loopback` selects the local Exchange context, not the TWG
+connector. Actual installed IDs are not logged or committed. The SDK uses
+Forge app authentication; the harness's Jira API token is only for Jira and
+caller authentication to the existing RPC boundary.
+
+### Run only after separate approval of live writes and deployment
+
+1. Run the opt-in fixture test below on the existing development installation.
+   It reads the configured target Epic for project and issue type, then creates
+   a separate childless Epic. The ignored `test/twg-deletion.local.json` is the
+   recovery record. If the run fails, do not overwrite the receipt or rerun
+   blindly: a timed-out create may still have created the named fixture.
+
+   ```sh
+   WORKDOWN_RUN_DELETION_FIXTURE=yes secretspec run --scope '' -- \
+     vitest run --config vitest.deployed.config.ts test/twg-deletion.deployed.test.ts
+   ```
+
+2. Confirm sequence 1 is retained and acknowledged, as the test requires.
+   Confirm the exact synthetic phrase returns the intended result using the
+   Rovo Search **Document** filter. Do not edit the fixture, run another start,
+   or trigger refresh during the observation. The source trigger handles only
+   Epic updates; an acknowledged retained update does not need an ingestion
+   retry. Abort if any refresh or change is observed; this is not a revocation
+   fence or a test of concurrent re-ingestion.
+3. For the approved development-only deployment, set the Forge variable
+   `WORKDOWN_DELETION_PROBE_DOCUMENT` to the receipt's `document`. Temporarily
+   add the following entries under the existing `modules` sections; append to
+   the existing `function` list. No scopes, egress, webtrigger or RPC changes
+   are needed. Do not commit the temporary manifest patch or the variable value.
+
+   ```yaml
+   scheduledTrigger:
+     - key: workdown-deletion-probe-schedule
+       function: workdown-deletion-probe
+       interval: fiveMinute
+   function:
+     - key: workdown-deletion-probe
+       handler: graph.onDeletionProbe
+   ```
+
+   The handler requires the matching Jira development installation, an exact
+   retained and acknowledged sequence 1, and its real connector binding. It
+   conditionally writes a single claim before calling the SDK. It reports only
+   a bounded outcome in Forge logs. An unacknowledged or ambiguous result is
+   not retried; do not clear the claim to force a replay.
+4. Check the same Search query/filter as soon as the deletion outcome is
+   observed and then once a minute, for at most five minutes from acknowledgment.
+   Record the UTC acknowledgment, last hit and first confirmed miss. If the
+   result remains visible, record “deletion acknowledged; Search removal not
+   observed within five minutes.” This cutoff is an experiment budget, not an
+   indexing SLA. An SDK acknowledgment and Search absence are separate evidence;
+   neither proves remote erasure or recall of copies.
+5. Disarm the variable, remove the temporary schedule and function declaration,
+   and redeploy the unchanged manifest as part of the approved cleanup. Delete
+   only the disposable Jira Epic after observation without editing or triggering
+   another publication. Leave the claim and retained app records in place;
+   destination-storage cleanup and race handling belong to ticket 47. Remove
+   the local receipt after confirming fixture cleanup.
+
+Installed deletion acknowledgment and Search removal are still unverified.
+
 ## Official references consulted 2026-11-19
 
 - [Connector manifest](https://developer.atlassian.com/platform/forge/manifest-reference/modules/teamwork-graph-connector/)
