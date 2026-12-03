@@ -382,7 +382,21 @@ caller authentication to the existing RPC boundary.
    destination-storage cleanup and race handling belong to ticket 47. Remove
    the local receipt after confirming fixture cleanup.
 
-Installed deletion acknowledgment and Search removal are still unverified.
+### Installed result (2026-12-03)
+
+On one development installation, the opt-in harness verified retention and
+TWG ingestion acknowledgment at sequence 1. The operator confirmed the exact
+Workdown result in Rovo Search under **Type: Document**. The one-shot Forge
+probe logged SDK deletion acknowledgment at `16:18:51 UTC`. The operator
+confirmed the result was absent at the follow-up reported around `16:40 UTC`.
+No observation was made at the five-minute cutoff, so the first miss and
+whether removal occurred within five minutes are unknown.
+
+The temporary schedule and target variable were removed. The operator
+confirmed deleting only the disposable Jira Epic after observation. Retained
+app records were left in place. This characterizes one installed SDK deletion
+and later Search absence; it does not demonstrate a removal SLA, remote
+erasure, revocation, or two-site convergence.
 
 ## Official references consulted 2026-11-19
 
