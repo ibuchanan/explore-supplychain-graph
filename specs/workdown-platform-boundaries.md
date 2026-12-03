@@ -171,11 +171,20 @@ Quota exhaustion must fail critical attempts closed, not silently drop events.
 Local fake-storage/webtrigger tests establish acknowledgement ordering,
 allowlisting, duplicate/conflict behavior, expiry rejection, and critical
 failure policy. They do not establish cloud atomicity, identity availability,
-TTL enforcement, installed latency, or inter-installation isolation. Deployment
-and installed persistence/fault verification remain pending authorization and a
-safe synthetic critical-path design; no test-only production Command or auth
-bypass is permitted. Until that evidence exists this is local implementation,
-not operational clearance for critical Connection Commands.
+TTL enforcement, installed latency, or inter-installation isolation. The
+installed reader has since returned persisted standard Command audit records.
+That readback does not establish critical attempt ordering or fail-closed
+behavior on Forge. On 2026-12-03, the user accepted
+local failure-path tests and installed standard audit readback as sufficient
+for adapter closeout.
+
+Before releasing the first Command that changes Peer Connection trust, verify
+on an approved Forge installation that its attempt is durably acknowledged
+before mutation and that unavailable or uncertain acknowledgment prevents
+mutation. Use the real Command and a separately approved, controlled failure
+scenario; do not introduce a test-only production Command or authentication
+bypass. The adapter closeout provides no operational clearance for critical
+Connection Commands.
 
 Official references checked through Forge documentation search 2026-11-22:
 [KVS partitioning and durability](https://developer.atlassian.com/platform/forge/storage-reference/kvs/),
