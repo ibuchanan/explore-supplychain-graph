@@ -90,9 +90,14 @@ Local controlled Command/consumer and storage tests establish app-owned policy,
 authorization decisions, attempt progression, provider limits, independent stage
 progress and stale-write behavior. Official Forge documentation confirms direct
 consumer function binding, `event.body`, native retry context and the 900-second
-retry ceiling. Local checks do not establish installed queue delivery, timing,
-impersonation or cloud fault recovery. Deployment, installation upgrade and a
-safe installed transient/exhaustion exercise still require separate approval.
+retry ceiling.
+
+On 2026-12-03, the user accepted the local evidence and closed the retry slice
+without installed retry verification. Installed queue delivery and timing,
+retained-principal impersonation, recovery after a transient fault, and
+exhaustion as reported by the status Commands remain unverified. This closure
+does not establish cloud behavior or authorize deployment, installation, or
+live fault testing.
 
 References: [Async Events API](https://developer.atlassian.com/platform/forge/runtime-reference/async-events-api/)
 and [consumer manifest](https://developer.atlassian.com/platform/forge/manifest-reference/modules/consumer/).
