@@ -1,4 +1,5 @@
-import { kvs, WhereConditions } from "@forge/kvs";
+import { randomUUID } from "node:crypto";
+import { Filter, FilterConditions, kvs, WhereConditions } from "@forge/kvs";
 import type { Commands } from "./generated/contract";
 
 type Summary = Commands["connections.import"]["result"];
@@ -8,6 +9,100 @@ export type ConnectionRecord = Omit<Summary, "invitationExpired"> & {
 
 const connectionPrefix = "peer-connection:v1:";
 const createOnly = { keyPolicy: "FAIL_IF_EXISTS" } as const;
+
+type Receipt = { operationId: string; digest: string; committedAt: number };
+type Phase = {
+  operationId: string;
+  startedAt: number;
+  sends: number;
+  digest: string;
+};
+export type Lifecycle = {
+  revision: string;
+  payload: {
+    record: ConnectionRecord;
+    accept?: Phase;
+    ready?: Phase;
+    accepted?: Receipt;
+    readied?: Receipt;
+    refused?: boolean;
+  };
+};
+const lifecycle = () => kvs.entity<Lifecycle>("peer-lifecycle");
+
+export async function readLifecycle(
+  connectionId: string,
+): Promise<Lifecycle | undefined> {
+  const current = await lifecycle().get(connectionId);
+  if (current) return current;
+  const record = await kvs.get<ConnectionRecord>(
+    `${connectionPrefix}${connectionId}`,
+  );
+  return record && { revision: "", payload: { record } };
+}
+
+export async function writeLifecycle(
+  before: Lifecycle,
+  payload: Lifecycle["payload"],
+) {
+  const { connectionId } = before.payload.record;
+  const revision = randomUUID();
+  const conditions = new Filter<Lifecycle>().and(
+    "revision",
+    before.revision
+      ? FilterConditions.equalTo(before.revision)
+      : FilterConditions.notExists(),
+  );
+  try {
+    await kvs
+      .transact()
+      .set(
+        connectionId,
+        { revision, payload },
+        { entityName: "peer-lifecycle", conditions },
+      )
+      .execute();
+    return { revision, payload };
+  } catch (error) {
+    if ((await lifecycle().get(connectionId))?.revision === revision)
+      return { revision, payload };
+    throw error;
+  }
+}
+
+export async function inspectConnection(initial: ConnectionRecord) {
+  return (
+    (await lifecycle().get(initial.connectionId))?.payload.record ?? initial
+  );
+}
+
+export const readPeerSecret = <T>(id: string, key: string) =>
+  kvs.getSecret<T>(`${connectionPrefix}${id}:${key}`);
+export const deletePeerSecret = (id: string, key: string) =>
+  kvs.deleteSecret(`${connectionPrefix}${id}:${key}`);
+export async function storePeerSecret<
+  T extends string | { request: string; response: string },
+>(id: string, key: string, value: T, seconds?: number) {
+  const storageKey = `${connectionPrefix}${id}:${key}`;
+  try {
+    await kvs.setSecret(storageKey, value, {
+      ...createOnly,
+      ...(seconds ? { ttl: { unit: "SECONDS", value: seconds } } : {}),
+    });
+    return value;
+  } catch (error) {
+    const existing = await kvs.getSecret<T>(storageKey);
+    if (existing !== undefined) return existing;
+    throw error;
+  }
+}
+
+export async function claimPeerNonce(id: string, nonce: string) {
+  await kvs.set(`peer-nonce:v1:${id}:${nonce}`, true, {
+    ...createOnly,
+    ttl: { unit: "SECONDS", value: 601 },
+  });
+}
 
 export async function pageConnections(limit: number, cursor?: string) {
   const query = kvs

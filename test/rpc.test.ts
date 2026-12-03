@@ -109,6 +109,7 @@ describe("discovery dispatcher", () => {
       "connections.invite",
       "connections.import",
       "connections.list",
+      "connections.accept",
     ]);
   });
 });

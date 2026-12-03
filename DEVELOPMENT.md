@@ -100,7 +100,7 @@ Use focused checks during development:
 | `npm run format:check`                 | Report formatting differences                                       |
 | `npm run format`                       | Apply repository formatting; review the resulting diff              |
 | `npm run lint:docs`                    | Markdown and spelling checks, separate from the main gate           |
-| `npm run size:check`                   | Build and check the configured 55 kB compressed size limit          |
+| `npm run size:check`                   | Build and check the configured 61 kB compressed size limit          |
 
 `npm run lint` already includes formatting and typechecking; repeating every
 individual check is not necessary. Forge lint requires the CLI and may consult

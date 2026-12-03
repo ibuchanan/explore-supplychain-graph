@@ -99,7 +99,7 @@
           ],
           "result": {
             "name": "Workdown document",
-            "value": "---\nformat: \"workdown\"\nformat_version: 1\ntype: \"WorkItem\"\nsource_id: \"ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10042\"\ntitle: \"Publish partner availability\"\nresource: \"https://source.example.com/browse/DEMO-42\"\nwork_type: \"Epic\"\nkey: \"DEMO-42\"\nwork_status:\n  name: \"In Progress\"\n  category: \"in_progress\"\ncreated_at: \"2026-11-01T09:00:00.000Z\"\nupdated_at: \"2026-11-15T10:30:00.000Z\"\ngenerated:\n  by: \"workdown/1\"\nsources:\n  - id: \"ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10042\"\n    resource: \"https://source.example.com/browse/DEMO-42\"\n    title: \"Publish partner availability\"\n    last_modified: \"2026-11-15T10:30:00.000Z\"\n  - id: \"ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10043\"\n    resource: \"https://source.example.com/browse/DEMO-43\"\n    title: \"Define availability response\"\nchildren:\n  - source_id: \"ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10043\"\n    title: \"Define availability response\"\n    resource: \"https://source.example.com/browse/DEMO-43\"\n    work_type: \"Story\"\n    key: \"DEMO-43\"\n    work_status:\n      name: \"To Do\"\n      category: \"todo\"\n---\n\n# Publish partner availability\n\n## Description\n\n**Acceptance criteria**\n\n- First item\n\n[Source guide](https://example.com/guide)\n\n[media omitted]\n\n## Children\n\n| Work item | Type | Status | Resolution |\n| --- | --- | --- | --- |\n| [DEMO\\-43: Define availability response](https://source.example.com/browse/DEMO-43) | Story | To Do | \u2014 |\n"
+            "value": "---\nformat: \"workdown\"\nformat_version: 1\ntype: \"WorkItem\"\nsource_id: \"ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10042\"\ntitle: \"Publish partner availability\"\nresource: \"https://source.example.com/browse/DEMO-42\"\nwork_type: \"Epic\"\nkey: \"DEMO-42\"\nwork_status:\n  name: \"In Progress\"\n  category: \"in_progress\"\ncreated_at: \"2026-11-01T09:00:00.000Z\"\nupdated_at: \"2026-11-15T10:30:00.000Z\"\ngenerated:\n  by: \"workdown/1\"\nsources:\n  - id: \"ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10042\"\n    resource: \"https://source.example.com/browse/DEMO-42\"\n    title: \"Publish partner availability\"\n    last_modified: \"2026-11-15T10:30:00.000Z\"\n  - id: \"ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10043\"\n    resource: \"https://source.example.com/browse/DEMO-43\"\n    title: \"Define availability response\"\nchildren:\n  - source_id: \"ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10043\"\n    title: \"Define availability response\"\n    resource: \"https://source.example.com/browse/DEMO-43\"\n    work_type: \"Story\"\n    key: \"DEMO-43\"\n    work_status:\n      name: \"To Do\"\n      category: \"todo\"\n---\n\n# Publish partner availability\n\n## Description\n\n**Acceptance criteria**\n\n- First item\n\n[Source guide](https://example.com/guide)\n\n[media omitted]\n\n## Children\n\n| Work item | Type | Status | Resolution |\n| --- | --- | --- | --- |\n| [DEMO\\-43: Define availability response](https://source.example.com/browse/DEMO-43) | Story | To Do | — |\n"
           }
         }
       ]
@@ -1372,6 +1372,94 @@
           }
         }
       ]
+    },
+    {
+      "name": "connections.accept",
+      "summary": "Accept an imported incoming Peer Connection and confirm readiness for directional delivery.",
+      "description": "Require a response ID, a verified human with current local Jira global ADMINISTER authority, and durable critical audit attempt acknowledgement before mutation. Resolve the incoming Connection and local identity from trusted installation context and stored state. Follow ADR 0003 through the dedicated authenticated peer adapter, including its critical audit requirements for peer trust changes. Verify the Source acknowledgement before marking the Destination active; require operational readiness confirmation before reporting success. Bind readiness to the accepted credential generation. Do not create a reverse Connection. Keep the same persisted acceptance operation and credential when retrying within the ADR bounds. Another admin call may resume only an unfinished phase within its bounds; it cannot start a second acceptance. Once acceptance and readiness are confirmed, further acceptance calls are rejected. Never return credentials, endpoints, or raw peer errors.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "connectionId",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ConnectionUuid"
+          }
+        }
+      ],
+      "result": {
+        "name": "connection",
+        "description": "Secret-free Destination summary. Successful acceptance returns direction incoming, state active, the established credential generation, and readiness confirmed.",
+        "schema": {
+          "$ref": "#/components/schemas/ConnectionSummary"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32001,
+          "message": "Forbidden"
+        },
+        {
+          "code": -32012,
+          "message": "Storage unavailable"
+        },
+        {
+          "code": -32015,
+          "message": "Connection binding unavailable"
+        },
+        {
+          "code": -32016,
+          "message": "Invitation rejected"
+        },
+        {
+          "code": -32018,
+          "message": "Acceptance unconfirmed"
+        },
+        {
+          "code": -32019,
+          "message": "Readiness unconfirmed"
+        },
+        {
+          "code": -32603,
+          "message": "Internal error"
+        }
+      ],
+      "x-forge-ahead": {
+        "web": true,
+        "execution": "asApp",
+        "audit": "critical"
+      },
+      "examples": [
+        {
+          "name": "Accept an imported invitation (synthetic)",
+          "params": [
+            {
+              "name": "connectionId",
+              "value": "77777777-7777-4777-8777-777777777777"
+            }
+          ],
+          "result": {
+            "name": "connection",
+            "value": {
+              "connectionId": "77777777-7777-4777-8777-777777777777",
+              "direction": "incoming",
+              "state": "active",
+              "peer": {
+                "cloudId": "11111111-1111-4111-8111-111111111111",
+                "environmentId": "33333333-3333-4333-8333-333333333333",
+                "installationId": "66666666-6666-4666-8666-666666666666"
+              },
+              "invitationExpiresAt": "2026-12-04T12:00:00.000Z",
+              "credentialGeneration": 1,
+              "readiness": "confirmed"
+            }
+          }
+        }
+      ]
     }
   ],
   "components": {
@@ -1523,6 +1611,16 @@
             "minimum": 1,
             "maximum": 9007199254740991,
             "description": "Operational credential generation, omitted until established by acceptance. Not a credential."
+          },
+          "acceptanceProgress": {
+            "type": "string",
+            "enum": ["unconfirmed"],
+            "description": "Present on a pending incoming Connection when the Source may have committed acceptance but the Destination has not verified the acknowledgement. Remains visible after retry exhaustion. Omitted otherwise."
+          },
+          "readiness": {
+            "type": "string",
+            "enum": ["unconfirmed", "confirmed"],
+            "description": "Present only on active Peer Connections. On the Source, confirmed means the operational readiness proof required by ADR 0003 was verified for the current credential generation. On the Destination, confirmed means it verified that the Source acknowledged readiness for that generation. An unconfirmed Destination may already be locally active. Acceptance alone never authorizes document delivery."
           }
         }
       },
@@ -1637,7 +1735,7 @@
             ]
           }
         },
-        "description": "Last recorded local progress, not remote truth or a live-worker claim. attempts is an observed 0\u20134 policy ordinal, not total network calls. Acknowledged last success survives failure. No enqueue-gap/retention recovery. Legacy unknowns stay null. Invariants and retry policy: specs/workdown-retries.md."
+        "description": "Last recorded local progress, not remote truth or a live-worker claim. attempts is an observed 0–4 policy ordinal, not total network calls. Acknowledged last success survives failure. No enqueue-gap/retention recovery. Legacy unknowns stay null. Invariants and retry policy: specs/workdown-retries.md."
       },
       "LogTimestamp": {
         "type": "string",
@@ -1728,7 +1826,8 @@
                   "logs.list",
                   "connections.invite",
                   "connections.import",
-                  "connections.list"
+                  "connections.list",
+                  "connections.accept"
                 ]
               },
               "accountId": {

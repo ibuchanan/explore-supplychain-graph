@@ -30,17 +30,12 @@ modules:
       response:
         type: dynamic
     - key: workdown-peer
-      function: peer-unavailable
+      function: peer-handshake
       urlFormat: v2
       request:
         authentication: none
       response:
-        type: static
-        outputs:
-          - key: unavailable
-            statusCode: 404
-            contentType: text/plain
-            body: Not found
+        type: dynamic
     - key: explore-supplychain-graph-webtrigger-async
       function: async
       urlFormat: v2
@@ -66,8 +61,8 @@ modules:
       handler: jira-trigger.onJiraChange
     - key: graph-connection
       handler: graph.onGraphConnectionChange
-    - key: peer-unavailable
-      handler: index.peerUnavailable
+    - key: peer-handshake
+      handler: index.onPeer
     - key: sync
       handler: index.runSync
     - key: async
@@ -88,6 +83,7 @@ permissions:
     fetch:
       backend:
         - address: https://api.atlassian.com
+        - address: "*.webtrigger.atlassian.app"
 app:
   storage:
     entities:
@@ -111,6 +107,12 @@ app:
               - kind
             range:
               - timeKey
+      - name: peer-lifecycle
+        attributes:
+          revision:
+            type: string
+          payload:
+            type: any
       - name: exchange-document
         attributes:
           revision:

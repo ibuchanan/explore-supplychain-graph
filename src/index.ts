@@ -46,7 +46,8 @@ const handle: typeof adminHandle = async (request, context) => {
     method === "publication.status" ||
     method === "connections.invite" ||
     method === "connections.import" ||
-    method === "connections.list"
+    method === "connections.list" ||
+    method === "connections.accept"
     ? authenticatedHandle
     : adminHandle)(request, context);
   if (method === "connections.invite")
@@ -95,5 +96,4 @@ export const runSync: typeof handle = async (request, context) =>
 
 export const runAsync = runSync;
 
-// Ticket 44 will wire the peer authenticator here. Ticket 43 admits no peer traffic.
-export const peerUnavailable = () => ({ outputKey: "unavailable" });
+export { onPeer } from "./peer-handshake";

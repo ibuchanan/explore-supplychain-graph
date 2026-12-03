@@ -39,4 +39,6 @@ export const commandErrors = {
     title: "Invitation already recorded",
     code: -32017,
   },
+  "acceptance-unconfirmed": { title: "Acceptance unconfirmed", code: -32018 },
+  "readiness-unconfirmed": { title: "Readiness unconfirmed", code: -32019 },
 } as const satisfies Record<string, CatalogProblemDefinition>;

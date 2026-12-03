@@ -139,9 +139,15 @@ Only HTTPS endpoints on the approved Forge web trigger host allowlist are
 eligible. Pin the complete endpoint after admin-approved pairing; forbid user
 info, fragments, query credentials, alternate ports, redirects, private/local
 addresses, and arbitrary callback URLs. Authenticate before using any supplied
-callback descriptor. Verify actual generated URL forms and required outbound
-permissions on the existing approved installation; do not substitute a
-permissive wildcard or trust a string suffix check. Verification policy revision
+callback descriptor. Forge backend egress may use the service-specific
+`*.webtrigger.atlassian.app` wildcard (approved 2026-12-03) so separately
+installed sites can pair without a fork, redeployment, or advance coordination
+of endpoint hosts. That grant allows backend requests to the web-trigger
+service, not trust in any peer. Workdown requires the exact HTTPS v2 hostname
+corresponding to the expected installation ID and the full pinned URL,
+including its public trigger path. A domain suffix alone is never sufficient.
+Verify actual generated URL forms and outbound permissions on the existing
+approved installation. Verification policy revision
 approved 2026-11-17: a second installation is not a prerequisite for completing any piece of work.
 Actual remote binding and handshake compatibility remain unverified until
 separately exercised; do not enable unverified operational peer traffic or
@@ -251,8 +257,10 @@ message authentication between distinct installations.
 - It is disabled outside development environments.
 - It is not valid evidence that remote delivery, installation binding, or
   network handshake compatibility works; those remain unverified until exercised.
-- When real accepted Connections exist, the loopback is removed or demoted
-  behind a development-only switch, and this addendum is updated to say which.
+- Ticket 44 retains loopback as an explicit opt-in: the request must name
+  `development-loopback` and Forge must report `DEVELOPMENT`. An unavailable
+  or unready real Connection never falls back to loopback. Acceptance and
+  readiness do not lift the separate operational document-delivery gate.
 
 ## Alternatives considered
 

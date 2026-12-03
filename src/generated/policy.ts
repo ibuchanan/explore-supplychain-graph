@@ -44,5 +44,10 @@ export const webPolicy = {
     "web": true,
     "execution": "asApp",
     "audit": "standard"
+  },
+  "connections.accept": {
+    "web": true,
+    "execution": "asApp",
+    "audit": "critical"
   }
 } as const;

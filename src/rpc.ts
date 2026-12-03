@@ -66,6 +66,7 @@ export const options: WebOptions<CommandContext> = {
     "connections.invite": connectionCommands.invite,
     "connections.import": connectionCommands.import,
     "connections.list": connectionCommands.list,
+    "connections.accept": connectionCommands.accept,
   },
   inputValidators,
   outputValidators: {
@@ -84,6 +85,7 @@ export const options: WebOptions<CommandContext> = {
     "connections.invite": "asApp",
     "connections.import": "asApp",
     "connections.list": "asApp",
+    "connections.accept": "asApp",
   }),
   authorize: () => true,
   // The handler uses the same Jira-verified credential, never Forge impersonation.

@@ -8,10 +8,13 @@ import {
 import {
   type ConnectionRecord,
   insertConnection,
+  inspectConnection,
   pageConnections,
+  readLifecycle,
 } from "./connection-storage";
 import type { Commands } from "./generated/contract";
 import { authenticateAdmin, type CommandContext } from "./jira";
+import { acceptPeer, isForgeEndpoint, localDescriptor } from "./peer-handshake";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invitationLifetime = 86_400_000;
@@ -39,15 +42,6 @@ function binding(context: CommandContext) {
   return local;
 }
 
-function isForgeEndpoint(endpoint: string, installationId: string): boolean {
-  const prefix = `https://${installationId}.webtrigger.atlassian.app/public/`;
-  return (
-    endpoint.startsWith(prefix) &&
-    /^[A-Za-z0-9_-]{1,2048}$/.test(endpoint.slice(prefix.length)) &&
-    endpoint.length <= 2048
-  );
-}
-
 async function authorized(context: CommandContext): Promise<boolean> {
   try {
     const result = await authenticateAdmin(
@@ -73,6 +67,8 @@ function summary(
     peer,
     invitationExpiresAt,
     credentialGeneration,
+    acceptanceProgress,
+    readiness,
   } = record;
   return {
     connectionId,
@@ -90,10 +86,49 @@ function summary(
       ? { invitationExpired: Date.now() >= Date.parse(invitationExpiresAt) }
       : {}),
     ...(credentialGeneration === undefined ? {} : { credentialGeneration }),
+    ...(state === "pending" && direction === "incoming" && acceptanceProgress
+      ? { acceptanceProgress }
+      : {}),
+    ...(state === "active" && readiness ? { readiness } : {}),
   };
 }
 
 export const connectionCommands = {
+  async accept(
+    { connectionId }: Commands["connections.accept"]["params"],
+    context: CommandContext,
+  ) {
+    if (!(await authorized(context))) return err("forbidden");
+    let local: ReturnType<typeof binding>;
+    try {
+      local = binding(context);
+    } catch {
+      return err("connection-binding-unavailable");
+    }
+    try {
+      const lifecycle = await readLifecycle(connectionId);
+      const record = lifecycle?.payload.record;
+      if (
+        record?.connectionId !== connectionId ||
+        record.direction !== "incoming" ||
+        record.state === "revoked" ||
+        record.readiness === "confirmed"
+      )
+        return err("invitation-rejected");
+      let destination: Awaited<ReturnType<typeof localDescriptor>>;
+      try {
+        destination = await localDescriptor(local);
+      } catch {
+        return err("connection-binding-unavailable");
+      }
+      if (!lifecycle) return err("invitation-rejected");
+      const result = await acceptPeer(lifecycle, destination);
+      return result.error ? err(result.error) : ok(summary(result.record));
+    } catch {
+      return err("storage-unavailable");
+    }
+  },
+
   async list(
     params: Commands["connections.list"]["params"],
     context: CommandContext,
@@ -121,7 +156,11 @@ export const connectionCommands = {
         ? await sealConnectionCursor(local, limit, page.nextCursor)
         : undefined;
       return ok({
-        connections: page.results.map(({ value }) => summary(value)),
+        connections: await Promise.all(
+          page.results.map(async ({ value }) =>
+            summary(await inspectConnection(value)),
+          ),
+        ),
         ...(next ? { nextCursor: next } : {}),
       });
     } catch {

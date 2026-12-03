@@ -18,6 +18,16 @@ it("invites a disposable target, rejects import on the Source, and inspects the 
     (await call("connections.import", { invitation }, true, -32016)).errorCode,
   ).toBe(-32016);
 
+  // This real installed Source must not be able to accept its own invitation.
+  const refusal = await call(
+    "connections.accept",
+    { connectionId: invitation.connectionId },
+    true,
+    -32016,
+  );
+  expect(refusal.status).toBe(200);
+  expect(refusal.errorCode).toBe(-32016);
+
   // The KVS list index is eventually consistent. Bound both pages and polling.
   await expect
     .poll(
