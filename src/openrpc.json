@@ -1100,10 +1100,432 @@
           }
         }
       ]
+    },
+    {
+      "name": "connections.invite",
+      "summary": "Create a pending outgoing Peer Connection and return its invitation bundle once.",
+      "description": "Derive the Source descriptor from trusted local Forge context and independently verified local endpoint metadata, not request data. Reject a destination with the same Jira cloud ID. Allocate a new UUID and a cryptographically random 256-bit bootstrap secret. Require durable critical audit attempt acknowledgement before mutation. Record a pending outgoing Connection with an absolute expiry 24 hours after creation; persist the secret only in encrypted installation-scoped storage. Return the bundle only in the successful response to this creation, with Cache-Control: no-store at the HTTP boundary; never return it again through readback. A repeat is a new invitation, not a resend. After uncertain completion, inspect local records before deciding whether to create another invitation; an error does not prove no write occurred.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "destination",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ConnectionSite"
+          }
+        }
+      ],
+      "result": {
+        "name": "invitation",
+        "schema": {
+          "$ref": "#/components/schemas/InvitationBundle"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32001,
+          "message": "Forbidden"
+        },
+        {
+          "code": -32012,
+          "message": "Storage unavailable"
+        },
+        {
+          "code": -32015,
+          "message": "Connection binding unavailable"
+        },
+        {
+          "code": -32603,
+          "message": "Internal error"
+        }
+      ],
+      "x-forge-ahead": {
+        "web": true,
+        "execution": "asApp",
+        "audit": "critical"
+      },
+      "examples": [
+        {
+          "name": "Create an outgoing invitation (synthetic)",
+          "params": [
+            {
+              "name": "destination",
+              "value": {
+                "cloudId": "22222222-2222-4222-8222-222222222222",
+                "environmentId": "44444444-4444-4444-8444-444444444444"
+              }
+            }
+          ],
+          "result": {
+            "name": "invitation",
+            "value": {
+              "connectionId": "77777777-7777-4777-8777-777777777777",
+              "source": {
+                "appId": "55555555-5555-4555-8555-555555555555",
+                "cloudId": "11111111-1111-4111-8111-111111111111",
+                "environmentId": "33333333-3333-4333-8333-333333333333",
+                "installationId": "66666666-6666-4666-8666-666666666666",
+                "peerEndpoint": "https://source.example.invalid/peer"
+              },
+              "destination": {
+                "cloudId": "22222222-2222-4222-8222-222222222222",
+                "environmentId": "44444444-4444-4444-8444-444444444444"
+              },
+              "expiresAt": "2026-12-04T12:00:00.000Z",
+              "protocolVersion": 1,
+              "bootstrapSecret": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "connections.import",
+      "summary": "Record a pending incoming Peer Connection from a bundle received out of band.",
+      "description": "Require an exact match to the trusted local Destination cloud and environment, a different Source cloud, the same app, a supported protocol, and a canonical expiry strictly in the future and no more than 24 hours ahead of the Destination clock. Validate the Source endpoint against the approved Forge endpoint policy before recording it; import does not contact the Source or attest to its identity. Require durable critical audit attempt acknowledgement before mutation. Insert the incoming record without replacing an existing record with that Connection ID; a repeat or conflict fails without refreshing expiry or replacing credentials. Keep the bootstrap secret only in encrypted installation-scoped storage. Return the same secret-free projection used by inspection. Never log the input bundle or echo it in an error.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "invitation",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/InvitationBundle"
+          }
+        }
+      ],
+      "result": {
+        "name": "connection",
+        "schema": {
+          "$ref": "#/components/schemas/ConnectionSummary"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32001,
+          "message": "Forbidden"
+        },
+        {
+          "code": -32012,
+          "message": "Storage unavailable"
+        },
+        {
+          "code": -32015,
+          "message": "Connection binding unavailable"
+        },
+        {
+          "code": -32016,
+          "message": "Invitation rejected"
+        },
+        {
+          "code": -32017,
+          "message": "Invitation already recorded"
+        },
+        {
+          "code": -32603,
+          "message": "Internal error"
+        }
+      ],
+      "x-forge-ahead": {
+        "web": true,
+        "execution": "asApp",
+        "audit": "critical"
+      },
+      "examples": [
+        {
+          "name": "Import an invitation at its intended Destination (synthetic)",
+          "params": [
+            {
+              "name": "invitation",
+              "value": {
+                "connectionId": "77777777-7777-4777-8777-777777777777",
+                "source": {
+                  "appId": "55555555-5555-4555-8555-555555555555",
+                  "cloudId": "11111111-1111-4111-8111-111111111111",
+                  "environmentId": "33333333-3333-4333-8333-333333333333",
+                  "installationId": "66666666-6666-4666-8666-666666666666",
+                  "peerEndpoint": "https://source.example.invalid/peer"
+                },
+                "destination": {
+                  "cloudId": "22222222-2222-4222-8222-222222222222",
+                  "environmentId": "44444444-4444-4444-8444-444444444444"
+                },
+                "expiresAt": "2026-12-04T12:00:00.000Z",
+                "protocolVersion": 1,
+                "bootstrapSecret": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"
+              }
+            }
+          ],
+          "result": {
+            "name": "connection",
+            "value": {
+              "connectionId": "77777777-7777-4777-8777-777777777777",
+              "direction": "incoming",
+              "state": "pending",
+              "peer": {
+                "cloudId": "11111111-1111-4111-8111-111111111111",
+                "environmentId": "33333333-3333-4333-8333-333333333333",
+                "installationId": "66666666-6666-4666-8666-666666666666"
+              },
+              "invitationExpiresAt": "2026-12-04T12:00:00.000Z",
+              "invitationExpired": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "connections.list",
+      "summary": "Inspect a page of installation-local Peer Connections without credentials or endpoints.",
+      "description": "Return pending, active and revoked records for the executing installation only. Exclude the development loopback. Direction is relative to that installation. An expired invitation remains pending and is marked expired at read time. State is local, not a statement of peer readiness or identity attestation. Order by ascending Connection ID. A continuation is local to the same installation, retains the original limit and resumes strictly after the prior page; omit nextCursor at exhaustion. Recheck authority on every page. This is not a snapshot of concurrent changes.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "limit",
+          "required": false,
+          "description": "Default 20. Omit on continuation or repeat the original limit.",
+          "schema": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 20
+          }
+        },
+        {
+          "name": "cursor",
+          "required": false,
+          "schema": {
+            "$ref": "#/components/schemas/ConnectionCursor"
+          }
+        }
+      ],
+      "result": {
+        "name": "page",
+        "schema": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["connections"],
+          "properties": {
+            "connections": {
+              "type": "array",
+              "maxItems": 20,
+              "items": {
+                "$ref": "#/components/schemas/ConnectionSummary"
+              }
+            },
+            "nextCursor": {
+              "$ref": "#/components/schemas/ConnectionCursor"
+            }
+          }
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32001,
+          "message": "Forbidden"
+        },
+        {
+          "code": -32012,
+          "message": "Storage unavailable"
+        },
+        {
+          "code": -32015,
+          "message": "Connection binding unavailable"
+        }
+      ],
+      "x-forge-ahead": {
+        "web": true,
+        "execution": "asApp",
+        "audit": "standard"
+      },
+      "examples": [
+        {
+          "name": "Source inspection after an invitation expires (synthetic)",
+          "params": [],
+          "result": {
+            "name": "page",
+            "value": {
+              "connections": [
+                {
+                  "connectionId": "77777777-7777-4777-8777-777777777777",
+                  "direction": "outgoing",
+                  "state": "pending",
+                  "peer": {
+                    "cloudId": "22222222-2222-4222-8222-222222222222",
+                    "environmentId": "44444444-4444-4444-8444-444444444444"
+                  },
+                  "invitationExpiresAt": "2026-12-04T12:00:00.000Z",
+                  "invitationExpired": true
+                }
+              ]
+            }
+          }
+        }
+      ]
     }
   ],
   "components": {
     "schemas": {
+      "ConnectionUuid": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
+      "ConnectionTimestamp": {
+        "type": "string",
+        "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
+        "description": "Canonical UTC instant with millisecond precision. Validate calendar validity and expiry in the Command."
+      },
+      "ConnectionCursor": {
+        "type": "string",
+        "minLength": 1,
+        "maxLength": 8192,
+        "description": "Opaque, installation-local continuation token. Does not confer authority."
+      },
+      "ConnectionSite": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["cloudId", "environmentId"],
+        "properties": {
+          "cloudId": {
+            "$ref": "#/components/schemas/ConnectionUuid"
+          },
+          "environmentId": {
+            "$ref": "#/components/schemas/ConnectionUuid"
+          }
+        }
+      },
+      "InvitationSource": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "appId",
+          "cloudId",
+          "environmentId",
+          "installationId",
+          "peerEndpoint"
+        ],
+        "properties": {
+          "appId": {
+            "$ref": "#/components/schemas/ConnectionUuid"
+          },
+          "cloudId": {
+            "$ref": "#/components/schemas/ConnectionUuid"
+          },
+          "environmentId": {
+            "$ref": "#/components/schemas/ConnectionUuid"
+          },
+          "installationId": {
+            "$ref": "#/components/schemas/ConnectionUuid"
+          },
+          "peerEndpoint": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^https://",
+            "description": "Shape only. The Command must enforce ADR 0003's exact Forge endpoint policy separately."
+          }
+        }
+      },
+      "InvitationBundle": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "connectionId",
+          "source",
+          "destination",
+          "expiresAt",
+          "protocolVersion",
+          "bootstrapSecret"
+        ],
+        "properties": {
+          "connectionId": {
+            "$ref": "#/components/schemas/ConnectionUuid"
+          },
+          "source": {
+            "$ref": "#/components/schemas/InvitationSource"
+          },
+          "destination": {
+            "$ref": "#/components/schemas/ConnectionSite"
+          },
+          "expiresAt": {
+            "$ref": "#/components/schemas/ConnectionTimestamp"
+          },
+          "protocolVersion": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "description": "Invite emits version 1. Import rejects all other well-formed versions as Invitation rejected."
+          },
+          "bootstrapSecret": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
+            "description": "32 random bytes encoded as canonical unpadded base64url. Secret input for import and one-time output for invite only."
+          }
+        }
+      },
+      "ConnectionSummary": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "connectionId",
+          "direction",
+          "state",
+          "peer",
+          "invitationExpiresAt"
+        ],
+        "properties": {
+          "connectionId": {
+            "$ref": "#/components/schemas/ConnectionUuid"
+          },
+          "direction": {
+            "type": "string",
+            "enum": ["incoming", "outgoing"]
+          },
+          "state": {
+            "type": "string",
+            "enum": ["pending", "active", "revoked"]
+          },
+          "peer": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["cloudId", "environmentId"],
+            "properties": {
+              "cloudId": {
+                "$ref": "#/components/schemas/ConnectionUuid"
+              },
+              "environmentId": {
+                "$ref": "#/components/schemas/ConnectionUuid"
+              },
+              "installationId": {
+                "$ref": "#/components/schemas/ConnectionUuid"
+              }
+            },
+            "description": "Source identity on incoming records is supplied by the bundle, not independently attested. An outgoing peer installation ID is omitted until established by acceptance."
+          },
+          "invitationExpiresAt": {
+            "$ref": "#/components/schemas/ConnectionTimestamp"
+          },
+          "invitationExpired": {
+            "type": "boolean",
+            "description": "Present for pending records only. True when now is at or after invitationExpiresAt."
+          },
+          "credentialGeneration": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 9007199254740991,
+            "description": "Operational credential generation, omitted until established by acceptance. Not a credential."
+          }
+        }
+      },
       "ConnectionId": {
         "type": "string",
         "minLength": 1,
@@ -1303,7 +1725,10 @@
                   "document.get",
                   "exchange.status",
                   "publication.status",
-                  "logs.list"
+                  "logs.list",
+                  "connections.invite",
+                  "connections.import",
+                  "connections.list"
                 ]
               },
               "accountId": {

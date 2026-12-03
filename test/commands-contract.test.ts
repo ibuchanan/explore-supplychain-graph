@@ -162,6 +162,9 @@ describe("application Command contract", () => {
       "exchange.status",
       "publication.status",
       "logs.list",
+      "connections.invite",
+      "connections.import",
+      "connections.list",
     ]);
   });
 

@@ -308,6 +308,42 @@ be preserved in the revoke and withdrawal work and their contracts. Any requirem
 automatic discovery, in-place rotation, or guaranteed remote convergence would
 change this decision and requires user approval, not silent implementation.
 
+## Ticket 43: local invitation and inspection slice
+
+The Site Admin JSON-RPC endpoint now declares `connections.invite`,
+`connections.import`, and `connections.list`. Invite and import require a
+critical audit attempt acknowledgement before mutation; inspection is standard.
+The business boundary checks current Jira global `ADMINISTER` and matches the
+verified human principal. No peer request is sent or admitted. The separate
+`workdown-peer` v2 web trigger returns a fixed 404 until acceptance adds its
+own authentication and protocol. This slice adds no scope or outbound grant.
+
+The Source returns the bootstrap value only in the creation result (`no-store`).
+Import rejects a different Destination identity, an expired or unsupported
+bundle, a contradictory Source, and endpoints outside the exact installation
+host and public-path policy. The incoming peer descriptor is operator-supplied,
+not attested. Storage claims the ID with a create-only encrypted bootstrap
+write, then inserts the ordinary Connection record with a create-only write.
+The two stores are not a transaction. An interrupted write can strand an
+unusable secret claim until TTL deletion; no retry overwrites that claim or
+interprets a storage error as proof of rollback. Application expiry governs
+usage independently of Forge's asynchronous physical TTL cleanup.
+
+Inspection reads the local indexed key prefix in Connection-ID order. Its
+continuation protects the native cursor and original page size with an
+installation-scoped key and binds them to the executing installation. It is an
+eventually consistent list, not a snapshot. Inspection never returns credentials
+or endpoints and does not report remote readiness.
+
+Ticket 43 does not require two installed peers for closure (approved
+2026-12-03). After separate approval, `npm run test:deployed:connections` creates
+one pending outgoing Connection targeting synthetic identifiers, checks that
+its bundle cannot be imported on the Source, and waits for safe list readback.
+It leaves that non-routable record pending to expire; the expired summary remains
+visible. That check does not exercise a successful installed import, pairing,
+remote endpoint compatibility, or the controlled fail-closed critical-audit
+release gate. No real bundles or endpoints belong in verification notes.
+
 ## References
 
 - [Overall specification](../supplychain-graph.md)

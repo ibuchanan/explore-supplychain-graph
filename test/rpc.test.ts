@@ -106,6 +106,9 @@ describe("discovery dispatcher", () => {
       "exchange.status",
       "publication.status",
       "logs.list",
+      "connections.invite",
+      "connections.import",
+      "connections.list",
     ]);
   });
 });

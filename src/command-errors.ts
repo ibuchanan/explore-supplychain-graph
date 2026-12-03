@@ -30,4 +30,13 @@ export const commandErrors = {
   "storage-unavailable": { title: "Storage unavailable", code: -32012 },
   "document-unavailable": { title: "Document unavailable", code: -32013 },
   "logs-unavailable": { title: "Logs unavailable", code: -32014 },
+  "connection-binding-unavailable": {
+    title: "Connection binding unavailable",
+    code: -32015,
+  },
+  "invitation-rejected": { title: "Invitation rejected", code: -32016 },
+  "invitation-already-recorded": {
+    title: "Invitation already recorded",
+    code: -32017,
+  },
 } as const satisfies Record<string, CatalogProblemDefinition>;

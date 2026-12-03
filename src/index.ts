@@ -43,9 +43,17 @@ const handle: typeof adminHandle = async (request, context) => {
     method === "exchange.start" ||
     method === "exchange.status" ||
     method === "document.get" ||
-    method === "publication.status"
+    method === "publication.status" ||
+    method === "connections.invite" ||
+    method === "connections.import" ||
+    method === "connections.list"
     ? authenticatedHandle
     : adminHandle)(request, context);
+  if (method === "connections.invite")
+    return {
+      ...response,
+      headers: { ...response.headers, "Cache-Control": ["no-store"] },
+    };
   if (method === "rpc.discover" && response.statusCode === 200)
     return {
       ...response,
@@ -86,3 +94,6 @@ export const runSync: typeof handle = async (request, context) =>
   );
 
 export const runAsync = runSync;
+
+// Ticket 44 will wire the peer authenticator here. Ticket 43 admits no peer traffic.
+export const peerUnavailable = () => ({ outputKey: "unavailable" });

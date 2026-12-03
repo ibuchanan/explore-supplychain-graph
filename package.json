@@ -34,6 +34,7 @@
     "skill:link-wrangler": "link-skills --package skill-wrangler",
     "test": "vitest run --passWithNoTests",
     "test:deployed": "secretspec run --scope '' -- vitest run --config vitest.deployed.config.ts test/discovery.deployed.test.ts",
+    "test:deployed:connections": "secretspec run --scope '' -- vitest run --config vitest.deployed.config.ts test/connections.deployed.test.ts",
     "test:deployed:logs": "secretspec run --scope '' -- vitest run --config vitest.deployed.config.ts test/logs.deployed.test.ts",
     "test:deployed:publication": "secretspec run --scope '' -- vitest run --config vitest.deployed.config.ts test/publication.deployed.test.ts --silent=false",
     "test:deployed:sequence": "secretspec run --scope '' -- vitest run --config vitest.deployed.config.ts test/exchange-sequence.deployed.test.ts",
@@ -89,7 +90,7 @@
     {
       "name": "Forge app bundle",
       "path": "dist/**/*.js",
-      "limit": "50 kB"
+      "limit": "55 kB"
     }
   ]
 }

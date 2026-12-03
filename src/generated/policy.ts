@@ -29,5 +29,20 @@ export const webPolicy = {
     "web": true,
     "execution": "asApp",
     "audit": "standard"
+  },
+  "connections.invite": {
+    "web": true,
+    "execution": "asApp",
+    "audit": "critical"
+  },
+  "connections.import": {
+    "web": true,
+    "execution": "asApp",
+    "audit": "critical"
+  },
+  "connections.list": {
+    "web": true,
+    "execution": "asApp",
+    "audit": "standard"
   }
 } as const;

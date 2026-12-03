@@ -1,12 +1,12 @@
 import { getAppContext } from "@forge/api";
 import { Queue } from "@forge/events";
-import { logger } from "./logging";
 import {
   createWebDispatcher,
   type OpenRpcDocument,
   type WebOptions,
 } from "@forge-ahead/rpc";
 import { commandErrors } from "./command-errors";
+import { connectionCommands } from "./connection-commands";
 import { createExchangeCommands } from "./exchange";
 import { rememberExchange } from "./exchange-registry";
 import { exchangeStore } from "./exchange-storage";
@@ -15,6 +15,7 @@ import { inputValidators, outputValidators } from "./generated/validators.js";
 import { dispatchPublication, ingestWorkdown } from "./graph";
 import type { CommandContext } from "./jira";
 import { isProjectAdmin } from "./jira";
+import { logger } from "./logging";
 import { listLogs } from "./logs";
 import document from "./openrpc.json";
 import { exportWorkdown } from "./workdown";
@@ -62,6 +63,9 @@ export const options: WebOptions<CommandContext> = {
     "publication.status": exchange.status,
     "exchange.status": exchange.sourceStatus,
     "logs.list": listLogs,
+    "connections.invite": connectionCommands.invite,
+    "connections.import": connectionCommands.import,
+    "connections.list": connectionCommands.list,
   },
   inputValidators,
   outputValidators: {
@@ -77,6 +81,9 @@ export const options: WebOptions<CommandContext> = {
     "document.get": "asApp",
     "publication.status": "asApp",
     "logs.list": "asApp",
+    "connections.invite": "asApp",
+    "connections.import": "asApp",
+    "connections.list": "asApp",
   }),
   authorize: () => true,
   // The handler uses the same Jira-verified credential, never Forge impersonation.
@@ -106,7 +113,10 @@ export function completeDiscovery(response: unknown): unknown {
 
 export const dispatch = async (request: unknown, context: CommandContext) =>
   completeDiscovery(
-    await createWebDispatcher(options).dispatch(request, context),
+    await createWebDispatcher(options, { requireAudit: true }).dispatch(
+      request,
+      context,
+    ),
   ) as Awaited<
     ReturnType<
       ReturnType<typeof createWebDispatcher<CommandContext>>["dispatch"]
