@@ -1,12 +1,9 @@
 import { writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { createDeployedRpc, loadDeployedScenarios } from "./deployed-harness";
+import { createDeployedJira } from "./deployed-jira";
 
 it("allocates one next sequence for concurrent changed-content starts on a disposable Epic", async () => {
-  if (process.env["WORKDOWN_SEQUENCE_TEST"] !== "1")
-    throw new Error(
-      "Set WORKDOWN_SEQUENCE_TEST=1 to authorize disposable Jira Epic creation and edits",
-    );
   const scenarios = loadDeployedScenarios();
   const sample = Object.values(scenarios.issues).find(
     (issue) =>
@@ -15,44 +12,7 @@ it("allocates one next sequence for concurrent changed-content starts on a dispo
   );
   if (!sample)
     throw new Error("Configure a successful company-managed Epic scenario");
-  const env = process.env;
-  const site = env["FORGE_SITE"];
-  if (!site || !/^[a-z0-9-]+\.atlassian\.net$/.test(site))
-    throw new Error("Require FORGE_SITE hostname");
-  const tenantResponse = await fetch(`https://${site}/_edge/tenant_info`, {
-    redirect: "error",
-    signal: AbortSignal.timeout(20_000),
-  });
-  if (!tenantResponse.ok)
-    throw new Error(`Tenant lookup HTTP ${tenantResponse.status}`);
-  const tenant = (await tenantResponse.json()) as { cloudId: string };
-  if (!/^[a-f0-9-]{36}$/i.test(tenant.cloudId))
-    throw new Error("Invalid tenant binding");
-  const authorization = `Basic ${Buffer.from(`${env["WORKDOWN_TEST_EMAIL"]}:${env["WORKDOWN_TEST_API_TOKEN"]}`).toString("base64")}`;
-  async function jira<T = undefined>(
-    path: string,
-    method = "GET",
-    body?: unknown,
-  ): Promise<T> {
-    const response = await fetch(
-      `https://api.atlassian.com/ex/jira/${tenant.cloudId}/rest/api/3/${path}`,
-      {
-        method,
-        headers: {
-          Authorization: authorization,
-          "Content-Type": "application/json",
-        },
-        ...(body === undefined ? {} : { body: JSON.stringify(body) }),
-        redirect: "error",
-        signal: AbortSignal.timeout(20_000),
-      },
-    );
-    if (!response.ok)
-      throw new Error(
-        `Disposable fixture Jira ${method} HTTP ${response.status}; content suppressed`,
-      );
-    return (response.status === 204 ? undefined : await response.json()) as T;
-  }
+  const jira = await createDeployedJira();
   const source = await jira<{
     fields: { project: { id: string }; issuetype: { id: string } };
   }>(`issue/${sample.key}?fields=project,issuetype`);

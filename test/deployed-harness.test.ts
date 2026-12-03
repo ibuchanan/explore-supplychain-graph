@@ -1,6 +1,20 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
-import { createDeployedRpc, parseDeployedScenarios } from "./deployed-harness";
+import {
+  createDeployedRpc,
+  parseDeployedScenarios,
+  requireDeployedEpic,
+} from "./deployed-harness";
+
+it("requires a valid shared demo Epic key without disclosing invalid values", () => {
+  expect(requireDeployedEpic({ WORKDOWN_TEST_ISSUE: "DEMO-123" })).toBe(
+    "DEMO-123",
+  );
+  for (const env of [{}, { WORKDOWN_TEST_ISSUE: "private/invalid" }])
+    expect(() => requireDeployedEpic(env)).toThrow(
+      "Set WORKDOWN_TEST_ISSUE to an approved demo Epic key through SecretSpec",
+    );
+});
 
 const scenario = (start_date: unknown = "2026-11-17") => ({
   issues: {

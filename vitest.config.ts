@@ -4,9 +4,7 @@ export default defineConfig({
   test: {
     silent: "passed-only",
     exclude: [
-      ...(process.env["WORKDOWN_DEPLOYED_TEST"] === "1"
-        ? []
-        : ["**/*.deployed.test.ts"]),
+      "**/*.deployed.test.ts",
       "**/node_modules/**",
       "**/.agents/**",
       "**/.claude/**",

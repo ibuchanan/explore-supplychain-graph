@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import type { Commands } from "../src/generated/contract";
 import { outputValidators } from "../src/generated/validators.js";
-import { createDeployedRpc } from "./deployed-harness";
+import { createDeployedRpc, requireDeployedEpic } from "./deployed-harness";
+import { createDeployedJira, recordJiraChangelog } from "./deployed-jira";
 
 type Query = Commands["logs.list"]["params"];
 const call = createDeployedRpc();
@@ -56,23 +57,69 @@ it("rejects unauthenticated access and browses recent audit events newest-first 
     .toBe(true);
 }, 60_000);
 
-it("reads back a genuine publication summary from installed operational storage", async () => {
-  const query = { kind: "operational", type: "com.workdown.log.info" } as const;
-  let cursor: string | undefined;
-  for (let pageNumber = 0; pageNumber < 5; pageNumber++) {
-    const page = await list({ ...query, ...(cursor && { cursor }) });
-    if (
-      page.events.some(
-        (event) =>
-          "event" in event.data &&
-          event.data.event === "workdown.publication.summary",
-      )
+async function recordPublicationFixture(title: string) {
+  const issue = requireDeployedEpic();
+  const jira = await createDeployedJira();
+  const connection = "development-loopback";
+  const started = (
+    await call("exchange.start", { connection, profile: "jira-epic", issue })
+  ).result;
+  if (
+    !outputValidators["exchange.start"](started) ||
+    !started.loopback ||
+    started.connection !== connection ||
+    !started.document.startsWith(`ari:cloud:jira:${jira.cloudId}:issue/`)
+  )
+    throw new Error(
+      "Expected a development loopback Exchange; content suppressed",
+    );
+
+  const timestamp = new Date();
+  await recordJiraChangelog(jira, issue, title, timestamp);
+  await expect
+    .poll(
+      async () => {
+        const { result } = await call("publication.status", {
+          connection,
+          document: started.document,
+        });
+        if (!outputValidators["publication.status"](result))
+          throw new Error("Invalid Publication status; content suppressed");
+        return (result.publishedSequence ?? 0) > started.updateSequenceNumber;
+      },
+      { timeout: 60_000, interval: 1_000 },
     )
-      return;
-    cursor = page.nextCursor;
-    if (!cursor) break;
+    .toBe(true);
+  return timestamp.toISOString();
+}
+
+it("reads back a genuine publication summary from installed operational storage", async ({
+  task,
+}) => {
+  const from = await recordPublicationFixture(task.name);
+  const query = {
+    kind: "operational",
+    type: "com.workdown.log.info",
+    from,
+  } as const;
+  async function hasPublicationSummary() {
+    let cursor: string | undefined;
+    for (let pageNumber = 0; pageNumber < 5; pageNumber++) {
+      const page = await list({ ...query, ...(cursor && { cursor }) });
+      if (
+        page.events.some(
+          (event) =>
+            "event" in event.data &&
+            event.data.event === "workdown.publication.summary",
+        )
+      )
+        return true;
+      cursor = page.nextCursor;
+      if (!cursor) break;
+    }
+    return false;
   }
-  throw new Error(
-    "No stored publication summary in the bounded browse; run an approved development loopback publication and retry",
-  );
-}, 110_000);
+  await expect
+    .poll(hasPublicationSummary, { timeout: 15_000, interval: 1_000 })
+    .toBe(true);
+}, 180_000);

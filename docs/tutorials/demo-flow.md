@@ -224,9 +224,9 @@ Check the JSON-RPC `result`/`error`; HTTP 200 alone is not success.
 
 The [OpenRPC contract](../../src/openrpc.json) is authoritative. The existing
 `npm run test:deployed:publication` is an approved operator alternative using
-locally configured scenarios; it may retain and publish, so it is not a health
-check. The uncommitted export helper is optional operator tooling, not a required
-end-user product capability.
+the Epic configured as `WORKDOWN_TEST_ISSUE` in SecretSpec; it may retain and
+publish, so it is not a health check. The uncommitted export helper is optional
+operator tooling, not a required end-user product capability.
 
 ## Mode B: future cross-site acceptance sequence
 

@@ -248,8 +248,7 @@ The scenario does not claim deterministic interleaving of different generations.
 Execution (only with approved create/edit-capable credentials and target):
 
 ```sh
-secretspec run --scope '' -- env WORKDOWN_DEPLOYED_TEST=1 WORKDOWN_SEQUENCE_TEST=1 \
-  ./node_modules/.bin/vitest run test/exchange-sequence.deployed.test.ts
+npm run test:deployed:sequence
 ```
 
 The actual run failed at Jira **POST issue, HTTP 401** after successful metadata

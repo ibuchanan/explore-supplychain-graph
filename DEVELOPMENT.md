@@ -193,10 +193,12 @@ content. Configure these existing declarations through your SecretSpec provider:
 | `WORKDOWN_RPC_URL`        | Approved installation's HTTPS webtrigger URL; treat as secret | `project_secrets` |
 | `WORKDOWN_TEST_EMAIL`     | Atlassian account email for the Jira-admin test user          | `project_config`  |
 | `WORKDOWN_TEST_API_TOKEN` | Scoped Jira API token for that user                           | `project_secrets` |
+| `WORKDOWN_TEST_ISSUE`     | Approved development Epic for publication and logs tests      | `project_config`  |
 
-All are currently required in the default profile. Issue keys and expected
-content belong in the ignored scenario file, not in additional environment
-variables. Do not add these inputs to manifest or runtime scopes.
+The connection and credential inputs are required in the default profile.
+`WORKDOWN_TEST_ISSUE` is required only by the deployed publication and logs
+suites. Keep export scenario keys and expected content in the ignored scenario
+file. Do not add these inputs to the manifest or runtime scopes.
 
 After deployment, inspect existing URLs with this read-only command:
 
@@ -253,17 +255,36 @@ known; deferred fixture checks are not passes. The parser in
 
 ## Run approved cloud checks
 
-These scripts inject the whole SecretSpec profile locally. Fence Rider wraps
-supported Forge commands, not arbitrary test commands.
+The named scripts select one deployed suite and load its inputs from SecretSpec;
+no test guard variables are needed. `npm test` and `npm run check` exclude all
+cloud suites. Fence Rider wraps supported Forge commands, not test commands.
 
-| Command                             | Side effects and evidence                                                                                                                                                          |
-| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run test:deployed`             | Checks authenticated discovery/export and loopback Exchange behavior; retains documents and may ingest into TWG, but does not edit Jira issues. Publication may remain null.       |
-| `npm run test:deployed:publication` | Starts/repeats the successful `epicWithStartDate` scenario and may retry ingestion. Requires current retained/published sequences to match; null fails. Does not edit Jira issues. |
+| Command                             | Side effects and evidence                                                                                                                                                    |
+| ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run test:deployed`             | Checks authenticated discovery/export and loopback Exchange behavior; retains documents and may ingest into TWG, but does not edit Jira issues. Publication may remain null. |
+| `npm run test:deployed:publication` | Starts or repeats an Exchange for `WORKDOWN_TEST_ISSUE`. Requires the retained sequence to be acknowledged; does not edit Jira.                                              |
+| `npm run test:deployed:logs`        | Appends a Changelog entry to `WORKDOWN_TEST_ISSUE`, waits for a new Publication, and reads back a fresh operational log.                                                     |
+| `npm run test:deployed:sequence`    | Creates and edits a disposable Epic to check concurrent sequence allocation. Leaves the Epic for inspection.                                                                 |
 
 A strict Publication pass proves app-recorded acknowledgment, not independent
 graph readback or Rovo Search visibility. Verify Search separately after
 ingestion acceptance; indexing delay does not explain a null published sequence.
+
+### Generate a fresh publication summary for the deployed logs test
+
+Configure `WORKDOWN_TEST_ISSUE` in SecretSpec as an approved, dedicated demo
+Epic on `FORGE_SITE`. The logs test starts its development loopback Exchange
+and appends an ISO 8601 UTC timestamp and the test title under `Changelog` in the
+Epic description, and waits for a newer published sequence before browsing
+recent logs. Existing description content and earlier entries are retained.
+The entry is left in the Epic and may be included in the published snapshot.
+Use a fixture with no concurrent editors. The test credential needs permission
+to edit the Epic and its token needs the Jira edit scope listed below; the Forge
+app needs no new scope.
+
+```sh
+npm run test:deployed:logs
+```
 
 ### Run the disposable Epic sequence test separately
 
@@ -294,7 +315,7 @@ Forge app scopes.
 After approval for the target, credential, and write activity, run:
 
 ```sh
-secretspec run --scope '' -- env WORKDOWN_DEPLOYED_TEST=1 WORKDOWN_SEQUENCE_TEST=1 ./node_modules/.bin/vitest run test/exchange-sequence.deployed.test.ts
+npm run test:deployed:sequence
 ```
 
 ## Troubleshoot retained but unpublished documents

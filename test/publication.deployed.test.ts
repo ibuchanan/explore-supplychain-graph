@@ -1,22 +1,14 @@
 import { expect, it } from "vitest";
 import { outputValidators } from "../src/generated/validators.js";
-import { createDeployedRpc, loadDeployedScenarios } from "./deployed-harness";
+import { createDeployedRpc, requireDeployedEpic } from "./deployed-harness";
 
 it("records TWG acknowledgment for the current retained loopback update", async () => {
-  if (process.env["WORKDOWN_PUBLICATION_TEST"] !== "1")
-    throw new Error(
-      "Use npm run test:deployed:publication to authorize an ingestion attempt for the configured Epic",
-    );
-  const scenario = loadDeployedScenarios().issues["epicWithStartDate"];
-  if (!scenario || "errorCode" in scenario.expected)
-    throw new Error(
-      "Configure a successful epicWithStartDate scenario before ingestion",
-    );
+  const issue = requireDeployedEpic();
   const call = createDeployedRpc();
   const started = await call("exchange.start", {
     connection: "development-loopback",
     profile: "jira-epic",
-    issue: scenario.key,
+    issue,
   });
   const start = started.result;
   if (!outputValidators["exchange.start"](start))

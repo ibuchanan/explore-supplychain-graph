@@ -123,6 +123,15 @@ export function loadDeployedScenarios(): DeployedScenarios {
   return parseDeployedScenarios(text);
 }
 
+export function requireDeployedEpic(env: NodeJS.ProcessEnv = process.env) {
+  const issue = env["WORKDOWN_TEST_ISSUE"];
+  if (!issue || !/^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/.test(issue))
+    throw new Error(
+      "Set WORKDOWN_TEST_ISSUE to an approved demo Epic key through SecretSpec",
+    );
+  return issue;
+}
+
 export function createDeployedRpc(
   env: NodeJS.ProcessEnv = process.env,
   request: typeof fetch = fetch,
