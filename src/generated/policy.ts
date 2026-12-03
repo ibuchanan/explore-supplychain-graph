@@ -49,5 +49,10 @@ export const webPolicy = {
     "web": true,
     "execution": "asApp",
     "audit": "critical"
+  },
+  "connections.revoke": {
+    "web": true,
+    "execution": "asApp",
+    "audit": "critical"
   }
 } as const;

@@ -166,6 +166,7 @@ describe("application Command contract", () => {
       "connections.import",
       "connections.list",
       "connections.accept",
+      "connections.revoke",
     ]);
   });
 

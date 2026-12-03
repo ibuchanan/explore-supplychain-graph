@@ -6,13 +6,16 @@ import {
   type WebTriggerResponse,
   webTrigger,
 } from "@forge/api";
+import { Queue } from "@forge/events";
 import { audit } from "./audit";
 import {
   claimPeerNonce,
   deletePeerSecret,
+  inspectedRecord,
   type Lifecycle,
   readLifecycle,
   readPeerSecret,
+  revocationWindowMs,
   storePeerSecret,
   writeLifecycle,
 } from "./connection-storage";
@@ -286,24 +289,343 @@ function uniqueMembers(body: string) {
   return true;
 }
 
-async function runPeer(
-  request: WebTriggerRequest & { userPath?: string },
-  context: { installContext?: string },
-): Promise<WebTriggerResponse> {
-  const now = Date.now();
-  const decoded = decodeHeaders(request.headers, now);
-  const site = installation(context);
-  const body = request.body;
+const revokeBody = '{"operation":"revoke"}';
+const revokedBody = '{"outcome":"revoked"}';
+const retryDelays = [5, 15, 45];
+const peerQueue = new Queue({ key: "workdown-retries" });
+
+const generation = (state: Lifecycle) =>
+  state.payload.record.credentialGeneration ??
+  (state.payload.record.direction === "incoming" && state.payload.accept
+    ? 1
+    : undefined);
+
+function revocationWire(
+  local: Descriptor,
+  record: Lifecycle["payload"]["record"],
+  inbound: boolean,
+) {
+  const peer = peerDescriptor(local, record);
   if (
-    !decoded ||
-    !site ||
-    request.method !== "POST" ||
-    request.userPath ||
-    Object.keys(request.queryParameters ?? {}).length ||
-    !body ||
-    Buffer.byteLength(body) > 4096
+    !peer ||
+    peer.installationId === local.installationId ||
+    peer.cloudId === local.cloudId
   )
+    return;
+  const [source, destination] =
+    record.direction === "outgoing" ? [local, peer] : [peer, local];
+  const recipient = inbound ? local : peer;
+  const sender = recipient === source ? "destination" : "source";
+  return { source, destination, recipient, sender } as const;
+}
+
+async function tombstone(
+  before: Lifecycle,
+  status: "pending" | "acknowledged" | "failed" | "not-applicable",
+  secret?: string,
+  receipt?: NonNullable<Lifecycle["payload"]["revocationReceipt"]>,
+) {
+  const { record } = before.payload;
+  const id = record.connectionId;
+  const now = Date.now();
+  const credentialGeneration = generation(before);
+  if (secret) {
+    const retained = await storePeerSecret(
+      id,
+      "revocation",
+      secret,
+      revocationWindowMs / 1000,
+    ).catch(() => undefined);
+    if (retained !== secret) {
+      if (receipt) throw Error("Revocation credential unavailable");
+      status = "failed";
+    }
+  }
+  const next = await writeLifecycle(before, {
+    record: {
+      ...record,
+      state: "revoked",
+      revocationNotification: status,
+      ...(credentialGeneration && { credentialGeneration }),
+    },
+    revokedAt: now,
+    ...(status === "pending"
+      ? { revocation: { operationId: randomUUID(), sends: 0 } }
+      : {}),
+    ...(receipt && { revocationReceipt: receipt }),
+  });
+  await Promise.allSettled(
+    ["bootstrap", "receipt-keys", "operational"].map((key) =>
+      deletePeerSecret(id, key),
+    ),
+  );
+  return next;
+}
+
+export async function revokePeer(before: Lifecycle, binding: Binding) {
+  const { record } = before.payload;
+  if (record.state === "revoked") return inspectedRecord(before);
+  const bound = Boolean(
+    generation(before) && record.peer.installationId && record.peerEndpoint,
+  );
+  const secret = bound
+    ? await readPeerSecret<string>(record.connectionId, "operational").catch(
+        () => undefined,
+      )
+    : undefined;
+  let current: Lifecycle;
+  try {
+    current = await tombstone(
+      before,
+      validKey(secret) ? "pending" : bound ? "failed" : "not-applicable",
+      validKey(secret) ? secret : undefined,
+    );
+  } catch (error) {
+    const latest = await readLifecycle(record.connectionId);
+    if (latest?.payload.record.state === "revoked")
+      return latest.payload.record;
+    throw error;
+  }
+  if (current.payload.revocation) {
+    // Once the tombstone is durable, a transport failure cannot fail the Command.
+    await sendRevocation(current, binding).catch(() => undefined);
+    return (
+      (await readLifecycle(record.connectionId).catch(() => undefined))?.payload
+        .record ?? current.payload.record
+    );
+  }
+  return current.payload.record;
+}
+
+async function sendRevocation(before: Lifecycle, binding: Binding) {
+  const { record, revocation, revokedAt } = before.payload;
+  if (
+    !revocation ||
+    revokedAt === undefined ||
+    record.state !== "revoked" ||
+    record.revocationNotification !== "pending"
+  )
+    return;
+  const id = record.connectionId;
+  const finish = (current: Lifecycle, status: "acknowledged" | "failed") =>
+    writeLifecycle(current, {
+      ...current.payload,
+      record: { ...current.payload.record, revocationNotification: status },
+    });
+  const expired = () => Date.now() >= revokedAt + revocationWindowMs;
+  if (expired() || revocation.sends > retryDelays.length) {
+    await finish(before, "failed");
+    return;
+  }
+  const local = await localDescriptor(binding).catch(() => undefined);
+  const wire = local && revocationWire(local, record, false);
+  const secret = await readPeerSecret<string>(id, "revocation");
+  if (!wire || !validKey(secret) || !record.credentialGeneration) {
+    await finish(before, "failed");
+    return;
+  }
+  const sends = revocation.sends + 1;
+  const current = await writeLifecycle(before, {
+    ...before.payload,
+    revocation: { ...revocation, sends },
+  });
+  const delay = retryDelays[sends - 1];
+  const queued =
+    delay !== undefined &&
+    (await peerQueue
+      .push({
+        body: {
+          kind: "peer-revocation",
+          connectionId: id,
+          operationId: revocation.operationId,
+          sends,
+        },
+        delayInSeconds: delay + Math.floor(Math.random() * 3),
+        concurrency: { key: `peer-revocation:${id}`, limit: 1 },
+      })
+      .then(
+        () => true,
+        () => false,
+      ));
+  if (expired()) {
+    await finish(current, "failed");
+    return;
+  }
+  const metadata = {
+    connectionId: id,
+    operationId: revocation.operationId,
+    nonce: randomUUID(),
+    timestamp: new Date().toISOString(),
+    generation: String(record.credentialGeneration),
+  };
+  const { source, destination, recipient, sender } = wire;
+  const key = keys(
+    secret,
+    source,
+    destination,
+    id,
+    metadata.generation,
+    sender,
+  );
+  const fields = requestFields(
+    source,
+    destination,
+    metadata,
+    revokeBody,
+    recipient,
+  );
+  let status: "acknowledged" | "failed" | undefined;
+  try {
+    const response = await fetch(recipient.peerEndpoint, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(4000),
+      headers: encodeHeaders(metadata, sign(key.request, fields)),
+      body: revokeBody,
+    });
+    const content = await response.text();
+    if (
+      !expired() &&
+      response.headers.get("content-type") === "application/json" &&
+      !response.headers.has("content-encoding") &&
+      matches(response.headers.get("workdown-signature"), key.response, [
+        ...fields,
+        String(response.status),
+        digest(content),
+      ])
+    ) {
+      if (response.status === 200 && content === revokedBody)
+        status = "acknowledged";
+      if (response.status === 409 && content === rejected) status = "failed";
+    }
+  } catch {
+    // Unverified transport outcomes can consume the still-queued retry.
+  }
+  if (status || !queued) await finish(current, status ?? "failed");
+}
+
+async function receiveRevocation(
+  local: Descriptor,
+  before: Lifecycle,
+  decoded: NonNullable<ReturnType<typeof decodeHeaders>>,
+  body: string,
+) {
+  const { record, revokedAt, revocationReceipt } = before.payload;
+  const { metadata, signature } = decoded;
+  const id = record.connectionId;
+  const expired = () =>
+    revokedAt !== undefined && Date.now() >= revokedAt + revocationWindowMs;
+  const wire = revocationWire(local, record, true);
+  if (!wire || expired() || metadata.generation !== String(generation(before)))
     return notFound;
+  const secret = await readPeerSecret<string>(
+    id,
+    record.state === "revoked" ? "revocation" : "operational",
+  );
+  if (!validKey(secret)) return notFound;
+  const { source, destination, recipient, sender } = wire;
+  const key = keys(
+    secret,
+    source,
+    destination,
+    id,
+    metadata.generation,
+    sender,
+  );
+  const fields = requestFields(source, destination, metadata, body, recipient);
+  if (expired() || !matches(signature, key.request, fields)) return notFound;
+  try {
+    await claimPeerNonce(id, metadata.nonce);
+  } catch {
+    return notFound;
+  }
+  const reply = (statusCode: number, replyBody: string) => ({
+    statusCode,
+    headers: {
+      "Content-Type": ["application/json"],
+      "Workdown-Signature": [
+        sign(key.response, [...fields, String(statusCode), digest(replyBody)]),
+      ],
+    },
+    body: replyBody,
+  });
+  if (expired()) return notFound;
+  const receipt = {
+    operationId: metadata.operationId,
+    digest: digest(body),
+    committedAt: Date.now(),
+  };
+  if (revocationReceipt) {
+    return revocationReceipt.operationId === receipt.operationId &&
+      revocationReceipt.digest === receipt.digest
+      ? reply(200, revokedBody)
+      : reply(409, rejected);
+  }
+  const auditEvent: Parameters<typeof audit.publish>[0] = {
+    specversion: "1.0",
+    source: audit.source,
+    id: randomUUID(),
+    time: new Date().toISOString(),
+    type: "com.forge-ahead.rpc.attempt",
+    data: {
+      ...runtimeIdentity(),
+      method: "connections.revoke",
+      correlationId: metadata.operationId,
+      reason: "started",
+    },
+  };
+  await audit.publish(auditEvent);
+  if (expired()) return notFound;
+  if (record.state === "revoked") {
+    await writeLifecycle(before, {
+      ...before.payload,
+      revocationReceipt: receipt,
+      record: { ...record, revocationNotification: "acknowledged" },
+    });
+  } else {
+    await tombstone(before, "acknowledged", secret, receipt);
+  }
+  await audit.publish({
+    ...auditEvent,
+    id: randomUUID(),
+    time: new Date().toISOString(),
+    type: "com.forge-ahead.rpc.outcome",
+    data: { ...auditEvent.data, reason: "succeeded" },
+  });
+  return expired() ? notFound : reply(200, revokedBody);
+}
+
+export async function retryPeerRevocation(
+  body: Record<string, unknown>,
+  context: { installContext?: string },
+) {
+  const { connectionId, operationId, sends } = body;
+  if (
+    typeof connectionId !== "string" ||
+    !uuid.test(connectionId) ||
+    typeof operationId !== "string" ||
+    !uuid.test(operationId)
+  )
+    return;
+  const binding = peerBinding(context);
+  if (!binding) return;
+  const before = await readLifecycle(connectionId);
+  const progress = before?.payload.revocation;
+  if (
+    !before ||
+    before.payload.record.connectionId !== connectionId ||
+    progress?.operationId !== operationId ||
+    progress.sends !== sends
+  )
+    return;
+  await sendRevocation(before, binding);
+}
+
+function peerBinding(context: {
+  installContext?: string;
+}): Binding | undefined {
+  const site = installation(context);
+  if (!site) return;
   const runtime = getAppContext();
   const binding = {
     appId: runtime.appAri.appId,
@@ -321,20 +643,51 @@ async function runPeer(
           ({ cloudId }) => cloudId === site.cloudId,
         )))
   )
+    return;
+  return binding;
+}
+
+async function runPeer(
+  request: WebTriggerRequest & { userPath?: string },
+  context: { installContext?: string },
+): Promise<WebTriggerResponse> {
+  const now = Date.now();
+  const decoded = decodeHeaders(request.headers, now);
+  const body = request.body;
+  if (
+    !decoded ||
+    request.method !== "POST" ||
+    request.userPath ||
+    Object.keys(request.queryParameters ?? {}).length ||
+    !body ||
+    Buffer.byteLength(body) > 4096
+  )
     return notFound;
+  const binding = peerBinding(context);
+  if (!binding) return notFound;
   const source = await localDescriptor(binding);
   if (request.path !== new URL(source.peerEndpoint).pathname) return notFound;
   const { metadata, signature } = decoded;
   const id = metadata.connectionId;
   const before = await readLifecycle(id);
-  if (
-    !before ||
-    before.payload.record.connectionId !== id ||
-    before.payload.record.direction !== "outgoing"
-  )
-    return notFound;
+  if (!before || before.payload.record.connectionId !== id) return notFound;
   const record = before.payload.record;
   const bootstrap = metadata.generation === "0";
+  if (!bootstrap) {
+    try {
+      const value = JSON.parse(body);
+      if (
+        value?.operation === "revoke" &&
+        Object.keys(value).length === 1 &&
+        uniqueMembers(body)
+      )
+        return receiveRevocation(source, before, decoded, body);
+    } catch {
+      return notFound;
+    }
+  }
+  if (record.direction !== "outgoing" || record.state === "revoked")
+    return notFound;
   let proposed: ReturnType<typeof readAccept>;
   if (bootstrap) {
     try {
@@ -406,10 +759,7 @@ async function runPeer(
   } catch {
     return notFound;
   }
-  if (
-    record.state === "revoked" ||
-    (bootstrap ? !fresh(record, Date.now()) : record.state !== "active")
-  )
+  if (bootstrap ? !fresh(record, Date.now()) : record.state !== "active")
     return reply(409, rejected);
   if (receipt) {
     if (!exact) return reply(409, rejected);

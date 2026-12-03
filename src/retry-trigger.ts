@@ -5,6 +5,7 @@ import { installation } from "./jira";
 import { withJiraBudget } from "./jira-budget";
 import { eventPrincipal } from "./jira-event-adapter";
 import { withOperationalLogs } from "./logging";
+import { retryPeerRevocation } from "./peer-handshake";
 import { exchange } from "./rpc";
 
 export const onRetry = (
@@ -20,8 +21,11 @@ async function handleRetry(
   context: { installContext?: string },
 ) {
   const site = installation(context);
-  if (!site || getAppContext().environmentType !== "DEVELOPMENT") return;
+  if (!site) return;
   const body = event.body;
+  if (body?.["kind"] === "peer-revocation")
+    return retryPeerRevocation(body, context);
+  if (getAppContext().environmentType !== "DEVELOPMENT") return;
   if (
     !body ||
     typeof body["connection"] !== "string" ||

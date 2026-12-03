@@ -26,6 +26,9 @@ export type Lifecycle = {
     accepted?: Receipt;
     readied?: Receipt;
     refused?: boolean;
+    revokedAt?: number;
+    revocation?: Pick<Phase, "operationId" | "sends">;
+    revocationReceipt?: Receipt;
   };
 };
 const lifecycle = () => kvs.entity<Lifecycle>("peer-lifecycle");
@@ -70,10 +73,20 @@ export async function writeLifecycle(
   }
 }
 
+export const revocationWindowMs = 600_000;
+
+export function inspectedRecord({ payload }: Lifecycle): ConnectionRecord {
+  const { record, revokedAt } = payload;
+  return record.revocationNotification === "pending" &&
+    revokedAt !== undefined &&
+    Date.now() >= revokedAt + revocationWindowMs
+    ? { ...record, revocationNotification: "failed" }
+    : record;
+}
+
 export async function inspectConnection(initial: ConnectionRecord) {
-  return (
-    (await lifecycle().get(initial.connectionId))?.payload.record ?? initial
-  );
+  const current = await lifecycle().get(initial.connectionId);
+  return current ? inspectedRecord(current) : initial;
 }
 
 export const readPeerSecret = <T>(id: string, key: string) =>

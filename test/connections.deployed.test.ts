@@ -56,4 +56,16 @@ it("invites a disposable target, rejects import on the Source, and inspects the 
       { timeout: 15_000 },
     )
     .toBe(true);
+  const revoke = await call("connections.revoke", {
+    connectionId: invitation.connectionId,
+  });
+  expect(revoke.status).toBe(200);
+  if (!outputValidators["connections.revoke"](revoke.result))
+    throw new Error("Invalid deployed revocation response; content suppressed");
+  expect(revoke.result.state).toBe("revoked");
+  expect(revoke.result.revocationNotification).toBe("not-applicable");
+  const repeat = await call("connections.revoke", {
+    connectionId: invitation.connectionId,
+  });
+  expect(repeat.result).toEqual(revoke.result);
 }, 45_000);

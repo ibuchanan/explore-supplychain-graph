@@ -37,6 +37,7 @@ export function keys(
   destination: Descriptor,
   connectionId: string,
   generation: string,
+  revocationSender?: "source" | "destination",
 ) {
   const phase = generation === "0" ? "bootstrap" : "operational";
   const base = [
@@ -58,6 +59,15 @@ export function keys(
         32,
       ),
     ).toString("base64url");
+  }
+  if (revocationSender) {
+    return {
+      request: derive(revocationSender, "revocation-request"),
+      response: derive(
+        revocationSender === "source" ? "destination" : "source",
+        "revocation-response",
+      ),
+    };
   }
   return {
     request: derive("destination", "request"),
@@ -83,11 +93,12 @@ export function requestFields(
   destination: Descriptor,
   headers: Metadata,
   body: string,
+  recipient = source,
 ) {
   return [
     "1",
     "POST",
-    source.peerEndpoint,
+    recipient.peerEndpoint,
     source.installationId,
     destination.installationId,
     headers.connectionId,

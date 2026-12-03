@@ -110,6 +110,7 @@ describe("discovery dispatcher", () => {
       "connections.import",
       "connections.list",
       "connections.accept",
+      "connections.revoke",
     ]);
   });
 });

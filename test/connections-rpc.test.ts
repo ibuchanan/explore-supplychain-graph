@@ -1,5 +1,13 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { onPeer, runSync } from "../src/index";
+import { onRetry } from "../src/retry-trigger";
+
+vi.mock("@forge/events", async (original) => ({
+  ...(await original<typeof import("@forge/events")>()),
+  Queue: class {
+    push = forge.enqueue;
+  },
+}));
 
 const forge = vi.hoisted(() => ({
   audit: vi.fn(),
@@ -10,6 +18,7 @@ const forge = vi.hoisted(() => ({
   getUrl: vi.fn(),
   query: vi.fn(),
   peerFetch: vi.fn(),
+  enqueue: vi.fn().mockResolvedValue({ jobId: "synthetic-job" }),
   readEntity: vi.fn(),
   transact: vi.fn(),
   deleteSecret: vi.fn(),
@@ -86,6 +95,18 @@ function rpc(method: string, params: unknown, id: number | null = 1) {
     { installContext: `ari:cloud:jira::site/${localCloud}` },
   );
 }
+
+it("does not revoke a Connection if the durable attempt audit fails", async () => {
+  jiraAdmin();
+  forge.audit.mockRejectedValue(new Error("Unavailable"));
+  const response = await rpc("connections.revoke", {
+    connectionId: "77777777-7777-4777-8777-777777777777",
+  });
+  expect(JSON.parse(response.body)).toMatchObject({ error: { code: -32603 } });
+  expect(forge.readEntity).not.toHaveBeenCalled();
+  expect(forge.transact).not.toHaveBeenCalled();
+  expect(forge.peerFetch).not.toHaveBeenCalled();
+});
 
 it("does not mint or store an invitation if the durable attempt audit fails", async () => {
   jiraAdmin();
@@ -189,6 +210,41 @@ it("imports only at the intended Destination and refuses a repeat without replac
   expect(forge.setSecret).toHaveBeenCalledTimes(2);
 });
 
+it("cancels a local invitation without a peer and rejects subsequent acceptance", async () => {
+  jiraAdmin();
+  forge.getUrl.mockResolvedValue(endpoint);
+  const records = new Map<string, unknown>();
+  forge.get.mockImplementation(async (key) => records.get(key));
+  forge.set.mockImplementation(async (key, value) => {
+    records.set(key, value);
+  });
+  forge.readEntity.mockImplementation(async (key) => records.get(key));
+  forge.transact.mockReturnValue({
+    set: (key: string, value: unknown) => ({
+      execute: async () => {
+        records.set(key, value);
+      },
+    }),
+  });
+  const { result: invitation } = JSON.parse(
+    (await rpc("connections.invite", { destination })).body,
+  );
+  const params = { connectionId: invitation.connectionId };
+  const revoke = async () =>
+    JSON.parse((await rpc("connections.revoke", params)).body);
+  const first = await revoke();
+  expect(first.result).toMatchObject({
+    ...params,
+    direction: "outgoing",
+    state: "revoked",
+    revocationNotification: "not-applicable",
+  });
+  expect((await revoke()).result).toEqual(first.result);
+  expect(
+    JSON.parse((await rpc("connections.accept", params)).body).error.code,
+  ).toBe(-32016);
+});
+
 it("lists expired pending Connections without disclosing endpoints or credentials", async () => {
   jiraAdmin();
   const value = {
@@ -275,15 +331,20 @@ it.each(["connections.invite", "connections.import", "connections.list"])(
   },
 );
 
-it("denies acceptance to a caller without current Site Admin authority", async () => {
-  jiraAdmin(false);
-  const response = await rpc("connections.accept", {
-    connectionId: "77777777-7777-4777-8777-777777777777",
-  });
-  expect(JSON.parse(response.body)).toMatchObject({ error: { code: -32001 } });
-  expect(forge.get).not.toHaveBeenCalled();
-  expect(forge.set).not.toHaveBeenCalled();
-});
+it.each(["connections.accept", "connections.revoke"])(
+  "denies %s without current Site Admin authority",
+  async (method) => {
+    jiraAdmin(false);
+    const response = await rpc(method, {
+      connectionId: "77777777-7777-4777-8777-777777777777",
+    });
+    expect(JSON.parse(response.body)).toMatchObject({
+      error: { code: -32001 },
+    });
+    expect(forge.get).not.toHaveBeenCalled();
+    expect(forge.set).not.toHaveBeenCalled();
+  },
+);
 
 it("refuses to accept a local outgoing invitation", async () => {
   jiraAdmin();
@@ -303,194 +364,351 @@ it("refuses to accept a local outgoing invitation", async () => {
   expect(forge.setSecret).not.toHaveBeenCalled();
 });
 
-it.each(["none", "accept", "ready", "tampered", "audit-unavailable"])(
-  "handles peer handshake scenario: %s",
-  async (lost) => {
-    let dropped = false;
-    if (lost === "audit-unavailable") {
-      forge.audit.mockImplementation(async (_key, value) => {
-        if (
-          localCloud === sourceCloud &&
-          value.event.type === "com.forge-ahead.rpc.attempt" &&
-          value.event.data.method === "connections.accept"
-        )
-          throw new Error("Unavailable");
-      });
-    }
-    const stores = new Map<string, Map<string, unknown>>();
-    const localStore = () => {
-      let store = stores.get(localCloud);
-      if (!store) {
-        store = new Map();
-        stores.set(localCloud, store);
-      }
-      return store;
-    };
-    forge.get.mockImplementation(async (key) => localStore().get(key));
-    forge.set.mockImplementation(async (key, value, options) => {
-      if (options?.keyPolicy === "FAIL_IF_EXISTS" && localStore().has(key))
-        throw new Error("Conflict");
-      localStore().set(key, value);
+it.each([
+  "none",
+  "accept",
+  "ready",
+  "tampered",
+  "audit-unavailable",
+  "revoke-source",
+  "revoke-destination",
+  "revoke-unreachable",
+  "revoke-expired",
+  "revoke-lost-receipt",
+  "revoke-unconfirmed-acceptance",
+  "revoke-blocks-readiness",
+])("handles peer handshake scenario: %s", async (lost) => {
+  forge.enqueue.mockResolvedValue({ jobId: "synthetic-job" });
+  let dropped = false;
+  if (lost === "audit-unavailable") {
+    forge.audit.mockImplementation(async (_key, value) => {
+      if (
+        localCloud === sourceCloud &&
+        value.event.type === "com.forge-ahead.rpc.attempt" &&
+        value.event.data.method === "connections.accept"
+      )
+        throw new Error("Unavailable");
     });
-    forge.query.mockImplementation(() => ({
-      where: () => ({
-        limit: () => ({
-          getMany: async () => ({
-            results: [...localStore()]
-              .filter(([key]) => key.startsWith("peer-connection:v1:"))
-              .map(([key, value]) => ({ key, value })),
-          }),
+  }
+  const stores = new Map<string, Map<string, unknown>>();
+  const localStore = () => {
+    let store = stores.get(localCloud);
+    if (!store) {
+      store = new Map();
+      stores.set(localCloud, store);
+    }
+    return store;
+  };
+  forge.get.mockImplementation(async (key) => localStore().get(key));
+  forge.set.mockImplementation(async (key, value, options) => {
+    if (options?.keyPolicy === "FAIL_IF_EXISTS" && localStore().has(key))
+      throw new Error("Conflict");
+    localStore().set(key, value);
+  });
+  forge.query.mockImplementation(() => ({
+    where: () => ({
+      limit: () => ({
+        getMany: async () => ({
+          results: [...localStore()]
+            .filter(([key]) => key.startsWith("peer-connection:v1:"))
+            .map(([key, value]) => ({ key, value })),
         }),
       }),
-    }));
-    forge.getSecret.mockImplementation(async (key) =>
-      localStore().get(`secret:${key}`),
-    );
-    forge.setSecret.mockImplementation(async (key, value) => {
-      const secretKey = `secret:${key}`;
-      if (localStore().has(secretKey)) throw new Error("Conflict");
-      localStore().set(secretKey, value);
-    });
-    const destinationEndpoint =
-      "https://99999999-9999-4999-8999-999999999999.webtrigger.atlassian.app/public/synthetic-destination";
-    forge.getUrl.mockImplementation(async () =>
-      localCloud === sourceCloud ? endpoint : destinationEndpoint,
-    );
-    forge.readEntity.mockImplementation(async (key) =>
-      localStore().get(`lifecycle:${key}`),
-    );
-    forge.transact.mockImplementation(() => ({
-      set: (key: string, value: unknown) => ({
-        execute: async () => {
-          localStore().set(`lifecycle:${key}`, value);
-        },
-      }),
-    }));
-    forge.deleteSecret.mockImplementation(async (key) => {
-      localStore().delete(`secret:${key}`);
-    });
-    forge.peerFetch.mockImplementation(
-      async (url: string, init: RequestInit) => {
-        expect(url).toBe(endpoint);
-        expect(init.redirect).toBe("error");
-        localCloud = sourceCloud;
-        try {
-          const response = await onPeer(
-            {
-              method: "POST",
-              path: new URL(url).pathname,
-              userPath: "",
-              queryParameters: {},
-              headers: Object.fromEntries(
-                Object.entries(init.headers ?? {}).map(([key, value]) => [
-                  key,
-                  [String(value)],
-                ]),
-              ),
-              body: String(init.body) + (lost === "tampered" ? " " : ""),
-            },
-            { installContext: `ari:cloud:jira::site/${sourceCloud}` },
-          );
-          if (!dropped && JSON.parse(String(init.body)).operation === lost) {
-            expect(response.statusCode).toBe(200);
-            dropped = true;
-            throw new Error("Synthetic lost acknowledgement");
-          }
-          return new Response(response.body, {
-            status: response.statusCode,
-            headers: Object.fromEntries(
-              Object.entries(response.headers ?? {}).map(([key, values]) => [
-                key,
-                values.join(","),
-              ]),
-            ),
-          });
-        } finally {
-          localCloud = destination.cloudId;
-        }
+    }),
+  }));
+  forge.getSecret.mockImplementation(async (key) =>
+    localStore().get(`secret:${key}`),
+  );
+  forge.setSecret.mockImplementation(async (key, value) => {
+    const secretKey = `secret:${key}`;
+    if (localStore().has(secretKey)) throw new Error("Conflict");
+    localStore().set(secretKey, value);
+  });
+  const destinationEndpoint =
+    "https://99999999-9999-4999-8999-999999999999.webtrigger.atlassian.app/public/synthetic-destination";
+  forge.getUrl.mockImplementation(async () =>
+    localCloud === sourceCloud ? endpoint : destinationEndpoint,
+  );
+  forge.readEntity.mockImplementation(async (key) =>
+    localStore().get(`lifecycle:${key}`),
+  );
+  forge.transact.mockImplementation(() => ({
+    set: (key: string, value: unknown) => ({
+      execute: async () => {
+        localStore().set(`lifecycle:${key}`, value);
       },
-    );
-    jiraAdmin();
-    const { result: invitation } = JSON.parse(
-      (await rpc("connections.invite", { destination })).body,
-    );
-    localCloud = destination.cloudId;
-    expect(
-      JSON.parse((await rpc("connections.import", { invitation })).body).result
-        .state,
-    ).toBe("pending");
-    const accept = async () =>
-      JSON.parse(
-        (
-          await rpc("connections.accept", {
-            connectionId: invitation.connectionId,
-          })
-        ).body,
+    }),
+  }));
+  forge.deleteSecret.mockImplementation(async (key) => {
+    localStore().delete(`secret:${key}`);
+  });
+  forge.peerFetch.mockImplementation(async (url: string, init: RequestInit) => {
+    const sender = localCloud;
+    expect(url).toBe(sender === sourceCloud ? destinationEndpoint : endpoint);
+    expect(init.redirect).toBe("error");
+    const operation = JSON.parse(String(init.body)).operation;
+    if (
+      lost === "revoke-blocks-readiness" &&
+      operation === "ready" &&
+      !dropped
+    ) {
+      dropped = true;
+      throw new Error("Synthetic readiness request lost before arrival");
+    }
+    localCloud = sender === sourceCloud ? destination.cloudId : sourceCloud;
+    try {
+      const response = await onPeer(
+        {
+          method: "POST",
+          path: new URL(url).pathname,
+          userPath: "",
+          queryParameters: {},
+          headers: Object.fromEntries(
+            Object.entries(init.headers ?? {}).map(([key, value]) => [
+              key,
+              [String(value)],
+            ]),
+          ),
+          body: String(init.body) + (lost === "tampered" ? " " : ""),
+        },
+        { installContext: `ari:cloud:jira::site/${localCloud}` },
       );
-    if (lost === "tampered" || lost === "audit-unavailable") {
-      for (let attempt = 0; attempt < 4; attempt++) {
-        expect(await accept()).toMatchObject({ error: { code: -32018 } });
+      if (
+        !dropped &&
+        (operation === lost ||
+          (lost === "revoke-unconfirmed-acceptance" &&
+            operation === "accept") ||
+          (lost === "revoke-lost-receipt" && operation === "revoke"))
+      ) {
+        expect(response.statusCode).toBe(200);
+        dropped = true;
+        throw new Error("Synthetic lost acknowledgement");
       }
-      expect(forge.peerFetch).toHaveBeenCalledTimes(3);
-      expect(
-        JSON.parse((await rpc("connections.list", {})).body).result.connections,
-      ).toEqual([
-        expect.objectContaining({
-          state: "pending",
-          acceptanceProgress: "unconfirmed",
-        }),
-      ]);
-      localCloud = sourceCloud;
-      expect(
-        JSON.parse((await rpc("connections.list", {})).body).result.connections,
-      ).toEqual([
-        expect.objectContaining({ state: "pending", direction: "outgoing" }),
-      ]);
-      return;
-    }
-    if (lost !== "none") {
-      expect(await accept()).toMatchObject({
-        error: { code: lost === "accept" ? -32018 : -32019 },
+      return new Response(response.body, {
+        status: response.statusCode,
+        headers: Object.fromEntries(
+          Object.entries(response.headers ?? {}).map(([key, values]) => [
+            key,
+            values.join(","),
+          ]),
+        ),
       });
-      expect(dropped).toBe(true);
+    } finally {
+      localCloud = sender;
     }
-    const { result } = await accept();
-    expect(result).toMatchObject({
+  });
+  jiraAdmin();
+  const { result: invitation } = JSON.parse(
+    (await rpc("connections.invite", { destination })).body,
+  );
+  localCloud = destination.cloudId;
+  expect(
+    JSON.parse((await rpc("connections.import", { invitation })).body).result
+      .state,
+  ).toBe("pending");
+  const accept = async () =>
+    JSON.parse(
+      (
+        await rpc("connections.accept", {
+          connectionId: invitation.connectionId,
+        })
+      ).body,
+    );
+  if (lost === "tampered" || lost === "audit-unavailable") {
+    for (let attempt = 0; attempt < 4; attempt++) {
+      expect(await accept()).toMatchObject({ error: { code: -32018 } });
+    }
+    expect(forge.peerFetch).toHaveBeenCalledTimes(3);
+    expect(
+      JSON.parse((await rpc("connections.list", {})).body).result.connections,
+    ).toEqual([
+      expect.objectContaining({
+        state: "pending",
+        acceptanceProgress: "unconfirmed",
+      }),
+    ]);
+    localCloud = sourceCloud;
+    expect(
+      JSON.parse((await rpc("connections.list", {})).body).result.connections,
+    ).toEqual([
+      expect.objectContaining({ state: "pending", direction: "outgoing" }),
+    ]);
+    return;
+  }
+  if (lost === "accept" || lost === "ready") {
+    expect(await accept()).toMatchObject({
+      error: { code: lost === "accept" ? -32018 : -32019 },
+    });
+    expect(dropped).toBe(true);
+  }
+  const acceptance = await accept();
+  if (
+    lost === "revoke-unconfirmed-acceptance" ||
+    lost === "revoke-blocks-readiness"
+  ) {
+    expect(acceptance).toMatchObject({
+      error: {
+        code: lost === "revoke-unconfirmed-acceptance" ? -32018 : -32019,
+      },
+    });
+  } else {
+    expect(acceptance.result).toMatchObject({
       direction: "incoming",
       state: "active",
       readiness: "confirmed",
       credentialGeneration: 1,
     });
-    expect(JSON.stringify(result)).not.toContain(invitation.bootstrapSecret);
-    expect(JSON.stringify(result)).not.toContain("webtrigger.atlassian.app");
-    expect(await accept()).toMatchObject({ error: { code: -32016 } });
-    expect(forge.peerFetch).toHaveBeenCalledTimes(lost === "none" ? 2 : 3);
-    if (lost !== "none") {
-      const attempts = forge.peerFetch.mock.calls
-        .map(([, request]) => request as RequestInit)
-        .filter(({ body }) => JSON.parse(String(body)).operation === lost);
-      expect(attempts[0]?.body).toBe(attempts[1]?.body);
-      const first = new Headers(attempts[0]?.headers);
-      const retry = new Headers(attempts[1]?.headers);
-      expect(first.get("workdown-operation-id")).toBe(
-        retry.get("workdown-operation-id"),
-      );
-      expect(first.get("workdown-nonce")).not.toBe(retry.get("workdown-nonce"));
-    }
-    localCloud = sourceCloud;
-    const { result: source } = JSON.parse(
-      (await rpc("connections.list", {})).body,
+    expect(JSON.stringify(acceptance.result)).not.toContain(
+      invitation.bootstrapSecret,
     );
-    expect(source.connections).toEqual([
-      expect.objectContaining({
-        connectionId: invitation.connectionId,
-        direction: "outgoing",
-        state: "active",
-        readiness: "confirmed",
-      }),
-    ]);
-  },
-);
+    expect(JSON.stringify(acceptance.result)).not.toContain(
+      "webtrigger.atlassian.app",
+    );
+    expect(await accept()).toMatchObject({ error: { code: -32016 } });
+  }
+  if (lost.startsWith("revoke-")) {
+    const initiator =
+      lost === "revoke-source" || lost === "revoke-blocks-readiness"
+        ? sourceCloud
+        : destination.cloudId;
+    localCloud = initiator;
+    if (lost === "revoke-unreachable" || lost === "revoke-expired") {
+      forge.peerFetch.mockClear();
+      forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
+    }
+    const { result: revoked } = JSON.parse(
+      (
+        await rpc("connections.revoke", {
+          connectionId: invitation.connectionId,
+        })
+      ).body,
+    );
+    expect(revoked).toMatchObject({ state: "revoked" });
+    if (lost === "revoke-expired") {
+      expect(revoked.revocationNotification).toBe("pending");
+      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 600_001);
+      try {
+        expect(
+          JSON.parse((await rpc("connections.list", {})).body).result
+            .connections,
+        ).toEqual([
+          expect.objectContaining({
+            state: "revoked",
+            revocationNotification: "failed",
+          }),
+        ]);
+        expect(forge.peerFetch).toHaveBeenCalledOnce();
+      } finally {
+        vi.mocked(Date.now).mockRestore();
+      }
+      return;
+    }
+    if (lost === "revoke-unreachable") {
+      expect(revoked.revocationNotification).toBe("pending");
+      for (let i = 0; i < 3; i++) {
+        const scheduled = forge.enqueue.mock.calls[i]?.[0];
+        expect(scheduled?.delayInSeconds).toBeGreaterThanOrEqual(
+          [5, 15, 45][i] ?? 0,
+        );
+        const event = {
+          ...scheduled,
+          queueName: "workdown-retries",
+          jobId: "test",
+          eventId: String(i),
+        };
+        const context = { installContext: `ari:cloud:jira::site/${initiator}` };
+        await onRetry(event, context);
+        await onRetry(event, context);
+      }
+      expect(forge.peerFetch).toHaveBeenCalledTimes(4);
+      const requests = forge.peerFetch.mock.calls.map(
+        ([, request]) => new Headers(request.headers),
+      );
+      expect(
+        new Set(requests.map((h) => h.get("workdown-operation-id"))).size,
+      ).toBe(1);
+      expect(new Set(requests.map((h) => h.get("workdown-nonce"))).size).toBe(
+        4,
+      );
+      expect(
+        JSON.parse(
+          (
+            await rpc("connections.revoke", {
+              connectionId: invitation.connectionId,
+            })
+          ).body,
+        ).result,
+      ).toMatchObject({ state: "revoked", revocationNotification: "failed" });
+      expect(forge.peerFetch).toHaveBeenCalledTimes(4);
+      localCloud = sourceCloud;
+      expect(
+        JSON.parse((await rpc("connections.list", {})).body).result.connections,
+      ).toEqual([expect.objectContaining({ state: "active" })]);
+      return;
+    }
+    if (lost === "revoke-lost-receipt") {
+      expect(revoked.revocationNotification).toBe("pending");
+      const [scheduled] = forge.enqueue.mock.calls[0] ?? [];
+      expect(scheduled).toBeDefined();
+      await onRetry(
+        {
+          ...scheduled,
+          queueName: "workdown-retries",
+          jobId: "test",
+          eventId: "retry",
+        },
+        {
+          installContext: `ari:cloud:jira::site/${initiator}`,
+        },
+      );
+    }
+    if (lost === "revoke-blocks-readiness") {
+      const delayed = forge.peerFetch.mock.calls.find(
+        ([, init]) => JSON.parse(String(init.body)).operation === "ready",
+      );
+      if (!delayed) throw Error("Missing signed readiness request");
+      localCloud = destination.cloudId;
+      expect((await forge.peerFetch(...delayed)).status).toBe(404);
+    }
+    for (const cloud of [sourceCloud, destination.cloudId]) {
+      localCloud = cloud;
+      expect(
+        JSON.parse((await rpc("connections.list", {})).body).result.connections,
+      ).toEqual([
+        expect.objectContaining({
+          state: "revoked",
+          revocationNotification: "acknowledged",
+        }),
+      ]);
+    }
+    return;
+  }
+  expect(forge.peerFetch).toHaveBeenCalledTimes(lost === "none" ? 2 : 3);
+  if (lost !== "none") {
+    const attempts = forge.peerFetch.mock.calls
+      .map(([, request]) => request as RequestInit)
+      .filter(({ body }) => JSON.parse(String(body)).operation === lost);
+    expect(attempts[0]?.body).toBe(attempts[1]?.body);
+    const first = new Headers(attempts[0]?.headers);
+    const retry = new Headers(attempts[1]?.headers);
+    expect(first.get("workdown-operation-id")).toBe(
+      retry.get("workdown-operation-id"),
+    );
+    expect(first.get("workdown-nonce")).not.toBe(retry.get("workdown-nonce"));
+  }
+  localCloud = sourceCloud;
+  const { result: source } = JSON.parse(
+    (await rpc("connections.list", {})).body,
+  );
+  expect(source.connections).toEqual([
+    expect.objectContaining({
+      connectionId: invitation.connectionId,
+      direction: "outgoing",
+      state: "active",
+      readiness: "confirmed",
+    }),
+  ]);
+});
 
 it("does not process a notification or unrecognized invite parameter", async () => {
   jiraAdmin();

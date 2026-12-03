@@ -14,7 +14,12 @@ import {
 } from "./connection-storage";
 import type { Commands } from "./generated/contract";
 import { authenticateAdmin, type CommandContext } from "./jira";
-import { acceptPeer, isForgeEndpoint, localDescriptor } from "./peer-handshake";
+import {
+  acceptPeer,
+  isForgeEndpoint,
+  localDescriptor,
+  revokePeer,
+} from "./peer-handshake";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invitationLifetime = 86_400_000;
@@ -69,6 +74,7 @@ function summary(
     credentialGeneration,
     acceptanceProgress,
     readiness,
+    revocationNotification,
   } = record;
   return {
     connectionId,
@@ -90,10 +96,35 @@ function summary(
       ? { acceptanceProgress }
       : {}),
     ...(state === "active" && readiness ? { readiness } : {}),
+    ...(state === "revoked" && revocationNotification
+      ? { revocationNotification }
+      : {}),
   };
 }
 
 export const connectionCommands = {
+  async revoke(
+    { connectionId }: Commands["connections.revoke"]["params"],
+    context: CommandContext,
+  ) {
+    if (!(await authorized(context))) return err("forbidden");
+    let local: ReturnType<typeof binding>;
+    try {
+      local = binding(context);
+    } catch {
+      return err("connection-binding-unavailable");
+    }
+    if (connectionId === "development-loopback")
+      return err("connection-unavailable");
+    try {
+      const before = await readLifecycle(connectionId);
+      if (before?.payload.record.connectionId !== connectionId)
+        return err("connection-unavailable");
+      return ok(summary(await revokePeer(before, local)));
+    } catch {
+      return err("storage-unavailable");
+    }
+  },
   async accept(
     { connectionId }: Commands["connections.accept"]["params"],
     context: CommandContext,
