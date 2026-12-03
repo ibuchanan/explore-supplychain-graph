@@ -1,6 +1,17 @@
 # UI Specification: Demonstration UI for Supplychain Graph Logs
 
-**Status:** Approved for implementation by the user on 2026-11-23; ticket 41 implementation in progress.
+**Status:** Ticket 41 closed on 2026-12-03. The user approved the UI spec
+on 2026-11-23; the implementation is in `1e81455`.
+
+## Verification record — 2026-12-03
+
+- `npm run check` passed: 317 tests in 25 files; Forge lint reported no issues.
+- The user reported verifying the installed Jira global-admin walkthrough:
+  the Operational and Audit views, stored event details and keyboard dialog
+  behavior, Refresh, and Load more if offered. Pagination availability was not
+  reported separately. The agent did not independently repeat the walkthrough.
+- This does not establish installed non-admin denial, complete audit coverage,
+  or critical audit fail-closed behavior.
 
 ## 1. Strategy & Scope
 
