@@ -2,6 +2,7 @@ import { getAppContext } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { graph } from "@forge/teamwork-graph";
 import { createForgeLogger } from "@forge-ahead/logging";
+import { notifyAutomation } from "./automation-webhook";
 import { type Binding, exchangeDocumentKey } from "./exchange";
 import { exchangeStore } from "./exchange-storage";
 import { installation } from "./jira";
@@ -192,4 +193,6 @@ export async function ingestWorkdown(
 }
 // Destination-local application handlers attach here; no HTTP receiver or
 // Forge App Event is implied. External notification belongs to its own adapter.
-export const dispatchPublication = createPublicationDispatcher([]);
+export const dispatchPublication = createPublicationDispatcher([
+  notifyAutomation,
+]);

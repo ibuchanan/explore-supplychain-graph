@@ -48,7 +48,9 @@ const handle: typeof adminHandle = async (request, context) => {
     method === "connections.import" ||
     method === "connections.list" ||
     method === "connections.accept" ||
-    method === "connections.revoke"
+    method === "connections.revoke" ||
+    method === "webhooks.get" ||
+    method === "webhooks.set"
     ? authenticatedHandle
     : adminHandle)(request, context);
   if (method === "connections.invite")

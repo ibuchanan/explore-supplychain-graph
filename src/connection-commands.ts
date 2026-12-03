@@ -47,7 +47,7 @@ function binding(context: CommandContext) {
   return local;
 }
 
-async function authorized(context: CommandContext): Promise<boolean> {
+export async function authorized(context: CommandContext): Promise<boolean> {
   try {
     const result = await authenticateAdmin(
       context.principal.authorization,

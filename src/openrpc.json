@@ -626,7 +626,7 @@
     {
       "name": "publication.status",
       "summary": "Read the latest Publication of a retained Workdown at the destination",
-      "description": "Read retained/published sequences and independent ingestion/notification status from a destination-local snapshot, under document.get authentication. No source access is inherited. Read-only; failures are safe categories, never raw diagnostics. Notification means destination-local dispatch, not the future Automation webhook. Retry and migration rules: specs/workdown-retries.md.",
+      "description": "Read retained/published sequences and independent ingestion/notification status from a destination-local snapshot, under document.get authentication. No source access is inherited. Read-only; failures are safe categories, never raw diagnostics. Notification means destination-local dispatch, including Automation webhook receipt when configured; it does not attest to Flow execution. Retry and migration rules: specs/workdown-retries.md.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1572,10 +1572,235 @@
           }
         }
       ]
+    },
+    {
+      "name": "webhooks.set",
+      "summary": "Replace or remove the Automation webhook for an incoming Peer Connection",
+      "description": "Requires a response ID, verified local Jira global ADMINISTER authority, and durable critical audit attempt acknowledgement before mutation. A missing or null response ID returns Invalid Request (-32600). Resolve only an active incoming Peer Connection in the trusted Destination installation; development loopback is unavailable. Replace URL and secret together or remove with explicit null; removing a missing configuration succeeds. Store both values in one encrypted installation-local record. Do not contact the endpoint during configuration, replay Publications, or return or log either value. Success does not attest to endpoint ownership, credential validity, or Flow execution.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "connection",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ConnectionId"
+          }
+        },
+        {
+          "name": "configuration",
+          "required": true,
+          "schema": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/AutomationWebhookConfiguration"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      ],
+      "result": {
+        "name": "webhook",
+        "schema": {
+          "$ref": "#/components/schemas/AutomationWebhookStatus"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32001,
+          "message": "Forbidden"
+        },
+        {
+          "code": -32010,
+          "message": "Connection unavailable"
+        },
+        {
+          "code": -32012,
+          "message": "Storage unavailable"
+        },
+        {
+          "code": -32603,
+          "message": "Internal error"
+        }
+      ],
+      "x-forge-ahead": {
+        "web": true,
+        "execution": "asApp",
+        "audit": "critical"
+      },
+      "examples": [
+        {
+          "name": "Replace the webhook using synthetic credentials",
+          "params": [
+            {
+              "name": "connection",
+              "value": "77777777-7777-4777-8777-777777777777"
+            },
+            {
+              "name": "configuration",
+              "value": {
+                "url": "https://api-private.atlassian.com/automation/webhooks/jira/a/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002",
+                "webhookSecret": "synthetic-token-not-valid-in-automation"
+              }
+            }
+          ],
+          "result": {
+            "name": "webhook",
+            "value": {
+              "connection": "77777777-7777-4777-8777-777777777777",
+              "configured": true
+            }
+          }
+        },
+        {
+          "name": "Remove the webhook with explicit null",
+          "params": [
+            {
+              "name": "connection",
+              "value": "77777777-7777-4777-8777-777777777777"
+            },
+            {
+              "name": "configuration",
+              "value": null
+            }
+          ],
+          "result": {
+            "name": "webhook",
+            "value": {
+              "connection": "77777777-7777-4777-8777-777777777777",
+              "configured": false
+            }
+          }
+        }
+      ]
+    },
+    {
+      "name": "webhooks.get",
+      "summary": "Check whether an incoming Peer Connection has an Automation webhook",
+      "description": "Read-only. Requires verified local Jira global ADMINISTER authority. Resolve only an active incoming Peer Connection in the trusted Destination installation; development loopback is unavailable. Report configuration presence only, never reachability, URL, or secret.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "connection",
+          "required": true,
+          "schema": {
+            "$ref": "#/components/schemas/ConnectionId"
+          }
+        }
+      ],
+      "result": {
+        "name": "webhook",
+        "schema": {
+          "$ref": "#/components/schemas/AutomationWebhookStatus"
+        }
+      },
+      "errors": [
+        {
+          "code": -32602,
+          "message": "Invalid params"
+        },
+        {
+          "code": -32001,
+          "message": "Forbidden"
+        },
+        {
+          "code": -32010,
+          "message": "Connection unavailable"
+        },
+        {
+          "code": -32012,
+          "message": "Storage unavailable"
+        }
+      ],
+      "x-forge-ahead": {
+        "web": true,
+        "execution": "asApp",
+        "audit": "standard"
+      },
+      "examples": [
+        {
+          "name": "An eligible Connection has no webhook",
+          "params": [
+            {
+              "name": "connection",
+              "value": "77777777-7777-4777-8777-777777777777"
+            }
+          ],
+          "result": {
+            "name": "webhook",
+            "value": {
+              "connection": "77777777-7777-4777-8777-777777777777",
+              "configured": false
+            }
+          }
+        }
+      ]
     }
   ],
   "components": {
     "schemas": {
+      "AutomationWebhookConfiguration": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["url", "webhookSecret"],
+        "properties": {
+          "url": {
+            "type": "string",
+            "maxLength": 2048,
+            "pattern": "^https://api-private\\.atlassian\\.com/automation/webhooks/jira/a/[A-Za-z0-9_-]+/[A-Za-z0-9_-]+(?![\\s\\S])",
+            "description": "Atlassian Automation endpoint shape confirmed from the Destination Site Admin's generated URL. No alternate host, userinfo, port, query, fragment, or token in the URL. Endpoint shape does not attest to Flow ownership. Write-only."
+          },
+          "webhookSecret": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1024,
+            "pattern": "^[!-~]+(?![\\s\\S])",
+            "description": "Opaque non-whitespace ASCII token, sent only in X-Automation-Webhook-Token. Write-only."
+          }
+        }
+      },
+      "AutomationWebhookStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["connection", "configured"],
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/ConnectionId"
+          },
+          "configured": {
+            "type": "boolean"
+          }
+        }
+      },
+      "AutomationPublicationPayload": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["connection", "document", "updateSequenceNumber"],
+        "properties": {
+          "connection": {
+            "$ref": "#/components/schemas/ConnectionId"
+          },
+          "document": {
+            "$ref": "#/components/schemas/DocumentId"
+          },
+          "updateSequenceNumber": {
+            "$ref": "#/components/schemas/UpdateSequenceNumber"
+          }
+        },
+        "examples": [
+          {
+            "connection": "77777777-7777-4777-8777-777777777777",
+            "document": "ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10042",
+            "updateSequenceNumber": 12
+          }
+        ]
+      },
       "ConnectionUuid": {
         "type": "string",
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
@@ -1945,7 +2170,9 @@
                   "connections.import",
                   "connections.list",
                   "connections.accept",
-                  "connections.revoke"
+                  "connections.revoke",
+                  "webhooks.set",
+                  "webhooks.get"
                 ]
               },
               "accountId": {

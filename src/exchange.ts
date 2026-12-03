@@ -67,7 +67,9 @@ type PublicationDependencies = {
   random?: () => number;
   notificationEnabled?: boolean;
   ingest?: (record: RetainedDocument, binding: Binding) => Promise<boolean>;
-  notify?: (notification: PublicationNotification) => Promise<void>;
+  notify?: (
+    notification: PublicationNotification,
+  ) => Promise<void> | Promise<boolean>;
   reportPublication?: (
     stage:
       | "ingestion"
@@ -365,7 +367,20 @@ async function runDestination(
         if (!deps.ingest || !(await deps.ingest(record, binding)))
           throw { kind: "unknown" };
       } else {
-        if (!deps.notify || deps.notificationEnabled === false) {
+        const delivered =
+          deps.notificationEnabled === false
+            ? false
+            : await deps.notify?.({
+                jsonrpc: "2.0",
+                method: "publication.published",
+                params: {
+                  connection: binding.connection,
+                  loopback: binding.connection === "development-loopback",
+                  document: record.document,
+                  updateSequenceNumber: sequence,
+                },
+              });
+        if (!deps.notify || delivered === false) {
           const next = {
             ...record,
             notification: stageStatus(
@@ -381,16 +396,6 @@ async function runDestination(
           record = (await store.read(storageKey)) ?? next;
           return true;
         }
-        await deps.notify({
-          jsonrpc: "2.0",
-          method: "publication.published",
-          params: {
-            connection: binding.connection,
-            loopback: binding.connection === "development-loopback",
-            document: record.document,
-            updateSequenceNumber: sequence,
-          },
-        });
       }
       status = stageStatus("succeeded", sequence, sequence, attempts);
     } catch (error) {

@@ -1,0 +1,87 @@
+import { fetch } from "@forge/api";
+import { kvs } from "@forge/kvs";
+import { err, ok } from "@forge-ahead/errors";
+import { authorized } from "./connection-commands";
+import { readLifecycle } from "./connection-storage";
+import type { PublicationNotification } from "./exchange";
+import type { Commands } from "./generated/contract";
+import { inputValidators } from "./generated/validators.js";
+import type { CommandContext } from "./jira";
+import { uuid } from "./peer-wire";
+import { classifyFailure } from "./retry";
+
+type Configuration = NonNullable<
+  Commands["webhooks.set"]["params"]["configuration"]
+>;
+const key = (connection: string) => `automation-webhook:v1:${connection}`;
+const eligible = async (connection: string) => {
+  // Reject invalid storage keys without querying KVS or exposing key errors.
+  if (connection.length !== 36 || !uuid.test(connection)) return false;
+  const record = (await readLifecycle(connection))?.payload.record;
+  return (
+    record?.connectionId === connection &&
+    record.state === "active" &&
+    record.direction === "incoming"
+  );
+};
+
+export async function notifyAutomation({
+  params: { connection, loopback, document, updateSequenceNumber },
+}: PublicationNotification): Promise<boolean> {
+  if (loopback || !(await eligible(connection))) return false;
+  const configuration = await kvs.getSecret<Configuration>(key(connection));
+  if (configuration == null) return false;
+  if (!inputValidators["webhooks.set"]({ connection, configuration }))
+    throw { kind: "validation" };
+  let response: Awaited<ReturnType<typeof fetch>>;
+  try {
+    response = await fetch(configuration.url, {
+      method: "POST",
+      redirect: "manual",
+      signal: AbortSignal.timeout(4000),
+      headers: {
+        "Content-Type": "application/json",
+        "X-Automation-Webhook-Token": configuration.webhookSecret,
+      },
+      body: JSON.stringify({ connection, document, updateSequenceNumber }),
+    });
+  } catch (error) {
+    // Never propagate transport errors that may include request credentials.
+    throw { kind: classifyFailure(error).kind };
+  }
+  if (!response.ok) {
+    const classified = classifyFailure(response);
+    throw classified.kind === "unknown" ? { kind: "validation" } : classified;
+  }
+  return true;
+}
+
+export const webhookCommands = {
+  async get(
+    { connection }: Commands["webhooks.get"]["params"],
+    context: CommandContext,
+  ) {
+    if (!(await authorized(context))) return err("forbidden");
+    try {
+      if (!(await eligible(connection))) return err("connection-unavailable");
+      const configuration = await kvs.getSecret<Configuration>(key(connection));
+      return ok({ connection, configured: configuration != null });
+    } catch {
+      return err("storage-unavailable");
+    }
+  },
+  async set(
+    { connection, configuration }: Commands["webhooks.set"]["params"],
+    context: CommandContext,
+  ) {
+    if (!(await authorized(context))) return err("forbidden");
+    try {
+      if (!(await eligible(connection))) return err("connection-unavailable");
+      if (configuration === null) await kvs.deleteSecret(key(connection));
+      else await kvs.setSecret(key(connection), configuration);
+      return ok({ connection, configured: configuration !== null });
+    } catch {
+      return err("storage-unavailable");
+    }
+  },
+};

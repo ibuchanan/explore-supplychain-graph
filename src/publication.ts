@@ -12,13 +12,18 @@ import { classifyFailure, type IngestionFailure } from "./retry";
 
 export type { IngestionFailure } from "./retry";
 export function createPublicationDispatcher(
-  handlers: Array<(notification: PublicationNotification) => Promise<void>>,
+  handlers: Array<
+    (notification: PublicationNotification) => Promise<void> | Promise<boolean>
+  >,
 ) {
-  return async (notification: unknown): Promise<void> => {
+  return async (notification: unknown): Promise<boolean> => {
     if (!validatePublicationNotification(notification))
       throw new Error("Invalid Publication notification");
+    let delivered = false;
     for (const handler of handlers)
-      await handler(notification as PublicationNotification);
+      if ((await handler(notification as PublicationNotification)) !== false)
+        delivered = true;
+    return delivered;
   };
 }
 

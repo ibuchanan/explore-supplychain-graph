@@ -58,8 +58,9 @@ coordinated upgrades.
 - Each stage is independent. Notification retries never repeat ingestion of a Publication.
   A pending older notification blocks newer Publication acknowledgment, including
   after terminal failure. Retention of newer bytes remains possible.
-- The production notification dispatcher has no consumers: report `disabled`,
-  not notification success. The optional Automation webhook remains later work.
+- Report `disabled` when there is no configured Destination Automation webhook
+  at dispatch, including on retry after removal. When configured, report success
+  on HTTP acknowledgment, not on completion of the Flow.
 
 States are `idle`, `pending`, `running`, `retrying`, `succeeded`, `failed`,
 `exhausted`, `disabled`, `unknown` and `retry-delay-unsupported`. Only safe failure

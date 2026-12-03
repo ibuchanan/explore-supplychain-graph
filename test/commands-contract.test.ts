@@ -167,6 +167,8 @@ describe("application Command contract", () => {
       "connections.list",
       "connections.accept",
       "connections.revoke",
+      "webhooks.set",
+      "webhooks.get",
     ]);
   });
 

@@ -54,5 +54,15 @@ export const webPolicy = {
     "web": true,
     "execution": "asApp",
     "audit": "critical"
+  },
+  "webhooks.set": {
+    "web": true,
+    "execution": "asApp",
+    "audit": "critical"
+  },
+  "webhooks.get": {
+    "web": true,
+    "execution": "asApp",
+    "audit": "standard"
   }
 } as const;

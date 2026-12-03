@@ -84,6 +84,7 @@ permissions:
       backend:
         - address: https://api.atlassian.com
         - address: "*.webtrigger.atlassian.app"
+        - address: https://api-private.atlassian.com
 app:
   storage:
     entities:

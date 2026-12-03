@@ -5,6 +5,7 @@ import {
   type OpenRpcDocument,
   type WebOptions,
 } from "@forge-ahead/rpc";
+import { webhookCommands } from "./automation-webhook";
 import { commandErrors } from "./command-errors";
 import { connectionCommands } from "./connection-commands";
 import { readLifecycle } from "./connection-storage";
@@ -61,7 +62,6 @@ export const exchange = createExchangeCommands({
   },
   ingest: ingestWorkdown,
   notify: dispatchPublication,
-  notificationEnabled: false,
   schedule: async (body, delayInSeconds) => {
     await retryQueue.push({
       body,
@@ -93,6 +93,8 @@ export const options: WebOptions<CommandContext> = {
     "connections.list": connectionCommands.list,
     "connections.accept": connectionCommands.accept,
     "connections.revoke": connectionCommands.revoke,
+    "webhooks.get": webhookCommands.get,
+    "webhooks.set": webhookCommands.set,
   },
   inputValidators,
   outputValidators: {
@@ -113,6 +115,8 @@ export const options: WebOptions<CommandContext> = {
     "connections.list": "asApp",
     "connections.accept": "asApp",
     "connections.revoke": "asApp",
+    "webhooks.get": "asApp",
+    "webhooks.set": "asApp",
   }),
   authorize: () => true,
   // The handler uses the same Jira-verified credential, never Forge impersonation.

@@ -138,6 +138,125 @@ function rpc(method: string, params: unknown, id: number | null = 1) {
   );
 }
 
+const webhookConnection = "77777777-7777-4777-8777-777777777777";
+const webhookConfiguration = {
+  url: "https://api-private.atlassian.com/automation/webhooks/jira/a/00000000-0000-4000-8000-000000000001/00000000-0000-4000-8000-000000000002",
+  webhookSecret: "synthetic-token",
+};
+
+function webhookDestination(overrides: Record<string, unknown> = {}) {
+  localCloud = destination.cloudId;
+  jiraAdmin();
+  forge.readEntity.mockImplementation(async (id: string) =>
+    id === webhookConnection
+      ? {
+          revision: "current",
+          payload: {
+            record: {
+              connectionId: id,
+              direction: "incoming",
+              state: "active",
+              ...overrides,
+            },
+          },
+        }
+      : undefined,
+  );
+  const secrets = new Map<string, unknown>();
+  forge.setSecret.mockImplementation(async (key, value) => {
+    secrets.set(key, value);
+  });
+  forge.getSecret.mockImplementation(async (key) => secrets.get(key));
+  forge.deleteSecret.mockImplementation(async (key) => {
+    secrets.delete(key);
+  });
+}
+
+it("lets a Destination Site Admin replace and remove a private webhook", async () => {
+  webhookDestination();
+  const connection = webhookConnection;
+  const get = async () =>
+    JSON.parse((await rpc("webhooks.get", { connection })).body);
+  const set = async (configuration: unknown) =>
+    JSON.parse((await rpc("webhooks.set", { connection, configuration })).body);
+  expect((await get()).result).toEqual({ connection, configured: false });
+  expect((await set(webhookConfiguration)).result).toEqual({
+    connection,
+    configured: true,
+  });
+  expect((await get()).result).toEqual({ connection, configured: true });
+  expect(
+    (
+      await set({
+        ...webhookConfiguration,
+        webhookSecret: "synthetic-replacement",
+      })
+    ).result,
+  ).toEqual({ connection, configured: true });
+  expect((await set(null)).result).toEqual({ connection, configured: false });
+  expect((await get()).result).toEqual({ connection, configured: false });
+  expect(forge.peerFetch).not.toHaveBeenCalled();
+  expect(JSON.stringify(forge.audit.mock.calls)).not.toMatch(
+    /synthetic-token|api-private\.atlassian\.com/,
+  );
+});
+
+it("rejects unsafe configuration and requires current Destination admin authority and critical audit", async () => {
+  const connection = webhookConnection;
+  const call = async (method: string, params: unknown, id: number | null = 1) =>
+    JSON.parse((await rpc(`webhooks.${method}`, params, id)).body);
+  const set = (configuration: unknown) =>
+    call("set", { connection, configuration });
+  webhookDestination();
+  jiraAdmin(false);
+  expect(await call("get", { connection })).toMatchObject({
+    error: { code: -32001 },
+  });
+  expect(await set(webhookConfiguration)).toMatchObject({
+    error: { code: -32001 },
+  });
+  expect(forge.readEntity).not.toHaveBeenCalled();
+  jiraAdmin();
+  expect(await call("set", { connection })).toMatchObject({
+    error: { code: -32602 },
+  });
+  expect(
+    await call(
+      "set",
+      { connection, configuration: webhookConfiguration },
+      null,
+    ),
+  ).toMatchObject({ error: { code: -32600 } });
+  for (const url of [
+    webhookConfiguration.url.replace("api-private", "untrusted"),
+    `${webhookConfiguration.url}?x=ignored`,
+    `${webhookConfiguration.url}\n`,
+  ])
+    expect(await set({ ...webhookConfiguration, url })).toMatchObject({
+      error: { code: -32602 },
+    });
+  for (const record of [
+    { direction: "outgoing" },
+    { state: "pending" },
+    { state: "revoked" },
+  ]) {
+    webhookDestination(record);
+    expect(await set(webhookConfiguration)).toMatchObject({
+      error: { code: -32010 },
+    });
+    expect(await call("get", { connection })).toMatchObject({
+      error: { code: -32010 },
+    });
+  }
+  webhookDestination();
+  forge.audit.mockRejectedValue(new Error("Unavailable"));
+  expect(await set(webhookConfiguration)).toMatchObject({
+    error: { code: -32603 },
+  });
+  expect(forge.setSecret).not.toHaveBeenCalled();
+  expect(forge.peerFetch).not.toHaveBeenCalled();
+});
+
 function enableRealDelivery() {
   vi.stubEnv(
     "WORKDOWN_REAL_PEER_INSTALLATIONS",
@@ -210,7 +329,7 @@ it("reads retained Workdown locally on an enabled incoming Peer Connection", asy
   expect(forge.peerFetch).not.toHaveBeenCalled();
 });
 
-it("acknowledges the approved signed transfer and retains it for Destination readers", async () => {
+async function signedPeerPublication(webhook: string) {
   vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-03T15:22:32.000Z"));
   try {
     jiraAdmin(false);
@@ -244,9 +363,20 @@ it("acknowledges the approved signed transfer and retains it for Destination rea
     forge.getUrl.mockResolvedValue(
       `https://88888888-8888-4888-8888-888888888888.webtrigger.atlassian.app${path}`,
     );
-    forge.getSecret.mockResolvedValue(
-      Buffer.alloc(32, 1).toString("base64url"),
+    const secrets = new Map<string, unknown>();
+    forge.getSecret.mockImplementation(
+      async (key) =>
+        secrets.get(key) ??
+        (key.endsWith(":operational")
+          ? Buffer.alloc(32, 1).toString("base64url")
+          : undefined),
     );
+    forge.setSecret.mockImplementation(async (key, value) => {
+      secrets.set(key, value);
+    });
+    forge.deleteSecret.mockImplementation(async (key) => {
+      secrets.delete(key);
+    });
     forge.readEntity.mockImplementation(async (key) => storage.get(key));
     forge.transact.mockImplementation(() => {
       const writes = new Map<string, unknown>();
@@ -262,6 +392,30 @@ it("acknowledges the approved signed transfer and retains it for Destination rea
       };
       return tx;
     });
+    const configure = async (
+      configuration: typeof webhookConfiguration | null,
+    ) => {
+      jiraAdmin();
+      try {
+        expect(
+          JSON.parse(
+            (await rpc("webhooks.set", { connection, configuration })).body,
+          ).result,
+        ).toEqual({ connection, configured: configuration !== null });
+      } finally {
+        jiraAdmin(false);
+      }
+    };
+    if (webhook !== "unconfigured") {
+      vi.mocked(Date.now).mockRestore();
+      await configure(webhookConfiguration);
+      vi.spyOn(Date, "now").mockReturnValue(
+        Date.parse("2026-12-03T15:22:32.000Z"),
+      );
+    }
+    forge.peerFetch.mockResolvedValueOnce(
+      new Response(null, { status: 429, headers: { "Retry-After": "60" } }),
+    );
     const response = await onPeer(
       {
         method: "POST",
@@ -333,7 +487,10 @@ it("acknowledges the approved signed transfer and retains it for Destination rea
       expect.objectContaining({
         connectionId: "synthetic-twg-connector",
         objects: [
-          expect.objectContaining({ id: externalId, updateSequenceNumber: 12 }),
+          expect.objectContaining({
+            id: externalId,
+            updateSequenceNumber: 12,
+          }),
         ],
       }),
     );
@@ -342,10 +499,80 @@ it("acknowledges the approved signed transfer and retains it for Destination rea
         (await rpc("publication.status", { connection, document })).body,
       ).result,
     ).toMatchObject({ loopback: false, publishedSequence: 12 });
+    const notice = async () =>
+      JSON.parse(
+        (await rpc("publication.status", { connection, document })).body,
+      ).result.notification;
+    if (webhook === "unconfigured") {
+      expect(await notice()).toMatchObject({ state: "disabled" });
+      expect(forge.peerFetch).not.toHaveBeenCalled();
+      return;
+    }
+    const payload = { connection, document, updateSequenceNumber: 12 };
+    const assertPost = (call: number, config: typeof webhookConfiguration) => {
+      const [url, init] = forge.peerFetch.mock.calls[call] ?? [];
+      expect(url).toBe(config.url);
+      expect(init).toMatchObject({ method: "POST", redirect: "manual" });
+      expect(new Headers(init.headers).get("X-Automation-Webhook-Token")).toBe(
+        config.webhookSecret,
+      );
+      expect(new Headers(init.headers).get("Content-Type")).toBe(
+        "application/json",
+      );
+      expect(JSON.parse(init.body)).toEqual(payload);
+    };
+    assertPost(0, webhookConfiguration);
+    expect(await notice()).toMatchObject({
+      state: "retrying",
+      lastFailure: "rate-limited",
+    });
+    expect(forge.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { connection, document, sequence: 12, stage: "notification" },
+        delayInSeconds: 60,
+      }),
+    );
+    const replacement = {
+      url: webhookConfiguration.url.replace(/2$/, "3"),
+      webhookSecret: "synthetic-replacement",
+    };
+    // Real time for the critical config audit, then move the retry clock forward.
+    vi.mocked(Date.now).mockRestore();
+    await configure(webhook === "remove" ? null : replacement);
+    vi.spyOn(Date, "now").mockReturnValue(
+      Date.parse("2026-12-03T15:23:32.000Z"),
+    );
+    forge.peerFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
+    await onRetry(
+      {
+        queueName: "workdown-retries",
+        jobId: "synthetic-job",
+        eventId: "synthetic-retry",
+        body: { connection, document, sequence: 12, stage: "notification" },
+      },
+      { installContext: `ari:cloud:jira::site/${localCloud}` },
+    );
+    expect(forge.setObjects).toHaveBeenCalledOnce();
+    if (webhook === "remove") {
+      expect(forge.peerFetch).toHaveBeenCalledOnce();
+      expect(await notice()).toMatchObject({ state: "disabled" });
+    } else {
+      expect(forge.peerFetch).toHaveBeenCalledTimes(2);
+      assertPost(1, replacement);
+      expect(await notice()).toMatchObject({
+        state: "succeeded",
+        lastSuccessfulSequence: 12,
+      });
+    }
   } finally {
     vi.mocked(Date.now).mockRestore();
   }
-});
+}
+
+it.each(["unconfigured", "replace", "remove"])(
+  "publishes a signed peer update with webhook scenario: %s",
+  signedPeerPublication,
+);
 
 it("does not revoke a Connection if the durable attempt audit fails", async () => {
   jiraAdmin();
