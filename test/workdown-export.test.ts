@@ -1,12 +1,13 @@
 import "./audit-runtime";
 import { readFileSync } from "node:fs";
-import { ok } from "@forge-ahead/errors";
+import { err, ok } from "@forge-ahead/errors";
 import { createWebDispatcher } from "@forge-ahead/rpc";
 import fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
 import { runSync } from "../src/index";
 import { options } from "../src/rpc";
+import { descriptionText } from "../src/workdown-description";
 import { validateWorkdown } from "../src/workdown-validation";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
@@ -1333,22 +1334,28 @@ describe("workdown.export", () => {
     });
     expect(response.result).toContain("\n# \\*Literal\\* \\<tag\\>\n");
   });
-  it("fails closed for a malformed description document", async () => {
+  it.each([
+    ["root content", "unreadable"],
+    ["nested content", [{ type: "paragraph", content: "unreadable" }]],
+    ["nested node", [{ type: "paragraph", content: [null] }]],
+    ["text node", [{ type: "paragraph", content: [{ type: "text" }] }]],
+  ])("fails closed for malformed description %s", async (_label, content) => {
+    const description = { type: "doc", version: 1, content };
     expect(
-      (
-        await call({
-          ...epic,
-          fields: {
-            ...epic.fields,
-            description: {
-              type: "doc",
-              version: 1,
-              content: "unreadable",
-            },
-          },
-        })
-      ).error.code,
-    ).toBe(-32603);
+      descriptionText(description, "https://example.atlassian.net"),
+    ).toEqual(err("invalid-description"));
+    const response = await call({
+      ...epic,
+      fields: {
+        ...epic.fields,
+        description,
+      },
+    });
+    expect(response).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32603, message: "Internal error" },
+    });
   });
   it("returns identical bytes with reordered fields and labels", async () => {
     const a = { ...epic, fields: { ...epic.fields, labels: ["b", "a"] } };

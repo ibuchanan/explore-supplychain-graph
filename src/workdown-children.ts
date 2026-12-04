@@ -1,3 +1,4 @@
+import { err, ok, type Result } from "@forge-ahead/errors";
 import { type CommandContext, jiraGet } from "./jira";
 
 export const escapeMarkdown = (text: string) =>
@@ -31,7 +32,7 @@ export async function readChildren(
   context: CommandContext,
   parentId: string,
   origin: string,
-): Promise<Child[] | "too-many-children"> {
+): Promise<Result<Child[], "children-unreadable" | "too-many-children">> {
   const query = new URLSearchParams({
     jql: `parent = ${parentId}`,
     fields: "summary,issuetype,status,resolution,parent,project,security",
@@ -62,7 +63,7 @@ export async function readChildren(
       context.principal.authorization,
       `search/jql?${query}`,
     );
-    if (!response.ok) throw new Error("Children unreadable");
+    if (!response.ok) return err("children-unreadable");
     const page = (await response.json()) as {
       issues: Issue[];
       isLast: boolean;
@@ -81,7 +82,7 @@ export async function readChildren(
           !page.nextPageToken ||
           tokens.has(page.nextPageToken))
     )
-      throw new Error("Children unreadable");
+      return err("children-unreadable");
     for (const issue of page.issues) {
       const fields = issue?.fields;
       const security = fields?.security;
@@ -108,7 +109,7 @@ export async function readChildren(
         !nonempty(issue.key) ||
         !nonempty(fields.summary)
       )
-        throw new Error("Children unreadable");
+        return err("children-unreadable");
       for (const name of ["status", "resolution"] as const) {
         const value = fields[name];
         if (
@@ -118,22 +119,22 @@ export async function readChildren(
             typeof value.name !== "string" ||
             /[\r\n]/.test(value.name))
         )
-          throw new Error("Children unreadable");
+          return err("children-unreadable");
       }
       if (
         fields.status?.statusCategory != null &&
         !nonempty(fields.status.statusCategory.key)
       )
-        throw new Error("Children unreadable");
+        return err("children-unreadable");
       identities.add(issue.id);
       issues.push(issue);
-      if (issues.length > 100) return "too-many-children";
+      if (issues.length > 100) return err("too-many-children");
     }
     token = page.isLast ? undefined : (page.nextPageToken ?? undefined);
     if (token) tokens.add(token);
   } while (token);
   issues.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return issues.map((issue) => {
+  const children = issues.map((issue) => {
     const category = (
       { new: "todo", indeterminate: "in_progress", done: "done" } as Record<
         string,
@@ -159,6 +160,7 @@ export async function readChildren(
         : {}),
     };
   });
+  return ok(children);
 }
 
 export function childLines(child: Child): string[] {

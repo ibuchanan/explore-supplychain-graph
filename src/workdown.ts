@@ -4,7 +4,6 @@ import { type CommandContext, jiraGet } from "./jira";
 import { checkJiraDeadline } from "./jira-budget";
 import { resolveStartDate } from "./start-date";
 import {
-  type Child,
   childLines,
   childrenTable,
   escapeMarkdown,
@@ -215,18 +214,14 @@ export const exportWorkdown: HandlerMap<
   const sourceDate = issue.fields.updated.slice(0, 10);
   if (new Date(sourceDate).toISOString().slice(0, 10) !== sourceDate)
     return err("internal-error");
-  let children: Child[];
-  try {
-    const result = await readChildren(
-      context,
-      issue.id,
-      new URL(baseUrl).origin,
-    );
-    if (result === "too-many-children") return err(result);
-    children = result;
-  } catch {
-    return err("children-unreadable");
-  }
+  const origin = new URL(baseUrl).origin;
+  const childrenResult = await readChildren(context, issue.id, origin).catch(
+    () => err("children-unreadable" as const),
+  );
+  if ("error" in childrenResult) return err(childrenResult.error);
+  const children = childrenResult.value;
+  const description = descriptionText(issue.fields.description, origin);
+  if ("error" in description) return err("internal-error");
   const document = [
     "---",
     'format: "workdown"',
@@ -262,7 +257,7 @@ export const exportWorkdown: HandlerMap<
     "",
     "## Description",
     "",
-    descriptionText(issue.fields.description, new URL(baseUrl).origin),
+    description.value,
     ...(children.length ? ["", childrenTable(children)] : []),
     "",
   ].join("\n");

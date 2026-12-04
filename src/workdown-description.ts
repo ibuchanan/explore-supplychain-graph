@@ -1,3 +1,4 @@
+import { err, ok, type Result } from "@forge-ahead/errors";
 import { escapeMarkdown } from "./workdown-children";
 
 type Node = {
@@ -40,26 +41,41 @@ function destination(value: unknown, origin: string): string | undefined {
   }
 }
 
-export function descriptionText(value: unknown, origin: string): string {
-  if (value === null) return "No description provided.";
+export function descriptionText(
+  value: unknown,
+  origin: string,
+): Result<string, "invalid-description"> {
+  if (value === null) return ok("No description provided.");
   const doc = value as Node;
   if (doc?.type !== "doc" || doc.version !== 1 || !Array.isArray(doc.content))
-    throw new Error("Invalid description");
+    return err("invalid-description");
+  let malformed = false;
+  const invalid = () => {
+    malformed = true;
+    return "";
+  };
   const content = (node: Node): Node[] => {
-    if (node.content !== undefined && !Array.isArray(node.content))
-      throw new Error("Invalid description content");
+    if (
+      node == null ||
+      (node.content !== undefined && !Array.isArray(node.content))
+    ) {
+      malformed = true;
+      return [];
+    }
     return node.content ?? [];
   };
   const render = (node: Node, heading = false, cell = false): string => {
-    if (!node || typeof node.type !== "string")
-      throw new Error("Invalid description node");
+    if (malformed) return "";
+    if (!node || typeof node.type !== "string") return invalid();
     switch (node.type) {
       case "text": {
         if (
           typeof node.text !== "string" ||
-          (node.marks !== undefined && !Array.isArray(node.marks))
+          (node.marks !== undefined &&
+            (!Array.isArray(node.marks) ||
+              node.marks.some((mark) => mark == null)))
         )
-          throw new Error("Invalid description text");
+          return invalid();
         const marks = node.marks ?? [];
         const code = marks.some((mark) => mark.type === "code");
         if (!node.text.trim() && (heading || !code)) {
@@ -229,5 +245,8 @@ export function descriptionText(value: unknown, origin: string): string {
       .map((node) => render(node))
       .filter(Boolean)
       .join("\n\n");
-  return blocks(doc.content).trim() || "No description provided.";
+  const text = blocks(doc.content).trim();
+  return malformed
+    ? err("invalid-description")
+    : ok(text || "No description provided.");
 }
