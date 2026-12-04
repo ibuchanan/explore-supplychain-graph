@@ -139,19 +139,17 @@ function toChild(issue: Issue, cloudId: string, origin: string): Child {
   };
 }
 
-export async function readChildren(
+// A failed response or invalid envelope yields no rows and ends pagination.
+async function* searchChildPages(
   context: CommandContext,
   parentId: string,
-  origin: string,
-): Promise<Result<Child[], "children-unreadable" | "too-many-children">> {
+): AsyncGenerator<unknown[] | undefined> {
   const query = new URLSearchParams({
     jql: `parent = ${parentId}`,
     fields: "summary,issuetype,status,resolution,parent,project,security",
     maxResults: "100",
     failFast: "true",
   });
-  const issues: Issue[] = [];
-  const identities = new Set([parentId]);
   const tokens = new Set<string>();
   for (;;) {
     const response = await jiraGet(
@@ -159,26 +157,41 @@ export async function readChildren(
       context.principal.authorization,
       `search/jql?${query}`,
     );
-    if (!response.ok) return err("children-unreadable");
-    const page = readPage(await response.json(), tokens);
-    if (!page) return err("children-unreadable");
-    for (const value of page.rows) {
-      const row = classifyChild(value, parentId);
-      if (row.kind === "secured") continue;
-      if (row.kind === "invalid" || identities.has(row.issue.id))
-        return err("children-unreadable");
-      if (issues.length === 100) return err("too-many-children");
-      identities.add(row.issue.id);
-      issues.push(row.issue);
-    }
-    if (page.kind === "terminal") break;
+    const page = response.ok
+      ? readPage(await response.json(), tokens)
+      : undefined;
+    yield page?.rows;
+    if (page?.kind !== "continuing") return;
     tokens.add(page.next);
     query.set("nextPageToken", page.next);
   }
-  issues.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  return ok(
-    issues.map((issue) => toChild(issue, context.installation.cloudId, origin)),
-  );
+}
+
+const childLimit = 100;
+
+export async function readChildren(
+  context: CommandContext,
+  parentId: string,
+  origin: string,
+): Promise<Result<Child[], "children-unreadable" | "too-many-children">> {
+  // Reserve the parent's ID without counting it as an exported child.
+  const issues = new Map<string, Issue | null>([[parentId, null]]);
+  for await (const rows of searchChildPages(context, parentId)) {
+    if (!rows) return err("children-unreadable");
+    for (const value of rows) {
+      const row = classifyChild(value, parentId);
+      if (row.kind === "secured") continue;
+      if (row.kind === "invalid" || issues.has(row.issue.id))
+        return err("children-unreadable");
+      if (issues.size > childLimit) return err("too-many-children");
+      issues.set(row.issue.id, row.issue);
+    }
+  }
+  const children = [...issues.values()]
+    .filter((issue) => issue !== null)
+    .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
+    .map((issue) => toChild(issue, context.installation.cloudId, origin));
+  return ok(children);
 }
 
 export function childLines(child: Child): string[] {

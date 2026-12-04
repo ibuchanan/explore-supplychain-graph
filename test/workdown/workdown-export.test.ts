@@ -308,6 +308,7 @@ async function requestExportPages(pages: unknown[][]) {
     if (!url.pathname.endsWith("/search/jql")) return undefined;
     expect(url.searchParams.get("jql")).toBe("parent = 10042");
     expect(url.searchParams.get("failFast")).toBe("true");
+    expect(url.searchParams.get("maxResults")).toBe("100");
     expect(url.searchParams.get("fields")).toBe(
       "summary,issuetype,status,resolution,parent,project,security",
     );
@@ -803,6 +804,41 @@ describe("workdown.export", () => {
     ...child,
     id: String(20000 + index),
   }));
+  it("accepts exactly 100 eligible children through empty and secured-only pages", async () => {
+    const secured = { fields: { security: { id: "7" } } };
+    const singlePage = await exportPages([atChildLimit]);
+    const paged = await exportPages([[], atChildLimit, [secured], []]);
+    expect(paged.tokens).toEqual([null, "page-1", "page-2", "page-3"]);
+    expect(paged.result).toBe(singlePage.result);
+    expect(parse(paged.result.split("---\n")[1]).children).toHaveLength(100);
+  });
+
+  it("rejects an invalid page envelope before processing an overflowing row", async () => {
+    const tokens: (string | null)[] = [];
+    const result = await call(epic, undefined, 200, [], cloudId, (url) => {
+      if (!url.pathname.endsWith("/search/jql")) return undefined;
+      tokens.push(url.searchParams.get("nextPageToken"));
+      return tokens.length === 1
+        ? Response.json({
+            issues: atChildLimit,
+            isLast: false,
+            nextPageToken: "page +/=&1",
+            warnings: [],
+          })
+        : Response.json({
+            issues: [{ ...child, id: "20100" }],
+            isLast: true,
+            nextPageToken: "unexpected",
+          });
+    });
+    expect(tokens).toEqual([null, "page +/=&1"]);
+    expect(result).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32007, message: "Children unreadable" },
+    });
+  });
+
   const beyondChildLimit = { ...child, id: "20100" };
   it.each([
     [
