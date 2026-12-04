@@ -5,25 +5,25 @@ import {
   type OpenRpcDocument,
   type WebOptions,
 } from "@forge-ahead/rpc";
-import { webhookCommands } from "./automation-webhook";
-import { connectionCommands } from "./connection-commands";
-import { readLifecycle } from "./connection-storage";
-import { commandErrors } from "./errors/command-errors";
-import { createExchangeCommands } from "./exchange";
-import { rememberExchange } from "./exchange-registry";
-import { exchangeStore } from "./exchange-storage";
+import { webhookCommands } from "../automation-webhook";
+import { connectionCommands } from "../connection-commands";
+import { readLifecycle } from "../connection-storage";
+import { commandErrors } from "../errors/command-errors";
+import { createExchangeCommands } from "../exchange";
+import { rememberExchange } from "../exchange-registry";
+import { exchangeStore } from "../exchange-storage";
+import { dispatchPublication, ingestWorkdown } from "../graph";
+import type { CommandContext } from "../jira";
+import { isProjectAdmin } from "../jira";
+import { logger } from "../logging/logging";
+import { listLogs } from "../logging/logs";
+import { realPeerDeliveryEnabled } from "../peer-delivery-config";
+import { activePeer, sendPeerDelivery } from "../peer-handshake";
+import { exportWorkdown } from "../workdown";
+import { validateWorkdown } from "../workdown-validation";
 import { webPolicy } from "./generated/policy";
 import { inputValidators, outputValidators } from "./generated/validators.js";
-import { dispatchPublication, ingestWorkdown } from "./graph";
-import type { CommandContext } from "./jira";
-import { isProjectAdmin } from "./jira";
-import { logger } from "./logging/logging";
-import { listLogs } from "./logging/logs";
 import document from "./openrpc.json";
-import { realPeerDeliveryEnabled } from "./peer-delivery-config";
-import { activePeer, sendPeerDelivery } from "./peer-handshake";
-import { exportWorkdown } from "./workdown";
-import { validateWorkdown } from "./workdown-validation";
 
 const retryQueue = new Queue({ key: "workdown-retries" });
 export const exchange = createExchangeCommands({

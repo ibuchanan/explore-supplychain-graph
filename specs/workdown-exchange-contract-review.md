@@ -1,7 +1,7 @@
 # Exchange Commands
 
 The user approved the singular method names and contract on 2026-11-19.
-The binding declaration is now [`src/openrpc.json`](../src/openrpc.json).
+The binding declaration is now [`src/rpc/openrpc.json`](../src/rpc/openrpc.json).
 The former draft JSON has been removed; this document records implementation
 choices and evidence, not another contract source.
 
@@ -122,7 +122,7 @@ scope/upgrade approval gate; it does not establish runtime behavior.
   deferred security scenarios skipped**. Discovery and start returned HTTP
   **424**, not the expected authentication response; exports also returned 424.
 - Recent development `forge logs` identified a startup `MODULE_NOT_FOUND` for
-  `ajv/dist/runtime/ucs2length` in `src/generated/validators.js`. No request,
+  `ajv/dist/runtime/ucs2length` in `src/rpc/generated/validators.js`. No request,
   credential, endpoint, issue content, or returned Workdown is recorded here.
 - Ajv-generated standalone validators retain runtime helper imports. Ajv was
   declared only as a development dependency. Moved the existing dependency to

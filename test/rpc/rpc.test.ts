@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import contract from "../src/openrpc.json";
+import contract from "../../src/rpc/openrpc.json";
 
 const document = {
   ...contract,
@@ -8,7 +8,7 @@ const document = {
   ),
 };
 
-import { dispatch as dispatchCommand } from "../src/rpc";
+import { dispatch as dispatchCommand } from "../../src/rpc";
 
 const dispatch = (request: unknown) =>
   dispatchCommand(request, {

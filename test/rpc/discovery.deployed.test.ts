@@ -1,9 +1,9 @@
 import { isDeepStrictEqual } from "node:util";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
-import contract from "../src/openrpc.json";
-import { validateWorkdown } from "../src/workdown-validation";
-import { createDeployedRpc, loadDeployedScenarios } from "./deployed-harness";
+import contract from "../../src/rpc/openrpc.json";
+import { validateWorkdown } from "../../src/workdown-validation";
+import { createDeployedRpc, loadDeployedScenarios } from "../deployed-harness";
 import { validateOpenRpc } from "./openrpc";
 
 // Validate every scenario before any network request; never silently skip expectations.

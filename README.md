@@ -101,7 +101,7 @@ through the disconnected connector.
 - [Development guide](DEVELOPMENT.md): edit/check loop, contracts, authentication,
   cloud-test boundaries, and troubleshooting.
 - [Admin connection guide](docs/how-to/how-to.md): create and verify UI setup.
-- [JSON-RPC contract](src/openrpc.json): supported Commands and internal
+- [JSON-RPC contract](src/rpc/openrpc.json): supported Commands and internal
   `publication.published` notification (`x-notifications`), not Forge App Events.
 - [Workdown specification](specs/workdown-spec.md) and
   [glossary](GLOSSARY.md): document format and domain vocabulary.

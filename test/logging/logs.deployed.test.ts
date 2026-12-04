@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
-import type { Commands } from "../../src/generated/contract";
-import { outputValidators } from "../../src/generated/validators.js";
+import type { Commands } from "../../src/rpc/generated/contract";
+import { outputValidators } from "../../src/rpc/generated/validators.js";
 import { createDeployedRpc, requireDeployedEpic } from "../deployed-harness";
 import { createDeployedJira, recordJiraChangelog } from "../deployed-jira";
 

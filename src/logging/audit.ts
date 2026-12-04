@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
 import type { DispatchAudit } from "@forge-ahead/rpc";
 import type { WebtriggerOptions } from "@forge-ahead/rpc/webtrigger";
-import { webPolicy } from "../generated/policy";
 import type { CommandContext, Installation, Principal } from "../jira";
+import { webPolicy } from "../rpc/generated/policy";
 import { persistEvent, runtimeIdentity } from "./log-events";
 
 const reasons = new Set([

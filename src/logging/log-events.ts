@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from "node:util";
 import { getAppContext } from "@forge/api";
 import { kvs, MetadataField } from "@forge/kvs";
-import { outputValidators } from "../generated/validators.js";
+import { outputValidators } from "../rpc/generated/validators.js";
 
 export function runtimeIdentity() {
   const { installationAri, environmentAri } = getAppContext();

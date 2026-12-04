@@ -11,7 +11,7 @@ import {
   Textfield,
 } from "@forge/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Commands } from "./generated/contract";
+import type { Commands } from "./rpc/generated/contract";
 
 type Connection = Commands["connections.import"]["result"];
 type Page = Commands["connections.list"]["result"];

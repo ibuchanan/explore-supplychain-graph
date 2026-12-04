@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { closeSync, openSync, writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { outputValidators } from "../src/generated/validators.js";
+import { outputValidators } from "../src/rpc/generated/validators.js";
 import { createDeployedRpc, requireDeployedEpic } from "./deployed-harness";
 import { createDeployedJira } from "./deployed-jira";
 

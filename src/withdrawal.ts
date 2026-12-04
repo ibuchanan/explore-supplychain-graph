@@ -6,10 +6,10 @@ import {
   withdrawalHead,
   withdrawalItem,
 } from "./exchange-storage";
-import type { Commands } from "./generated/contract";
 import { removeWorkdownObject } from "./graph";
 import { uuid } from "./peer-wire";
 import { classifyFailure, failureStatus, type IngestionFailure } from "./retry";
+import type { Commands } from "./rpc/generated/contract";
 
 type Status = NonNullable<
   Commands["connections.revoke"]["result"]["withdrawal"]

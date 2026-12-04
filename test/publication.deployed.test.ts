@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { outputValidators } from "../src/generated/validators.js";
+import { outputValidators } from "../src/rpc/generated/validators.js";
 import { createDeployedRpc, requireDeployedEpic } from "./deployed-harness";
 
 it("records TWG acknowledgment for the current retained loopback update", async () => {

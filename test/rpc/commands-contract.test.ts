@@ -1,18 +1,18 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { generateContract } from "../scripts/command-contract.mjs";
+import { generateContract } from "../../scripts/command-contract.mjs";
 import {
   inputValidators,
   outputValidators,
-} from "../src/generated/validators.js";
-import commands from "../src/openrpc.json";
-import { validateWorkdown } from "../src/workdown-validation";
+} from "../../src/rpc/generated/validators.js";
+import commands from "../../src/rpc/openrpc.json";
+import { validateWorkdown } from "../../src/workdown-validation";
 import { validateOpenRpc } from "./openrpc";
 
 const fixture = (name: string) =>
   readFileSync(
-    new URL(`./fixtures/workdown-export/${name}.workdown`, import.meta.url),
+    new URL(`../fixtures/workdown-export/${name}.workdown`, import.meta.url),
     "utf8",
   );
 
@@ -79,23 +79,23 @@ describe("application Command contract", () => {
           "--input-type=module",
           "-e",
           `import assert from 'node:assert/strict';
-           import { outputValidators } from './src/generated/validators.js';
+           import { outputValidators } from './src/rpc/generated/validators.js';
            const result = { connection: 'development-loopback', loopback: true,
              document: '😀', updateSequenceNumber: 1, workdown: '😀' };
            assert.equal(outputValidators['document.get'](result), true);
            assert.equal(outputValidators['document.get']({ ...result, workdown: '' }), false);`,
         ],
-        { cwd: new URL("..", import.meta.url), stdio: "pipe" },
+        { cwd: new URL("../..", import.meta.url), stdio: "pipe" },
       ),
     ).not.toThrow();
   });
 
   it("declares generated validator helpers as production dependencies", () => {
     const manifest = JSON.parse(
-      readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+      readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
     );
     const validators = readFileSync(
-      new URL("../src/generated/validators.js", import.meta.url),
+      new URL("../../src/rpc/generated/validators.js", import.meta.url),
       "utf8",
     );
     const helpers = [...validators.matchAll(/(?:require\(|from )"([^"]+)"/g)];
@@ -170,7 +170,7 @@ describe("application Command contract", () => {
   });
 
   it("is accepted by the contract generator with the reviewed web policy", () => {
-    const { policy } = generateContract(commands, "src/openrpc.json");
+    const { policy } = generateContract(commands, "src/rpc/openrpc.json");
     expect(policy).toContain("workdown.export");
     expect(policy).toContain("asUser");
     expect(policy).toContain("standard");

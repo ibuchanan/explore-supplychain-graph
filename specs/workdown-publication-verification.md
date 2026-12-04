@@ -50,7 +50,7 @@ It has `jsonrpc`, `method`, and identity-only `params`, without an `id`.
 No Forge `event` or `trigger` module is involved. External HTTP delivery and
 Automation integration remain later work.
 
-The approved `publication.status` contract is active in `src/openrpc.json`, with
+The approved `publication.status` contract is active in `src/rpc/openrpc.json`, with
 latest retained and latest acknowledged sequences read from one consistent
 snapshot. No history, publication timestamp, failure enum, or separate ID is
 introduced. Generated standalone validators cover nullable status and the

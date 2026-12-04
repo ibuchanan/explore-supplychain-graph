@@ -1,5 +1,5 @@
 import { createHash, createHmac, hkdfSync, timingSafeEqual } from "node:crypto";
-import type { Commands } from "./generated/contract";
+import type { Commands } from "./rpc/generated/contract";
 
 export type Descriptor = Commands["connections.invite"]["result"]["source"];
 export const uuid =

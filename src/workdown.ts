@@ -1,7 +1,7 @@
 import { err, ok } from "@forge-ahead/errors";
-import type { HandlerMap } from "./generated/contract";
 import { type CommandContext, jiraGet } from "./jira";
 import { checkJiraDeadline } from "./jira-budget";
+import type { HandlerMap } from "./rpc/generated/contract";
 import { resolveStartDate } from "./start-date";
 import {
   childLines,

@@ -1,6 +1,6 @@
 import "./logging/audit-runtime";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import document from "../src/openrpc.json";
+import document from "../src/rpc/openrpc.json";
 
 afterEach(() => vi.unstubAllGlobals());
 

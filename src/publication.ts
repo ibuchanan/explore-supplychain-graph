@@ -7,9 +7,8 @@ import type {
   PublicationNotification,
   RetainedDocument,
 } from "./exchange";
-import { validatePublicationNotification } from "./generated/validators.js";
-
 import { classifyFailure, type IngestionFailure } from "./retry";
+import { validatePublicationNotification } from "./rpc/generated/validators.js";
 
 export type { IngestionFailure } from "./retry";
 export type NotificationResult = Result<

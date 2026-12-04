@@ -6,7 +6,7 @@
 
 The user approved the contract, then replaced a custom scheduler design with
 Forge-native retries. The user approved the unsupported-delay stop and the
-Command/consumer test seams before implementation. `src/openrpc.json` is the
+Command/consumer test seams before implementation. `src/rpc/openrpc.json` is the
 active contract; scratch proposals are historical design records.
 
 `exchange.status` reads source-local delivery progress after rechecking current

@@ -12,6 +12,7 @@
       "**",
       "!!**/dist",
       "!!**/src/generated",
+      "!!**/src/rpc/generated",
       "!!**/specs",
       "!!**/vendor",
       "!!CODE_OF_CONDUCT.md",

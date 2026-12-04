@@ -1,8 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { parse } from "yaml";
-import type { Commands } from "./generated/contract";
-import { outputValidators } from "./generated/validators.js";
 import type { CommandContext } from "./jira";
 import type { NotificationResult } from "./publication";
 import {
@@ -16,6 +14,8 @@ import {
   stageStatus,
   stopped,
 } from "./retry";
+import type { Commands } from "./rpc/generated/contract";
+import { outputValidators } from "./rpc/generated/validators.js";
 import { validateWorkdown } from "./workdown-validation";
 
 export type StageStatus = Commands["exchange.status"]["result"]["delivery"];
@@ -117,14 +117,18 @@ const active = (environment: string, connection: string) =>
   environment === "DEVELOPMENT" && connection === "development-loopback";
 const key = (role: string, binding: Binding, document: string) =>
   JSON.stringify([binding.cloudId, binding.connection, role, document]);
+
 export { key as exchangeDocumentKey };
+
 const identity = (workdown: string): string =>
   (
     parse(workdown.slice(4, workdown.indexOf("\n---\n", 4))) as {
       source_id: string;
     }
   ).source_id;
+
 export { valid as validRetainedDocument };
+
 function valid(record: RetainedDocument): boolean {
   return (
     typeof record === "object" &&

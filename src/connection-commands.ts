@@ -12,7 +12,6 @@ import {
   pageConnections,
   readLifecycle,
 } from "./connection-storage";
-import type { Commands } from "./generated/contract";
 import { authenticateAdmin, type CommandContext } from "./jira";
 import {
   acceptPeer,
@@ -20,6 +19,7 @@ import {
   localDescriptor,
   revokePeer,
 } from "./peer-handshake";
+import type { Commands } from "./rpc/generated/contract";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invitationLifetime = 86_400_000;

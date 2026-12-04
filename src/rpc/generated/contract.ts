@@ -1,4 +1,4 @@
-// Generated from src/openrpc.json; do not edit.
+// Generated from src/rpc/openrpc.json; do not edit.
 import type { Result } from "@forge-ahead/errors";
 export interface Commands {
 "workdown.export": { params: { "profile": "jira-epic"; "issue": string }; result: string };

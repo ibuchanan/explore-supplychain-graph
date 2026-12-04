@@ -222,7 +222,7 @@ Check the JSON-RPC `result`/`error`; HTTP 200 alone is not success.
 | `exchange.status`    | `{"connection":"development-loopback","document":"<returned-document-id>"}`                 | Reads preparation/delivery progress                                                  |
 | `publication.status` | `{"connection":"development-loopback","document":"<returned-document-id>"}`                 | Reads retained/published sequences, ingestion, and notification status               |
 
-The [OpenRPC contract](../../src/openrpc.json) is authoritative. The existing
+The [OpenRPC contract](../../src/rpc/openrpc.json) is authoritative. The existing
 `npm run test:deployed:publication` is an approved operator alternative using
 the Epic configured as `WORKDOWN_TEST_ISSUE` in SecretSpec; it may retain and
 publish, so it is not a health check. The uncommitted export helper is optional

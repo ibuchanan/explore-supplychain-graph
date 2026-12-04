@@ -4,12 +4,12 @@ import { err, ok } from "@forge-ahead/errors";
 import { authorized } from "./connection-commands";
 import { readLifecycle } from "./connection-storage";
 import type { PublicationNotification } from "./exchange";
-import type { Commands } from "./generated/contract";
-import { inputValidators } from "./generated/validators.js";
 import type { CommandContext } from "./jira";
 import { uuid } from "./peer-wire";
 import type { NotificationResult } from "./publication";
 import { classifyFailure } from "./retry";
+import type { Commands } from "./rpc/generated/contract";
+import { inputValidators } from "./rpc/generated/validators.js";
 
 type Configuration = NonNullable<
   Commands["webhooks.set"]["params"]["configuration"]

@@ -1,11 +1,13 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname } from "node:path";
 import Ajv from "ajv";
 import standaloneCode from "ajv/dist/standalone/index.js";
 import { generateContract } from "./command-contract.mjs";
 
+const contractPath = "src/rpc/openrpc.json";
 const artifacts = generateContract(
-  JSON.parse(readFileSync("src/openrpc.json", "utf8")),
-  "src/openrpc.json",
+  JSON.parse(readFileSync(contractPath, "utf8")),
+  contractPath,
 );
 const ajv = new Ajv({ code: { source: true, esm: true } });
 const schema = JSON.parse(
@@ -15,19 +17,20 @@ const frontmatter = standaloneCode(ajv, {
   validateFrontmatter: ajv.addSchema(schema).getSchema(schema.$id).schema.$id,
 });
 const outputs = {
-  "contract.ts": artifacts.contract,
-  "validators.js": artifacts.validators,
-  "validators.d.ts": artifacts.declarations,
-  "policy.ts": artifacts.policy,
-  "frontmatter.js": frontmatter,
-  "frontmatter.d.ts":
+  "src/rpc/generated/contract.ts": artifacts.contract,
+  "src/rpc/generated/validators.js": artifacts.validators,
+  "src/rpc/generated/validators.d.ts": artifacts.declarations,
+  "src/rpc/generated/policy.ts": artifacts.policy,
+  "src/generated/frontmatter.js": frontmatter,
+  "src/generated/frontmatter.d.ts":
     "export const validateFrontmatter: (value: unknown) => boolean;\n",
 };
-mkdirSync("src/generated", { recursive: true });
-for (const [file, content] of Object.entries(outputs)) {
-  const path = `src/generated/${file}`;
+for (const [path, content] of Object.entries(outputs)) {
   if (process.argv.includes("--check")) {
     if (readFileSync(path, "utf8") !== content)
       throw new Error(`Contract drift: ${path}`);
-  } else writeFileSync(path, content);
+  } else {
+    mkdirSync(dirname(path), { recursive: true });
+    writeFileSync(path, content);
+  }
 }

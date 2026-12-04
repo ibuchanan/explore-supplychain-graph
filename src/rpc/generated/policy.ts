@@ -1,4 +1,4 @@
-// Generated from src/openrpc.json; do not edit.
+// Generated from src/rpc/openrpc.json; do not edit.
 export const webPolicy = {
   "workdown.export": {
     "web": true,

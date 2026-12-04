@@ -295,4 +295,4 @@ agreed operational ownership. Otherwise fix the specific gap before expanding.
 - [Manual Rovo Search procedure and evidence limits](search-workdown.md)
 - [Disclosure boundary](../../specs/adr/0002-workdown-disclosure-boundary.md)
 - [Developer/operator setup and authenticated commands](../../DEVELOPMENT.md)
-- [Current API contract](../../src/openrpc.json)
+- [Current API contract](../../src/rpc/openrpc.json)

@@ -108,7 +108,7 @@ platform state. No deployed test should be run merely to satisfy a local gate.
 
 ### Maintain the contract and generated code
 
-Edit [src/openrpc.json](src/openrpc.json) for approved Command contracts and
+Edit [src/rpc/openrpc.json](src/rpc/openrpc.json) for approved Command contracts and
 its `x-notifications` extension for JSON-RPC Publication notifications. Then run:
 
 ```sh
@@ -166,7 +166,7 @@ credential or tenant selector into JSON-RPC parameters.
 | `document.get`, `publication.status` | Active authenticated destination reader; reads tenant-local retained state without rechecking source Jira visibility    |
 
 `src/index.ts` selects admission, `src/jira.ts` verifies identity/permissions
-and the trusted Jira site `installContext`, and `src/rpc.ts` composes the
+and the trusted Jira site `installContext`, and `src/rpc/index.ts` composes the
 Commands. Missing or invalid installation binding fails closed. Headers and
 request parameters do not select an installation. Denied caller reads never
 fall back to app access.
@@ -378,7 +378,7 @@ checks. Do not introduce an authentication bypass or test-only public Command.
   allocation, conditional publication acknowledgment, and destination reads.
 - `src/publication.ts`, `src/graph.ts`: graph projection, connector lifecycle,
   and internal notification dispatch.
-- `src/openrpc.json`, `scripts/`, `src/generated/`: contract source, generation,
+- `src/rpc/openrpc.json`, `scripts/`, `src/rpc/generated/`: RPC contract source, generation,
   and generated runtime artifacts.
 - `test/`: local tests, opt-in deployed checks, and public example scenarios.
 - `docs/`: admin and learning guides. `specs/`: design decisions and evidence.
