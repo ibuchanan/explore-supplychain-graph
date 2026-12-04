@@ -2,7 +2,12 @@
   "openrpc": "1.3.2",
   "info": {
     "title": "Explore Supplychain Graph",
-    "version": "0.1.0"
+    "description": "JSON-RPC commands for exporting Jira Epics as Workdown documents, sharing them across Jira sites, and managing peer connections, webhooks, and logs.",
+    "version": "0.1.0",
+    "license": {
+      "name": "Apache-2.0",
+      "url": "https://www.apache.org/licenses/LICENSE-2.0"
+    }
   },
   "methods": [
     {
@@ -15,6 +20,8 @@
           "name": "profile",
           "required": true,
           "schema": {
+            "title": "Workdown profile",
+            "description": "Selects the Workdown export rules for the source issue.",
             "type": "string",
             "enum": ["jira-epic"]
           }
@@ -23,6 +30,8 @@
           "name": "issue",
           "required": true,
           "schema": {
+            "title": "Source Jira issue",
+            "description": "Jira issue key or ID, resolved as the caller.",
             "type": "string",
             "minLength": 1,
             "maxLength": 255
@@ -31,7 +40,10 @@
       ],
       "result": {
         "name": "Workdown document",
+        "description": "The exported Workdown document.",
         "schema": {
+          "title": "Canonical Workdown",
+          "description": "Complete Workdown text for the requested Epic, including summaries of eligible direct children.",
           "type": "string",
           "minLength": 1
         }
@@ -87,6 +99,7 @@
       "examples": [
         {
           "name": "Epic with one direct child",
+          "description": "Export an eligible Epic and include a summary of its one eligible direct child.",
           "params": [
             {
               "name": "profile",
@@ -122,6 +135,8 @@
           "name": "profile",
           "required": true,
           "schema": {
+            "title": "Workdown profile",
+            "description": "Selects the Workdown export rules for the source issue.",
             "type": "string",
             "enum": ["jira-epic"]
           }
@@ -131,6 +146,8 @@
           "description": "Source Jira issue key or ID, resolved as the authenticated caller. Stable document identity is not derived from a mutable issue key.",
           "required": true,
           "schema": {
+            "title": "Source Jira issue",
+            "description": "Jira issue key or ID, resolved as the caller.",
             "type": "string",
             "minLength": 1,
             "maxLength": 255
@@ -141,6 +158,8 @@
         "name": "Accepted current document",
         "description": "A destination-acceptance acknowledgment, not a Publication receipt. Use connection and document with document.get; no separate Exchange or Publication ID is introduced.",
         "schema": {
+          "title": "Destination acceptance",
+          "description": "Identifies the Connection, document, and accepted sequence, without confirming Publication.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -227,6 +246,7 @@
       "examples": [
         {
           "name": "Start an Epic Exchange using the development loopback",
+          "description": "Start sharing a Jira Epic through the development loopback and receive acknowledgment for sequence 1.",
           "params": [
             {
               "name": "connection",
@@ -277,7 +297,10 @@
       ],
       "result": {
         "name": "Current Workdown document",
+        "description": "The latest Workdown retained by the Destination.",
         "schema": {
+          "title": "Retained Workdown",
+          "description": "The retained Workdown text and its Connection, document ID, and update sequence.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -337,6 +360,7 @@
       "examples": [
         {
           "name": "Read the latest loopback document without source-site access",
+          "description": "Read sequence 2 from Destination storage without reading the Source Jira issue.",
           "params": [
             {
               "name": "connection",
@@ -384,7 +408,10 @@
       ],
       "result": {
         "name": "Exchange delivery status",
+        "description": "The Source’s view of delivery progress, not the Destination’s Publication status.",
         "schema": {
+          "title": "Source delivery progress",
+          "description": "Tracks the prepared sequence and the delivery state, including the last acknowledged sequence when known.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -443,6 +470,7 @@
       "examples": [
         {
           "name": "Delivery retry pending; previous sequence acknowledged",
+          "description": "Sequence 3 timed out and is scheduled for retry; sequence 2 remains the last acknowledged update.",
           "params": [
             {
               "name": "connection",
@@ -473,6 +501,7 @@
         },
         {
           "name": "Delivery acknowledged; destination Publication not asserted",
+          "description": "The Destination acknowledged sequence 3 on the second attempt; this result does not confirm Publication.",
           "params": [
             {
               "name": "connection",
@@ -503,6 +532,7 @@
         },
         {
           "name": "Delivery exhausted; previous acknowledgment retained",
+          "description": "Sequence 3 ran out of delivery attempts; sequence 2 remains the last acknowledged update.",
           "params": [
             {
               "name": "connection",
@@ -533,6 +563,7 @@
         },
         {
           "name": "Delivery authorization failure is permanent",
+          "description": "Sequence 3 failed authorization and will not be retried automatically.",
           "params": [
             {
               "name": "connection",
@@ -563,6 +594,7 @@
         },
         {
           "name": "Legacy delivery outcome is unknown",
+          "description": "The Source knows the prepared sequence but has no reliable record of the legacy delivery outcome.",
           "params": [
             {
               "name": "connection",
@@ -593,6 +625,7 @@
         },
         {
           "name": "Provider requires more than 900 seconds: automatic retry stopped",
+          "description": "The provider requested a retry delay beyond the supported maximum, so automatic retries stopped.",
           "params": [
             {
               "name": "connection",
@@ -647,7 +680,10 @@
       ],
       "result": {
         "name": "Publication status",
+        "description": "The Destination’s view of Publication progress for the retained document.",
         "schema": {
+          "title": "Destination Publication progress",
+          "description": "Tracks the retained and published sequences, ingestion state, and notification state.",
           "type": "object",
           "additionalProperties": false,
           "required": [
@@ -721,6 +757,7 @@
       "examples": [
         {
           "name": "Current retained update is a Publication",
+          "description": "Sequence 2 is both retained and published; notifications are disabled.",
           "params": [
             {
               "name": "connection",
@@ -760,6 +797,7 @@
         },
         {
           "name": "Newer retained update not yet a Publication",
+          "description": "Sequence 3 is retained and awaiting another ingestion attempt; sequence 2 remains published.",
           "params": [
             {
               "name": "connection",
@@ -799,6 +837,7 @@
         },
         {
           "name": "Accepted but no Publication yet",
+          "description": "The first accepted sequence ran out of ingestion attempts, so there is no Publication yet.",
           "params": [
             {
               "name": "connection",
@@ -838,6 +877,7 @@
         },
         {
           "name": "Newer ingestion permanently failed; older Publication notification exhausted",
+          "description": "Ingestion of sequence 3 failed permanently; the notification for published sequence 2 ran out of attempts.",
           "params": [
             {
               "name": "connection",
@@ -887,6 +927,8 @@
           "name": "kind",
           "required": true,
           "schema": {
+            "title": "Log kind",
+            "description": "Selects either audit events or operational events.",
             "type": "string",
             "enum": ["audit", "operational"]
           }
@@ -896,6 +938,8 @@
           "required": false,
           "description": "Default 20; maximum candidates scanned and returned, not a promise of matching count.",
           "schema": {
+            "title": "Log candidate limit",
+            "description": "Maximum number of candidate events to scan, not a guarantee of matching results.",
             "type": "integer",
             "minimum": 1,
             "maximum": 20
@@ -906,6 +950,8 @@
           "required": false,
           "description": "Exact CloudEvent type; must belong to the selected kind.",
           "schema": {
+            "title": "CloudEvent type",
+            "description": "Matches an exact event type belonging to the selected log kind.",
             "type": "string",
             "enum": [
               "com.forge-ahead.rpc.authentication",
@@ -937,6 +983,8 @@
           "name": "correlationId",
           "required": false,
           "schema": {
+            "title": "Correlation ID",
+            "description": "Matches events with this exact correlation identifier.",
             "type": "string",
             "minLength": 1,
             "maxLength": 200
@@ -947,6 +995,8 @@
           "required": false,
           "description": "Transient opaque token returned by a previous identical query; not a durable bookmark.",
           "schema": {
+            "title": "Log page cursor",
+            "description": "Continues an earlier query using its opaque continuation token.",
             "type": "string",
             "minLength": 1,
             "maxLength": 8192
@@ -955,7 +1005,10 @@
       ],
       "result": {
         "name": "page",
+        "description": "A bounded page of matching log events; an empty page may still have a continuation.",
         "schema": {
+          "title": "Log event page",
+          "description": "Contains the log kind, newest-first matching events, and a continuation cursor if more candidates remain.",
           "type": "object",
           "additionalProperties": false,
           "required": ["kind", "events", "order"],
@@ -1016,6 +1069,7 @@
       "examples": [
         {
           "name": "Audit page (synthetic)",
+          "description": "Return one authentication audit event from the selected log kind.",
           "params": [
             {
               "name": "kind",
@@ -1051,6 +1105,7 @@
         },
         {
           "name": "Operational empty final page",
+          "description": "Return no matching operational events and no continuation cursor, ending the query.",
           "params": [
             {
               "name": "kind",
@@ -1068,6 +1123,7 @@
         },
         {
           "name": "Routine publication summary (synthetic)",
+          "description": "Return an informational operational event summarizing successful ingestion.",
           "params": [
             {
               "name": "kind",
@@ -1117,6 +1173,7 @@
       ],
       "result": {
         "name": "invitation",
+        "description": "The one-time bundle for importing the pending outgoing Peer Connection at its intended Destination.",
         "schema": {
           "$ref": "#/components/schemas/InvitationBundle"
         }
@@ -1151,6 +1208,7 @@
       "examples": [
         {
           "name": "Create an outgoing invitation (synthetic)",
+          "description": "Create a pending outgoing Connection and return the bundle to transfer to the Destination out of band.",
           "params": [
             {
               "name": "destination",
@@ -1199,6 +1257,7 @@
       ],
       "result": {
         "name": "connection",
+        "description": "A secret-free summary of the pending incoming Connection created by the import.",
         "schema": {
           "$ref": "#/components/schemas/ConnectionSummary"
         }
@@ -1241,6 +1300,7 @@
       "examples": [
         {
           "name": "Import an invitation at its intended Destination (synthetic)",
+          "description": "Present the Source-issued bundle at its intended Destination and record a pending incoming Connection.",
           "params": [
             {
               "name": "invitation",
@@ -1292,6 +1352,8 @@
           "required": false,
           "description": "Default 20. Omit on continuation or repeat the original limit.",
           "schema": {
+            "title": "Connection page limit",
+            "description": "Caps the number of Connection summaries returned in a page.",
             "type": "integer",
             "minimum": 1,
             "maximum": 20
@@ -1307,7 +1369,10 @@
       ],
       "result": {
         "name": "page",
+        "description": "A page of Peer Connections without credentials or endpoints.",
         "schema": {
+          "title": "Peer Connection page",
+          "description": "Contains installation-local Connection summaries and an optional next-page cursor.",
           "type": "object",
           "additionalProperties": false,
           "required": ["connections"],
@@ -1351,6 +1416,7 @@
       "examples": [
         {
           "name": "Source inspection after an invitation expires (synthetic)",
+          "description": "List an outgoing Connection that is still pending even though its invitation has expired.",
           "params": [],
           "result": {
             "name": "page",
@@ -1436,6 +1502,7 @@
       "examples": [
         {
           "name": "Accept an imported invitation (synthetic)",
+          "description": "Accept the pending incoming Connection and confirm readiness for directional delivery.",
           "params": [
             {
               "name": "connectionId",
@@ -1472,6 +1539,8 @@
           "required": true,
           "description": "ID of a local Peer Connection. The reserved development-loopback identifier is recognized only to return Connection unavailable.",
           "schema": {
+            "title": "Peer Connection ID",
+            "description": "Identifies an installation-local Peer Connection.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/ConnectionUuid"
@@ -1525,6 +1594,7 @@
       "examples": [
         {
           "name": "Revoke an active incoming Connection before peer acknowledgment (synthetic)",
+          "description": "Revoke the incoming Connection locally while notification of the peer is still pending.",
           "params": [
             {
               "name": "connectionId",
@@ -1550,6 +1620,7 @@
         },
         {
           "name": "Cancel an outgoing invitation with no bound peer (synthetic)",
+          "description": "Revoke the pending outgoing Connection; there is no bound peer to notify.",
           "params": [
             {
               "name": "connectionId",
@@ -1590,6 +1661,8 @@
           "name": "configuration",
           "required": true,
           "schema": {
+            "title": "Automation webhook configuration",
+            "description": "Provide both the URL and secret to replace the configuration, or explicit null to remove it.",
             "oneOf": [
               {
                 "$ref": "#/components/schemas/AutomationWebhookConfiguration"
@@ -1603,6 +1676,7 @@
       ],
       "result": {
         "name": "webhook",
+        "description": "Whether the webhook is configured after the replacement or removal.",
         "schema": {
           "$ref": "#/components/schemas/AutomationWebhookStatus"
         }
@@ -1637,6 +1711,7 @@
       "examples": [
         {
           "name": "Replace the webhook using synthetic credentials",
+          "description": "Replace the webhook URL and secret together and report that the Connection has a configuration.",
           "params": [
             {
               "name": "connection",
@@ -1660,6 +1735,7 @@
         },
         {
           "name": "Remove the webhook with explicit null",
+          "description": "Pass explicit null and report that the Connection no longer has a webhook configuration.",
           "params": [
             {
               "name": "connection",
@@ -1696,6 +1772,7 @@
       ],
       "result": {
         "name": "webhook",
+        "description": "Whether a webhook is configured; this does not check reachability.",
         "schema": {
           "$ref": "#/components/schemas/AutomationWebhookStatus"
         }
@@ -1726,6 +1803,7 @@
       "examples": [
         {
           "name": "An eligible Connection has no webhook",
+          "description": "Look up an eligible incoming Connection and report that no webhook is configured.",
           "params": [
             {
               "name": "connection",
@@ -1766,6 +1844,8 @@
         }
       },
       "AutomationWebhookStatus": {
+        "title": "Automation webhook status",
+        "description": "Identifies the Connection and whether a webhook is configured, without returning its URL or secret.",
         "type": "object",
         "additionalProperties": false,
         "required": ["connection", "configured"],
@@ -1802,6 +1882,8 @@
         ]
       },
       "ConnectionUuid": {
+        "title": "Peer Connection ID",
+        "description": "Identifies an installation-local Peer Connection.",
         "type": "string",
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
       },
@@ -1811,12 +1893,15 @@
         "description": "Canonical UTC instant with millisecond precision. Validate calendar validity and expiry in the Command."
       },
       "ConnectionCursor": {
+        "title": "Connection page cursor",
+        "description": "Opaque, installation-local continuation token. Does not confer authority.",
         "type": "string",
         "minLength": 1,
-        "maxLength": 8192,
-        "description": "Opaque, installation-local continuation token. Does not confer authority."
+        "maxLength": 8192
       },
       "ConnectionSite": {
+        "title": "Destination site",
+        "description": "Cloud and environment identifiers for the intended Destination installation.",
         "type": "object",
         "additionalProperties": false,
         "required": ["cloudId", "environmentId"],
@@ -1861,6 +1946,8 @@
         }
       },
       "InvitationBundle": {
+        "title": "Peer Connection invitation bundle",
+        "description": "Contains the Connection ID, Source descriptor, intended Destination, expiry, and invitation secret.",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -1903,8 +1990,12 @@
         "description": "Present only on revoked incoming Connections. Destination-local, Connection-wide progress; does not report remote state, Search visibility, recall of exports, or reversal of Automation actions. Succeeded requires positive evidence for every affected target, including acknowledged and uncertain ingestion attempts; not-required requires evidence there was no work for the stage. A legacy revoked Connection lacking withdrawal evidence reports unknown, not succeeded or not-required.",
         "required": ["storage", "twg"],
         "properties": {
-          "storage": { "$ref": "#/components/schemas/WithdrawalStageStatus" },
-          "twg": { "$ref": "#/components/schemas/WithdrawalStageStatus" }
+          "storage": {
+            "$ref": "#/components/schemas/WithdrawalStageStatus"
+          },
+          "twg": {
+            "$ref": "#/components/schemas/WithdrawalStageStatus"
+          }
         }
       },
       "WithdrawalStageStatus": {
@@ -1929,20 +2020,30 @@
           },
           "lastFailure": {
             "oneOf": [
-              { "$ref": "#/components/schemas/RetryFailureKind" },
-              { "type": "null" }
+              {
+                "$ref": "#/components/schemas/RetryFailureKind"
+              },
+              {
+                "type": "null"
+              }
             ]
           },
           "nextAttemptAt": {
             "description": "Earliest planned retry time when known and retrying, otherwise null; not an execution guarantee.",
             "oneOf": [
-              { "$ref": "#/components/schemas/ConnectionTimestamp" },
-              { "type": "null" }
+              {
+                "$ref": "#/components/schemas/ConnectionTimestamp"
+              },
+              {
+                "type": "null"
+              }
             ]
           }
         }
       },
       "ConnectionSummary": {
+        "title": "Peer Connection summary",
+        "description": "Reports the local Connection identity, direction, state, and applicable status without returning secrets or endpoints.",
         "type": "object",
         "additionalProperties": false,
         "required": [
@@ -2015,15 +2116,18 @@
         }
       },
       "ConnectionId": {
+        "title": "Local Connection ID",
+        "description": "Identifies a Connection in the executing installation; the method determines the required direction and whether development loopback is supported.",
         "type": "string",
         "minLength": 1,
         "maxLength": 255
       },
       "DocumentId": {
+        "title": "Document ID",
+        "description": "Proposed encoding: the Subject's stable Jira source_id ARI, interpreted only within its Connection context. It survives issue-key changes. No separate Exchange ID. Internal storage/TWG key encoding must preserve this scoped identity without treating it as a raw storage key.",
         "type": "string",
         "minLength": 1,
-        "maxLength": 1024,
-        "description": "Proposed encoding: the Subject's stable Jira source_id ARI, interpreted only within its Connection context. It survives issue-key changes. No separate Exchange ID. Internal storage/TWG key encoding must preserve this scoped identity without treating it as a raw storage key."
+        "maxLength": 1024
       },
       "UpdateSequenceNumber": {
         "type": "integer",
@@ -2128,6 +2232,8 @@
         "description": "Last recorded local progress, not remote truth or a live-worker claim. attempts is an observed 0–4 policy ordinal, not total network calls. Acknowledged last success survives failure. No enqueue-gap/retention recovery. Legacy unknowns stay null. Invariants and retry policy: specs/workdown-retries.md."
       },
       "LogTimestamp": {
+        "title": "Log event timestamp",
+        "description": "Canonical UTC timestamp used to bound log queries.",
         "type": "string",
         "minLength": 24,
         "maxLength": 24,
