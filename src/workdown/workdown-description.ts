@@ -9,6 +9,17 @@ type Node = {
   marks?: { type: string; attrs?: Record<string, unknown> }[];
   content?: Node[];
 };
+type Mark = NonNullable<Node["marks"]>[number];
+type RenderMode = { heading: boolean; cell: boolean };
+type NodeRenderer = (node: Node, mode: RenderMode) => string;
+type MarkRenderer = (
+  text: string,
+  mark: Mark,
+  heading: boolean,
+  origin: string,
+) => string;
+const bodyMode: RenderMode = { heading: false, cell: false };
+const cellMode: RenderMode = { heading: false, cell: true };
 const omitted = "[unsupported content omitted]";
 const normalize = (text: string) => text.replace(/\r\n?/g, "\n");
 const literal = (text: string) => escapeMarkdown(normalize(text));
@@ -41,6 +52,44 @@ function destination(value: unknown, origin: string): string | undefined {
   }
 }
 
+const media = "[media omitted]";
+const omit = () => omitted;
+const singleLine = (text: string) => text.replace(/\n/g, " ");
+const inMode = (text: string, { heading, cell }: RenderMode) =>
+  heading || cell ? singleLine(text) : text;
+const backtickFence = (text: string, minimum: number) =>
+  "`".repeat(
+    Math.max(
+      minimum - 1,
+      ...[...text.matchAll(/`+/g)].map(([run]) => run.length),
+    ) + 1,
+  );
+
+function codeSpan(text: string): string {
+  const fence = backtickFence(text, 1);
+  const pad =
+    /^`|`$/.test(text) || (/^ .* $/s.test(text) && !!text.trim()) ? " " : "";
+  return `${fence}${pad}${text}${pad}${fence}`;
+}
+
+const validMarks = (marks: Node["marks"]) =>
+  marks === undefined ||
+  (Array.isArray(marks) && !marks.some((mark) => mark == null));
+
+const markRenderers = new Map<string, MarkRenderer>([
+  ["code", (text) => text], // Code spans are formed before applying marks.
+  ["strong", (text, _mark, heading) => (heading ? text : `**${text}**`)],
+  ["em", (text) => `*${text}*`],
+  [
+    "link",
+    (text, mark, _heading, origin) => {
+      const href = destination(mark.attrs?.["href"], origin);
+      return href && text.trim() ? `[${text}](${href})` : text;
+    },
+  ],
+]);
+const unsupportedMark: MarkRenderer = (text) => text + omitted;
+
 export function descriptionText(
   value: unknown,
   origin: string,
@@ -59,115 +108,102 @@ export function descriptionText(
       node == null ||
       (node.content !== undefined && !Array.isArray(node.content))
     ) {
-      malformed = true;
+      invalid();
       return [];
     }
     return node.content ?? [];
   };
-  const render = (node: Node, heading = false, cell = false): string => {
+  const render = (node: Node, mode = bodyMode): string => {
     if (malformed) return "";
     if (!node || typeof node.type !== "string") return invalid();
-    switch (node.type) {
-      case "text": {
-        if (
-          typeof node.text !== "string" ||
-          (node.marks !== undefined &&
-            (!Array.isArray(node.marks) ||
-              node.marks.some((mark) => mark == null)))
-        )
+    return (nodeRenderers.get(node.type) ?? omit)(node, mode);
+  };
+  const blocks = (nodes: Node[]) =>
+    nodes
+      .map((node) => render(node))
+      .filter(Boolean)
+      .join("\n\n");
+  const children = (node: Node, mode: RenderMode) =>
+    content(node)
+      .map((child) => render(child, mode))
+      .join("");
+
+  const renderList = (node: Node, prefixAt: (index: number) => string) =>
+    content(node)
+      .map((item, index) => {
+        const prefix = prefixAt(index);
+        const lines = (item.type === "listItem" ? render(item) : omitted).split(
+          "\n",
+        );
+        return lines
+          .map((line, i) => `${i ? " ".repeat(prefix.length) : prefix}${line}`)
+          .join("\n");
+      })
+      .join("\n");
+
+  const nodeRenderers = new Map<string, NodeRenderer>([
+    [
+      "text",
+      (node, mode) => {
+        const { heading, cell } = mode;
+        if (typeof node.text !== "string" || !validMarks(node.marks))
           return invalid();
         const marks = node.marks ?? [];
         const code = marks.some((mark) => mark.type === "code");
-        if (!node.text.trim() && (heading || !code)) {
-          const whitespace = normalize(node.text);
-          return heading || cell ? whitespace.replace(/\n/g, " ") : whitespace;
-        }
-        let text = code ? normalize(node.text) : literal(node.text);
-        if (heading || cell) text = text.replace(/\n/g, " ");
-        if (code && cell) text = text.replace(/\|/g, "\\|");
-        if (code) {
-          const fence = "`".repeat(
-            Math.max(
-              0,
-              ...[...text.matchAll(/`+/g)].map(([run]) => run.length),
-            ) + 1,
-          );
-          const pad =
-            /^`|`$/.test(text) || (/^ .* $/s.test(text) && !!text.trim())
-              ? " "
-              : "";
-          text = `${fence}${pad}${text}${pad}${fence}`;
-        }
+        if (!node.text.trim() && (heading || !code))
+          return inMode(normalize(node.text), mode);
+        let text = inMode(
+          code ? normalize(node.text) : literal(node.text),
+          mode,
+        );
+        if (code) text = codeSpan(cell ? text.replace(/\|/g, "\\|") : text);
         for (const mark of marks) {
-          switch (mark.type) {
-            case "code":
-              break;
-            case "strong":
-              if (!heading) text = `**${text}**`;
-              break;
-            case "em":
-              text = `*${text}*`;
-              break;
-            case "link": {
-              const href = destination(mark.attrs?.["href"], origin);
-              if (href && text.trim()) text = `[${text}](${href})`;
-              break;
-            }
-            default:
-              text += omitted;
-          }
+          const apply = markRenderers.get(mark.type) ?? unsupportedMark;
+          text = apply(text, mark, heading, origin);
         }
         return text;
-      }
-      case "hardBreak":
-        return heading || cell ? " " : "  \n";
-      case "mention": {
-        if (typeof node.attrs?.["text"] !== "string") return omitted;
-        const text = literal(node.attrs["text"]);
-        return heading || cell ? text.replace(/\n/g, " ") : text;
-      }
-      case "paragraph":
-        return content(node)
-          .map((child) => render(child, heading, cell))
-          .join("");
-      case "heading": {
-        const text = content(node)
-          .map((child) => render(child, true, cell))
-          .join("")
-          .trim();
+      },
+    ],
+    [
+      "hardBreak",
+      (_node, { heading, cell }) => (heading || cell ? " " : "  \n"),
+    ],
+    [
+      "mention",
+      (node, mode) => {
+        const text = node.attrs?.["text"];
+        return typeof text === "string" ? inMode(literal(text), mode) : omitted;
+      },
+    ],
+    ["paragraph", children],
+    [
+      "heading",
+      (node, { cell }) => {
+        const text = children(node, { heading: true, cell }).trim();
         return text ? `**${text}**` : "";
-      }
-      case "blockquote":
-        return blocks(content(node))
+      },
+    ],
+    [
+      "blockquote",
+      (node) =>
+        blocks(content(node))
           .split("\n")
           .map((line) => `> ${line}`)
-          .join("\n");
-      case "listItem":
-        return blocks(content(node));
-      case "bulletList":
-      case "orderedList": {
+          .join("\n"),
+    ],
+    ["listItem", (node) => blocks(content(node))],
+    ["bulletList", (node) => renderList(node, () => "- ")],
+    [
+      "orderedList",
+      (node) => {
         const start = node.attrs?.["order"] ?? 1;
-        if (
-          node.type === "orderedList" &&
-          (!Number.isSafeInteger(start) || Number(start) < 0)
-        )
-          return omitted;
-        return content(node)
-          .map((item, index) => {
-            const prefix =
-              node.type === "bulletList" ? "- " : `${Number(start) + index}. `;
-            const lines = (
-              item.type === "listItem" ? render(item) : omitted
-            ).split("\n");
-            return lines
-              .map(
-                (line, i) => `${i ? " ".repeat(prefix.length) : prefix}${line}`,
-              )
-              .join("\n");
-          })
-          .join("\n");
-      }
-      case "codeBlock": {
+        if (!Number.isSafeInteger(start) || Number(start) < 0) return omitted;
+        return renderList(node, (index) => `${Number(start) + index}. `);
+      },
+    ],
+    [
+      "codeBlock",
+      (node) => {
         if (
           content(node).some(
             (child) => child.type !== "text" || typeof child.text !== "string",
@@ -179,18 +215,18 @@ export function descriptionText(
             .map((child) => child.text)
             .join(""),
         );
-        const fence = "`".repeat(
-          Math.max(2, ...[...text.matchAll(/`+/g)].map(([run]) => run.length)) +
-            1,
-        );
+        const fence = backtickFence(text, 3);
         const language = node.attrs?.["language"];
         const info =
           typeof language === "string" && /^[a-zA-Z0-9_+-]+$/.test(language)
             ? language
             : "";
         return `${fence}${info}\n${text}${text.endsWith("\n") ? "" : "\n"}${fence}`;
-      }
-      case "table": {
+      },
+    ],
+    [
+      "table",
+      (node) => {
         const rows = content(node);
         const width = rows[0] ? content(rows[0]).length : 0;
         if (
@@ -216,35 +252,29 @@ export function descriptionText(
                   .map((child) => {
                     if (!["paragraph", "heading"].includes(child.type))
                       return omitted;
-                    return render(child, false, true);
+                    return render(child, cellMode);
                   })
                   .join(" ")
                   .replace(/\n/g, " "),
               )
               .join(" | ")} |`,
         );
-        if (
-          content(rows[0] as Node).some((cell) => cell.type !== "tableHeader")
-        )
-          lines.unshift(`| ${Array(width).fill("").join(" | ")} |`);
-        lines.splice(1, 0, `| ${Array(width).fill("---").join(" | ")} |`);
-        return lines.join("\n");
-      }
-      case "rule":
-        return "---";
-      case "media":
-      case "mediaSingle":
-      case "mediaGroup":
-        return "[media omitted]";
-      default:
-        return omitted;
-    }
-  };
-  const blocks = (nodes: Node[]) =>
-    nodes
-      .map((node) => render(node))
-      .filter(Boolean)
-      .join("\n\n");
+        const [first, ...rest] = lines;
+        const separator = `| ${Array(width).fill("---").join(" | ")} |`;
+        const hasHeader = content(rows[0] as Node).every(
+          (cell) => cell.type === "tableHeader",
+        );
+        const withHeader = hasHeader
+          ? [first, separator, ...rest]
+          : [`| ${Array(width).fill("").join(" | ")} |`, separator, ...lines];
+        return withHeader.join("\n");
+      },
+    ],
+    ["rule", () => "---"],
+    ["media", () => media],
+    ["mediaSingle", () => media],
+    ["mediaGroup", () => media],
+  ]);
   const text = blocks(doc.content).trim();
   return malformed
     ? err("invalid-description")
