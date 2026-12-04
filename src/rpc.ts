@@ -6,9 +6,9 @@ import {
   type WebOptions,
 } from "@forge-ahead/rpc";
 import { webhookCommands } from "./automation-webhook";
-import { commandErrors } from "./command-errors";
 import { connectionCommands } from "./connection-commands";
 import { readLifecycle } from "./connection-storage";
+import { commandErrors } from "./errors/command-errors";
 import { createExchangeCommands } from "./exchange";
 import { rememberExchange } from "./exchange-registry";
 import { exchangeStore } from "./exchange-storage";

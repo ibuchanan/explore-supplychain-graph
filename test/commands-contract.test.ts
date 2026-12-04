@@ -4,7 +4,7 @@ import { err } from "@forge-ahead/errors";
 import { createDispatcher } from "@forge-ahead/rpc";
 import { describe, expect, it } from "vitest";
 import { generateContract } from "../scripts/command-contract.mjs";
-import { commandErrors } from "../src/command-errors";
+import { commandErrors } from "../src/errors/command-errors";
 import {
   inputValidators,
   outputValidators,
