@@ -1,0 +1,28 @@
+{
+  "name": "forge-app",
+  "enablers": ["@forge/api"],
+  "entryPointRole": "runtime",
+  // Keep these in sync with modules.function and resources in manifest.yml.
+  // Fallow's manifestEntries parser does not support Forge's YAML manifest.
+  "entryPoints": [
+    "src/adapters/jira/jira-trigger.ts",
+    "src/adapters/twg/graph.ts",
+    "src/frontend/index.tsx",
+    "src/index.ts",
+    "src/logging/log-resolver.ts",
+    "src/retry-trigger.ts"
+  ],
+  "usedExports": [
+    {
+      "pattern": "src/adapters/jira/jira-trigger.ts",
+      "exports": ["onJiraChange"]
+    },
+    {
+      "pattern": "src/adapters/twg/graph.ts",
+      "exports": ["onGraphConnectionChange"]
+    },
+    { "pattern": "src/index.ts", "exports": ["onPeer", "runAsync", "runSync"] },
+    { "pattern": "src/logging/log-resolver.ts", "exports": ["handler"] },
+    { "pattern": "src/retry-trigger.ts", "exports": ["onRetry"] }
+  ]
+}

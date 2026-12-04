@@ -1,0 +1,24 @@
+{
+  "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
+  // Forge runtime entry points are declared in fallow-plugin-forge.jsonc.
+  // These devDependencies are used indirectly by package.json scripts.
+  "ignoreDependencies": ["@forge-ahead/prelint", "git-cliff", "skill-wrangler"],
+  // Workstation prerequisites documented in DEVELOPMENT.md.
+  "ignoreBinaries": ["forge", "secretspec"],
+  // Keep generated modules in the import graph, but don't report their exports.
+  "ignoreExports": [
+    { "file": "src/rpc/generated/contract.ts", "exports": ["*"] },
+    { "file": "src/rpc/generated/validators.js", "exports": ["*"] }
+  ],
+  "duplicates": {
+    // Preserve the initial focus on clones with at least three occurrences.
+    "minOccurrences": 3,
+    "ignore": ["src/generated/**", "src/rpc/generated/**"]
+  },
+  "health": {
+    "ignore": ["src/generated/**", "src/rpc/generated/**"]
+  },
+  "rules": {
+    "unused-dependencies": "warn"
+  }
+}

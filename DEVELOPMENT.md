@@ -29,6 +29,10 @@ bun run fence-rider doctor
 
 This checks tools, not app configuration or target selection.
 
+The Lefthook pre-commit checks also need `gitleaks` and `fallow` on `PATH`.
+Install Fallow with `npm install -g fallow`. After formatting, its hook audits
+staged changes and blocks on new error-level findings, not the existing backlog.
+
 ## Configure local tooling without exposing secrets
 
 The `forge:deploy`, `forge:install`, `forge:upgrade`, `forge:uninstall`, and

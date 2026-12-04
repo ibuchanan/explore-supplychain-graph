@@ -5,18 +5,28 @@ output:
   - failure
 
 pre-commit:
-  parallel: true
+  parallel: false
   commands:
+    format:
+      priority: 1
+      run: npm run format --if-present
+      stage_fixed: true
     gitleaks:
+      priority: 2
       run: |
         command -v gitleaks >/dev/null 2>&1 || {
           echo "gitleaks not found on PATH. Install it with: brew install gitleaks" >&2
           exit 1
         }
         gitleaks git --pre-commit --staged
-    format:
-      run: npm run format --if-present
-      stage_fixed: true
+    fallow:
+      priority: 2
+      run: |
+        command -v fallow >/dev/null 2>&1 || {
+          echo "fallow not found on PATH. Install it with: npm install -g fallow" >&2
+          exit 1
+        }
+        fallow audit --staged --gate new-only --format human --quiet
 
 pre-push:
   commands:
