@@ -72,7 +72,7 @@ vi.mock("@forge/api", async (original) => ({
             ? "66666666-6666-4666-8666-666666666666"
             : destinationInstallation,
       },
-      contexts: [{ cloudId: localCloud }],
+      contexts: [{ cloudId: installationCloudOverride ?? localCloud }],
     },
     environmentType: "DEVELOPMENT",
   }),
@@ -98,7 +98,9 @@ vi.mock("@forge/kvs", async (original) => ({
 let localCloud = "11111111-1111-4111-8111-111111111111";
 const defaultDestinationInstallation = "99999999-9999-4999-8999-999999999999";
 let destinationInstallation = defaultDestinationInstallation;
+let installationCloudOverride: string | undefined;
 afterEach(() => {
+  installationCloudOverride = undefined;
   localCloud = sourceCloud;
   destinationInstallation = defaultDestinationInstallation;
   vi.resetAllMocks();
@@ -608,6 +610,28 @@ it("does not mint or store an invitation if the durable attempt audit fails", as
   expect(forge.getUrl).not.toHaveBeenCalled();
   expect(forge.setSecret).not.toHaveBeenCalled();
   expect(forge.set).not.toHaveBeenCalled();
+});
+
+it("rejects conflicting installation identity before accessing connection state", async () => {
+  jiraAdmin();
+  installationCloudOverride = destination.cloudId;
+
+  for (const [method, params] of [
+    ["connections.invite", { destination }],
+    ["connections.list", {}],
+    ["connections.accept", { connectionId: webhookConnection }],
+    ["connections.revoke", { connectionId: webhookConnection }],
+  ] as const) {
+    const response = await rpc(method, params);
+    expect(JSON.parse(response.body)).toMatchObject({
+      error: { code: -32015 },
+    });
+  }
+  expect(forge.getUrl).not.toHaveBeenCalled();
+  expect(forge.query).not.toHaveBeenCalled();
+  expect(forge.readEntity).not.toHaveBeenCalled();
+  expect(forge.setSecret).not.toHaveBeenCalled();
+  expect(forge.transact).not.toHaveBeenCalled();
 });
 
 const endpoint =

@@ -25,26 +25,32 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invitationLifetime = 86_400_000;
 
 function binding(context: CommandContext) {
-  const runtime = getAppContext();
-  const local = {
-    appId: runtime.appAri.appId,
-    installationId: runtime.installationAri.installationId,
-    environmentId: runtime.environmentAri.environmentId,
-    cloudId: context.installation.cloudId,
-  };
-  if (
-    !Object.values(local).every((id) => typeof id === "string" && uuid.test(id))
-  )
-    throw new Error("Unavailable installation identity");
-  if (
-    runtime.installation &&
-    (runtime.installation.ari.installationId !== local.installationId ||
-      !runtime.installation.contexts.some(
-        ({ cloudId }) => cloudId === local.cloudId,
-      ))
-  )
-    throw new Error("Conflicting installation identity");
-  return local;
+  try {
+    const runtime = getAppContext();
+    const local = {
+      appId: runtime.appAri.appId,
+      installationId: runtime.installationAri.installationId,
+      environmentId: runtime.environmentAri.environmentId,
+      cloudId: context.installation.cloudId,
+    };
+    if (
+      !Object.values(local).every(
+        (id) => typeof id === "string" && uuid.test(id),
+      )
+    )
+      return err("connection-binding-unavailable");
+    if (
+      runtime.installation &&
+      (runtime.installation.ari.installationId !== local.installationId ||
+        !runtime.installation.contexts.some(
+          ({ cloudId }) => cloudId === local.cloudId,
+        ))
+    )
+      return err("connection-binding-unavailable");
+    return ok(local);
+  } catch {
+    return err("connection-binding-unavailable");
+  }
 }
 
 export async function authorized(context: CommandContext): Promise<boolean> {
@@ -122,12 +128,9 @@ export const connectionCommands = {
     context: CommandContext,
   ) {
     if (!(await authorized(context))) return err("forbidden");
-    let local: ReturnType<typeof binding>;
-    try {
-      local = binding(context);
-    } catch {
-      return err("connection-binding-unavailable");
-    }
+    const identity = binding(context);
+    if ("error" in identity) return err(identity.error);
+    const local = identity.value;
     if (connectionId === "development-loopback")
       return err("connection-unavailable");
     try {
@@ -144,12 +147,9 @@ export const connectionCommands = {
     context: CommandContext,
   ) {
     if (!(await authorized(context))) return err("forbidden");
-    let local: ReturnType<typeof binding>;
-    try {
-      local = binding(context);
-    } catch {
-      return err("connection-binding-unavailable");
-    }
+    const identity = binding(context);
+    if ("error" in identity) return err(identity.error);
+    const local = identity.value;
     try {
       const lifecycle = await readLifecycle(connectionId);
       const record = lifecycle?.payload.record;
@@ -179,12 +179,9 @@ export const connectionCommands = {
     context: CommandContext,
   ) {
     if (!(await authorized(context))) return err("forbidden");
-    let local: string;
-    try {
-      local = JSON.stringify(binding(context));
-    } catch {
-      return err("connection-binding-unavailable");
-    }
+    const identity = binding(context);
+    if ("error" in identity) return err(identity.error);
+    const local = JSON.stringify(identity.value);
     try {
       const continuation = params.cursor
         ? await openConnectionCursor(local, params.cursor)
@@ -217,12 +214,9 @@ export const connectionCommands = {
     context: CommandContext,
   ) {
     if (!(await authorized(context))) return err("forbidden");
-    let local: ReturnType<typeof binding>;
-    try {
-      local = binding(context);
-    } catch {
-      return err("connection-binding-unavailable");
-    }
+    const identity = binding(context);
+    if ("error" in identity) return err(identity.error);
+    const local = identity.value;
     const {
       source,
       destination,
@@ -275,9 +269,11 @@ export const connectionCommands = {
     if (!(await authorized(context))) return err("forbidden");
     if (context.installation.cloudId === destination.cloudId)
       return err("invalid-params");
+    const identity = binding(context);
+    if ("error" in identity) return err(identity.error);
+    const local = identity.value;
     let source: Commands["connections.invite"]["result"]["source"];
     try {
-      const local = binding(context);
       const peerEndpoint = await webTrigger.getUrl("workdown-peer");
       if (!isForgeEndpoint(peerEndpoint, local.installationId))
         return err("connection-binding-unavailable");
