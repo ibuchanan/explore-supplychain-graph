@@ -376,6 +376,10 @@ checks. Do not introduce an authentication bypass or test-only public Command.
 ## Find implementation and historical evidence
 
 - `src/workdown/`: Jira export, eligibility, description, children, and validation.
+- `src/frontend/`: UI Kit rendering, the framework-independent Peer Connection
+  wizard workflow, and the Forge Bridge adapter. `npm run lint:check:frontend`
+  enforces import isolation; the generated command contract is shared through
+  type-only imports.
 - `src/peer-connection/`: Peer Connection commands, storage, pagination, and
   wire protocol helpers. `src/peer-handshake.ts` still coordinates the Peer
   Connection lifecycle and Exchange delivery.

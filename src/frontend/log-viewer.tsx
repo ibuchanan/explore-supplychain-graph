@@ -1,4 +1,3 @@
-import { invoke } from "@forge/bridge";
 import {
   Button,
   CodeBlock,
@@ -19,6 +18,7 @@ import {
 } from "@forge/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Commands } from "../rpc/generated/contract";
+import { invoke } from "./bridge";
 
 type LogKind = Commands["logs.list"]["params"]["kind"];
 type LogEvent = Commands["logs.list"]["result"]["events"][number];
