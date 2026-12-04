@@ -2,17 +2,24 @@ import { randomUUID } from "node:crypto";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { parse } from "yaml";
 import type { CommandContext } from "./adapters/jira/jira";
-import type { NotificationResult } from "./publication/publication";
+import { saveStage } from "./exchange/stage-storage";
+import {
+  advanceDestination,
+  type PublicationDependencies,
+  retainedCandidate,
+  retryDestination,
+} from "./publication/destination";
 import {
   classifyFailure,
   failureStatus,
-  type IngestionFailure,
   nativeRetry,
   type RetryBody,
   type RetryEvent,
+  scheduleStage,
   type Stage,
   stageStatus,
   stopped,
+  toInvocationRetry,
 } from "./retry";
 import type { Commands } from "./rpc/generated/contract";
 import { outputValidators } from "./rpc/generated/validators.js";
@@ -63,32 +70,6 @@ export type PublicationNotification = {
     document: string;
     updateSequenceNumber: number;
   };
-};
-type PublicationDependencies = {
-  schedule?: ((body: RetryBody, delay: number) => Promise<void>) | undefined;
-  now?: () => number;
-  random?: () => number;
-  notificationEnabled?: boolean;
-  ingest?: (
-    record: RetainedDocument,
-    binding: Binding,
-    fence?: { connection: string; revision: string },
-  ) => Promise<Result<void, IngestionFailure>>;
-  notify?: (
-    notification: PublicationNotification,
-  ) => Promise<NotificationResult>;
-  reportPublication?: (
-    stage:
-      | "ingestion"
-      | "acknowledgment-storage"
-      | "notification"
-      | "notification-storage",
-    outcome: "recorded" | "conflict" | "exception",
-  ) => void;
-  reportPublicationSummary?: (
-    stage: "ingestion" | "notification",
-    outcome: "succeeded" | "failed",
-  ) => void;
 };
 type Receipt = (
   candidate: RetainedDocument,
@@ -168,49 +149,6 @@ function valid(record: RetainedDocument): boolean {
   );
 }
 
-// Internal receipt seam: binding is trusted adapter context, never a public RPC
-// parameter. Only the authenticated source Command can invoke loopback receipt.
-async function saveStage(
-  store: ExchangeStore,
-  storageKey: string,
-  record: RetainedDocument,
-  next: RetainedDocument,
-  fence?: { connection: string; revision: string },
-) {
-  return store.compareAndSet(
-    storageKey,
-    record.updateSequenceNumber,
-    next,
-    {
-      sequence: record.publishedSequence,
-      pending: record.notificationPending,
-      revision: record.revision,
-    },
-    ...(fence ? [{ fence }] : []),
-  );
-}
-async function scheduleStage(
-  deps: PublicationDependencies,
-  status: StageStatus,
-  body: RetryBody,
-) {
-  if (!deps.schedule || status.state !== "retrying" || !status.nextAttemptAt)
-    return;
-  try {
-    await deps.schedule(
-      body,
-      Math.max(
-        1,
-        Math.ceil(
-          (Date.parse(status.nextAttemptAt) - (deps.now?.() ?? Date.now())) /
-            1000,
-        ),
-      ),
-    );
-  } catch {
-    /* Enqueue gaps are an accepted limit; status is not a queue receipt. */
-  }
-}
 async function deliverCandidate(
   deps: Dependencies,
   receive: Receipt,
@@ -319,188 +257,8 @@ async function deliverCandidate(
     ? accepted
     : err("delivery-unconfirmed");
 }
-async function runDestination(
-  store: ExchangeStore,
-  deps: PublicationDependencies,
-  original: RetainedDocument,
-  binding: Binding,
-  storageKey: string,
-  only?: Stage,
-  retryCount?: number,
-  peerFence?: { connection: string; revision: string },
-) {
-  let record = original;
-  const now = () => deps.now?.() ?? Date.now();
-  async function perform(
-    stage: "ingestion" | "notification",
-    sequence: number,
-  ): Promise<boolean> {
-    const prior = record[stage];
-    if (prior?.sequence === sequence) {
-      if (prior.state === "succeeded") return true;
-      if (
-        stopped(prior) ||
-        (prior.nextAttemptAt && Date.parse(prior.nextAttemptAt) > now())
-      )
-        return false;
-    }
-    const previous = prior?.sequence === sequence ? prior : undefined;
-    const attempts = Math.min(
-      4,
-      Math.max(
-        (previous?.attempts ?? 0) + 1,
-        retryCount === undefined || only !== stage ? 1 : retryCount + 1,
-      ),
-    );
-    if (peerFence) {
-      const claimed = {
-        ...record,
-        [stage]: stageStatus(
-          "running",
-          sequence,
-          previous?.lastSuccessfulSequence ?? null,
-          attempts - 1,
-        ),
-      };
-      if (!(await saveStage(store, storageKey, record, claimed, peerFence)))
-        return false;
-      const current = await store.read(storageKey);
-      if (
-        !current ||
-        current.updateSequenceNumber !== record.updateSequenceNumber
-      )
-        return false;
-      record = current;
-    }
-    let outcome: Result<void | "delivered" | "disabled", IngestionFailure>;
-    try {
-      if (stage === "ingestion") {
-        outcome = deps.ingest
-          ? await deps.ingest(record, binding, peerFence)
-          : err({ kind: "unknown" });
-      } else {
-        outcome =
-          deps.notificationEnabled === false || !deps.notify
-            ? ok("disabled")
-            : await deps.notify({
-                jsonrpc: "2.0",
-                method: "publication.published",
-                params: {
-                  connection: binding.connection,
-                  loopback: binding.connection === "development-loopback",
-                  document: record.document,
-                  updateSequenceNumber: sequence,
-                },
-              });
-        if ("value" in outcome && outcome.value === "disabled") {
-          const next = {
-            ...record,
-            notification: stageStatus(
-              "disabled",
-              null,
-              prior?.lastSuccessfulSequence ?? null,
-              0,
-            ),
-            notificationPending: false,
-          };
-          if (!(await saveStage(store, storageKey, record, next, peerFence)))
-            return false;
-          record = (await store.read(storageKey)) ?? next;
-          return true;
-        }
-      }
-    } catch (error) {
-      outcome = err(classifyFailure(error));
-    }
-    const status =
-      "error" in outcome
-        ? failureStatus(
-            outcome.error,
-            sequence,
-            prior,
-            attempts,
-            now(),
-            deps.random?.() ?? Math.random(),
-          )
-        : stageStatus("succeeded", sequence, sequence, attempts);
-    const succeeded = status.state === "succeeded";
-    const next: RetainedDocument = {
-      ...record,
-      [stage]: status,
-      ...(stage === "ingestion" && succeeded
-        ? { publishedSequence: sequence, notificationPending: true }
-        : {}),
-      ...(stage === "notification" && succeeded
-        ? { notificationPending: false }
-        : {}),
-    };
-    if (!(await saveStage(store, storageKey, record, next, peerFence))) {
-      deps.reportPublication?.("acknowledgment-storage", "conflict");
-      return false;
-    }
-    deps.reportPublicationSummary?.(stage, succeeded ? "succeeded" : "failed");
-    record = (await store.read(storageKey)) ?? next;
-    if (!succeeded && only !== stage)
-      await scheduleStage(deps, status, {
-        connection: binding.connection,
-        document: record.document,
-        stage,
-        sequence,
-      });
-    return succeeded;
-  }
-  if (
-    record.notificationPending &&
-    record.publishedSequence !== record.updateSequenceNumber
-  ) {
-    if (only === "ingestion") return;
-    if (!(await perform("notification", record.publishedSequence as number)))
-      return;
-  }
-  if (record.publishedSequence !== record.updateSequenceNumber) {
-    if (only === "notification") {
-      if (deps.schedule)
-        await deps.schedule(
-          {
-            connection: binding.connection,
-            document: record.document,
-            stage: "ingestion",
-            sequence: record.updateSequenceNumber,
-          },
-          0,
-        );
-      return;
-    }
-    if (!(await perform("ingestion", record.updateSequenceNumber))) return;
-  }
-  if (record.notificationPending)
-    await perform("notification", record.publishedSequence as number);
-}
-
-export function retainedCandidate(
-  candidate: RetainedDocument,
-  current?: RetainedDocument,
-): RetainedDocument {
-  return {
-    document: candidate.document,
-    workdown: candidate.workdown,
-    updateSequenceNumber: candidate.updateSequenceNumber,
-    ...(current?.publishedSequence === undefined
-      ? {}
-      : { publishedSequence: current.publishedSequence }),
-    ...(current?.notificationPending === undefined
-      ? {}
-      : { notificationPending: current.notificationPending }),
-    ingestion: stageStatus(
-      "pending",
-      candidate.updateSequenceNumber,
-      current?.publishedSequence ?? null,
-      0,
-    ),
-    ...(current?.notification ? { notification: current.notification } : {}),
-  };
-}
-
+// Internal receipt seam: binding is trusted adapter context, never a public RPC
+// parameter. Only the authenticated source Command can invoke loopback receipt.
 export function createLoopbackReceiver(
   store: ExchangeStore,
   environment: () => string,
@@ -512,7 +270,7 @@ export function createLoopbackReceiver(
     storageKey: string,
   ) {
     try {
-      await runDestination(store, publication, record, binding, storageKey);
+      await advanceDestination(store, publication, record, binding, storageKey);
     } catch {
       publication.reportPublication?.("acknowledgment-storage", "exception");
     }
@@ -748,38 +506,19 @@ export function createExchangeCommands(deps: Dependencies) {
       if (!revision) return;
       const storageKey = key("destination", binding, document);
       const record = await deps.store.read(storageKey);
-      if (
-        !record ||
-        !valid(record) ||
-        record.document !== document ||
-        record[stage]?.sequence !== sequence ||
-        stopped(record[stage])
-      )
-        return;
-      const status = record[stage];
-      const now = () => deps.now?.() ?? Date.now();
-      if (status?.nextAttemptAt && Date.parse(status.nextAttemptAt) > now())
-        return nativeRetry(status, now());
-      try {
-        await runDestination(
-          deps.store,
-          deps,
-          record,
-          binding,
-          storageKey,
+      if (!record || !valid(record) || record.document !== document) return;
+      return toInvocationRetry(
+        await retryDestination(deps.store, deps, record, binding, storageKey, {
           stage,
-          event.retryContext?.retryCount ?? 0,
-          { connection, revision },
-        );
-      } catch (error) {
-        if ((await deps.incomingRevision?.(binding)) !== revision) return;
-        throw error;
-      }
-      if ((await deps.incomingRevision?.(binding)) !== revision) return;
-      const latest = (await deps.store.read(storageKey))?.[stage];
-      return latest && latest.sequence === sequence
-        ? nativeRetry(latest, now())
-        : undefined;
+          sequence: sequence as number,
+          retryCount: event.retryContext?.retryCount ?? 0,
+          access: {
+            fence: { connection, revision },
+            stillCurrent: async () =>
+              (await deps.incomingRevision?.(binding)) === revision,
+          },
+        }),
+      );
     },
     async consume(event: RetryEvent, context: CommandContext) {
       const body = event.body as Partial<RetryBody> | null;
@@ -822,6 +561,22 @@ export function createExchangeCommands(deps: Dependencies) {
       const record = await deps.store.read(storageKey);
       if (!record || !valid(record) || record.document !== body.document)
         return;
+      if (stage !== "delivery")
+        return toInvocationRetry(
+          await retryDestination(
+            deps.store,
+            deps,
+            record,
+            binding,
+            storageKey,
+            {
+              stage,
+              sequence: body.sequence as number,
+              retryCount: event.retryContext?.retryCount ?? 0,
+              access: { authorized },
+            },
+          ),
+        );
       const status = record[stage];
       if (!status || status.sequence !== body.sequence || stopped(status))
         return;
@@ -841,25 +596,14 @@ export function createExchangeCommands(deps: Dependencies) {
       const now = deps.now?.() ?? Date.now();
       if (status.nextAttemptAt && Date.parse(status.nextAttemptAt) > now)
         return nativeRetry(status, now);
-      if (stage === "delivery")
-        await deliverCandidate(
-          { ...deps, schedule: undefined },
-          receive,
-          record,
-          binding,
-          storageKey,
-          event.retryContext?.retryCount ?? 0,
-        );
-      else
-        await runDestination(
-          deps.store,
-          deps,
-          record,
-          binding,
-          storageKey,
-          stage,
-          event.retryContext?.retryCount ?? 0,
-        );
+      await deliverCandidate(
+        { ...deps, schedule: undefined },
+        receive,
+        record,
+        binding,
+        storageKey,
+        event.retryContext?.retryCount ?? 0,
+      );
       const latest = await deps.store.read(storageKey);
       const nextStatus = latest?.[stage];
       return nextStatus && nextStatus.sequence === body.sequence

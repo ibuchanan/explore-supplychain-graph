@@ -140,17 +140,55 @@ export function failureStatus(
     new Date(now + delay * 1000).toISOString(),
   );
 }
-export function nativeRetry(status: StageStatus, now: number) {
+export async function scheduleStage(
+  deps: {
+    schedule?: ((body: RetryBody, delay: number) => Promise<void>) | undefined;
+    now?: () => number;
+  },
+  status: StageStatus,
+  body: RetryBody,
+) {
+  if (!deps.schedule || status.state !== "retrying" || !status.nextAttemptAt)
+    return;
+  try {
+    await deps.schedule(
+      body,
+      Math.max(
+        1,
+        Math.ceil(
+          (Date.parse(status.nextAttemptAt) - (deps.now?.() ?? Date.now())) /
+            1000,
+        ),
+      ),
+    );
+  } catch {
+    /* Enqueue gaps are an accepted limit; status is not a queue receipt. */
+  }
+}
+export function retryDirective(status: StageStatus, now: number) {
   if (status.state !== "retrying" || !status.nextAttemptAt) return undefined;
-  return new InvocationError({
-    retryAfter: Math.min(
+  return {
+    delay: Math.min(
       900,
       Math.max(1, Math.ceil((Date.parse(status.nextAttemptAt) - now) / 1000)),
     ),
+    reason:
+      status.lastFailure === "rate-limited" ? "rate-limited" : "retry-request",
+  } as const;
+}
+
+export function toInvocationRetry(retry: ReturnType<typeof retryDirective>) {
+  if (!retry) return undefined;
+  return new InvocationError({
+    retryAfter: retry.delay,
     retryReason:
-      status.lastFailure === "rate-limited"
+      retry.reason === "rate-limited"
         ? InvocationErrorCode.FUNCTION_UPSTREAM_RATE_LIMITED
         : InvocationErrorCode.FUNCTION_RETRY_REQUEST,
     retryData: { stageState: "retrying" },
   });
+}
+
+export function nativeRetry(status: StageStatus, now: number) {
+  return toInvocationRetry(retryDirective(status, now));
 }

@@ -389,9 +389,10 @@ checks. Do not introduce an authentication bypass or test-only public Command.
 - `src/exchange.ts`, `src/exchange-storage.ts`: loopback retention, version
   allocation, conditional publication acknowledgment, and destination reads.
 - `src/adapters/twg/`: graph ingestion, connector lifecycle, and deletion probe.
-- `src/publication/`: graph projection, notification dispatch, and Destination
-  Automation webhook configuration and delivery. Destination stage progression
-  still lives in `src/exchange.ts`.
+- `src/publication/`: Destination stage progression and retry decisions, graph
+  projection, notification dispatch, and Destination Automation webhook
+  configuration and delivery. Exchange still owns Workdown acceptance and
+  retention.
 - `src/rpc/openrpc.json`, `scripts/`, `src/rpc/generated/`: RPC contract source, generation,
   and generated runtime artifacts.
 - `test/`: local tests, opt-in deployed checks, and public example scenarios.

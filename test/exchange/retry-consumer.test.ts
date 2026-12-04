@@ -1,12 +1,14 @@
 import { readFileSync } from "node:fs";
+import { InvocationErrorCode } from "@forge/events";
 import { err, ok } from "@forge-ahead/errors";
 import { expect, it } from "vitest";
 import {
   createExchangeCommands,
+  exchangeDocumentKey,
   type ExchangeStore,
   type RetainedDocument,
 } from "../../src/exchange";
-import type { IngestionFailure } from "../../src/retry";
+import { type IngestionFailure, stageStatus } from "../../src/retry";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const document = `ari:cloud:jira:${cloudId}:issue/10042`;
@@ -200,3 +202,93 @@ it("records lost sharing authority as permanent without attempting external work
     },
   });
 });
+
+it.each(["peer", "loopback"] as const)(
+  "%s Destination ignores stale retries, defers early work, and finishes older notification first",
+  async (mode) => {
+    const connection = mode === "peer" ? "peer-connection" : params.connection;
+    const binding = { connection, cloudId };
+    const key = exchangeDocumentKey("destination", binding, document);
+    const now = Date.parse("2026-11-20T14:00:00.000Z");
+    const effects: string[] = [];
+    const queued: unknown[] = [];
+    let record: RetainedDocument = {
+      document,
+      workdown,
+      updateSequenceNumber: 2,
+      publishedSequence: 1,
+      notificationPending: true,
+      ingestion: stageStatus("pending", 2, 1, 0),
+      notification: stageStatus(
+        "retrying",
+        1,
+        null,
+        1,
+        "rate-limited",
+        new Date(now + 5000).toISOString(),
+      ),
+    };
+    let clock = now;
+    const commands = createExchangeCommands({
+      store: {
+        read: async (id) => (id === key ? structuredClone(record) : undefined),
+        compareAndSet: async (id, previous, value) => {
+          if (id !== key || previous !== record.updateSequenceNumber)
+            return false;
+          record = structuredClone(value);
+          return true;
+        },
+      },
+      environment: () => "DEVELOPMENT",
+      generate: async () => ok(workdown),
+      isProjectAdmin: async () => true,
+      incomingRevision: async () => "active-revision",
+      now: () => clock,
+      schedule: async (body, delay) => {
+        queued.push({ body, delay });
+      },
+      ingest: async (item) => {
+        effects.push(`ingestion:${item.updateSequenceNumber}`);
+        return ok(undefined);
+      },
+      notify: async ({ params }) => {
+        effects.push(`notification:${params.updateSequenceNumber}`);
+        return ok("delivered");
+      },
+    });
+    const run = (stage: "ingestion" | "notification", sequence: number) => {
+      const event = { body: { connection, document, sequence, stage } };
+      return mode === "peer"
+        ? commands.consumePeerPublication(event, cloudId)
+        : commands.consume(event, context);
+    };
+    expect(await run("ingestion", 1)).toBeUndefined();
+    expect(await run("notification", 1)).toMatchObject({
+      retryOptions: {
+        retryAfter: 5,
+        retryReason: InvocationErrorCode.FUNCTION_UPSTREAM_RATE_LIMITED,
+        retryData: { stageState: "retrying" },
+      },
+    });
+    expect(await run("ingestion", 2)).toBeUndefined();
+    expect(effects).toEqual([]);
+    expect(record.publishedSequence).toBe(1);
+    clock += 5000;
+    expect(await run("notification", 1)).toBeUndefined();
+    expect(effects).toEqual(["notification:1"]);
+    expect(queued).toEqual([
+      {
+        body: { connection, document, sequence: 2, stage: "ingestion" },
+        delay: 0,
+      },
+    ]);
+    expect(await run("ingestion", 2)).toBeUndefined();
+    expect(effects).toEqual([
+      "notification:1",
+      "ingestion:2",
+      "notification:2",
+    ]);
+    expect(record.publishedSequence).toBe(2);
+    expect(record.notificationPending).toBe(false);
+  },
+);

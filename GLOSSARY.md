@@ -28,6 +28,10 @@ The side of an Exchange that provides the shared content. Source is a role relat
 
 The side of an Exchange that receives the shared content. Destination is a role relative to an app installation, not a permanent classification of a site; a site may participate as both Source and Destination across Exchanges. Routing received content to local work is the destination's concern, not part of an Exchange's responsibilities.
 
+## Destination Withdrawal Inventory
+
+The Destination's record of retained Workdown and known graph targets for a Peer Connection. It identifies what the Destination can attempt to remove after revocation; it is not proof that a target was removed or that a prior Publication attempt settled.
+
 ## Workdown
 
 A convention of Markdown with Frontmatter designed to represent work items. The curated content for an Exchange's Subject is represented in one Workdown document. The supported fields and treatment of children are fixed conventions, not administrator-configurable selections. The convention's detailed content model is defined separately from the Exchange that uses it.

@@ -23,7 +23,6 @@ import {
 import {
   exchangeDocumentKey,
   type RetainedDocument,
-  retainedCandidate,
   validRetainedDocument,
 } from "./exchange";
 import {
@@ -46,6 +45,7 @@ import {
   uuid,
   validKey,
 } from "./peer-connection/peer-wire";
+import { retainedCandidate } from "./publication/destination";
 import { scheduleWithdrawal } from "./exchange/withdrawal";
 
 const windowMs = 600_000;

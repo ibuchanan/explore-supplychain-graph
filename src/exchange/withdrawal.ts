@@ -1,15 +1,11 @@
 import { Queue } from "@forge/events";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { removeWorkdownObject } from "../adapters/twg/graph";
+import { nextWithdrawalTarget } from "../exchange-storage";
 import {
   readLifecycle,
   writeLifecycle,
 } from "../peer-connection/connection-storage";
-import {
-  removeRetainedDestination,
-  withdrawalHead,
-  withdrawalItem,
-} from "../exchange-storage";
 import { uuid } from "../peer-connection/peer-wire";
 import {
   classifyFailure,
@@ -67,11 +63,12 @@ export async function consumeWithdrawal(connection: unknown) {
       continue;
     changed = true;
     const next = { attempts: 0, ...progress[stage] };
-    const advance = (cursor: string | null, connectorIndex = 0) => {
-      next.cursor = cursor;
-      next.connectorIndex = connectorIndex;
-      next.attempts = 0;
-      withdrawal[stage] = cursor
+    const advance = (position: {
+      cursor: string | null;
+      connectorIndex: number;
+    }) => {
+      Object.assign(next, position, { attempts: 0 });
+      withdrawal[stage] = position.cursor
         ? status("pending")
         : (next.failure ??
           status(
@@ -84,40 +81,22 @@ export async function consumeWithdrawal(connection: unknown) {
     };
     let nextTarget: (() => void) | undefined;
     const cleanTarget = async (): Promise<Result<void, IngestionFailure>> => {
-      if (next.cursor === undefined)
-        next.cursor = await withdrawalHead(connection);
-      if (next.cursor === null) {
-        advance(null);
+      const target = await nextWithdrawalTarget(
+        connection,
+        stage,
+        next,
+        removeWorkdownObject,
+      );
+      if ("error" in target) return err(target.error);
+      if (!target.value) {
+        advance({ cursor: null, connectorIndex: 0 });
         return ok(undefined);
       }
-      const item = await withdrawalItem(next.cursor);
-      if (!item) return err({ kind: "unknown" });
-      if (stage === "storage") {
-        nextTarget = () => advance(item.next);
-        await removeRetainedDestination(next.cursor);
-        next.didWork = true;
-      } else {
-        const targets = Object.entries(item.graph ?? {}).sort(([a], [b]) =>
-          a.localeCompare(b),
-        );
-        const index = next.connectorIndex ?? 0;
-        nextTarget = () =>
-          targets.length > index + 1
-            ? advance(next.cursor ?? null, index + 1)
-            : advance(item.next);
-        const target = targets[index];
-        if (target) {
-          const [connector, unresolved] = target;
-          const deletion = await removeWorkdownObject(
-            connector,
-            item.externalId,
-          );
-          if ("error" in deletion) return deletion;
-          next.didWork = true;
-          if (unresolved > 0) return err({ kind: "unknown" });
-        }
-      }
-      return ok(undefined);
+      const { clean, next: position } = target.value;
+      nextTarget = () => advance(position);
+      const { outcome, didWork } = await clean();
+      if (didWork) next.didWork = true;
+      return outcome;
     };
     const outcome = await cleanTarget().catch((error: unknown) =>
       err(classifyFailure(error)),

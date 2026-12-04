@@ -1,7 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Filter, FilterConditions, kvs } from "@forge/kvs";
+import { err, ok, type Result } from "@forge-ahead/errors";
 import type { ExchangeStore, RetainedDocument } from "./exchange";
 import { graphExternalId } from "./publication/publication";
+import type { IngestionFailure } from "./retry";
 
 export type DeliveryFence = { connection: string; revision: string };
 
@@ -12,10 +14,10 @@ type InventoryItem = {
 };
 const headKey = (connection: string) => `withdrawal-head:${connection}`;
 const itemKey = (base: string) => `withdrawal-item:${base}`;
-export const withdrawalHead = async (connection: string) =>
+const withdrawalHead = async (connection: string) =>
   ((await entity().get(headKey(connection)))?.payload as string | undefined) ??
   null;
-export const withdrawalItem = async (base: string) =>
+const withdrawalItem = async (base: string) =>
   (await entity().get(itemKey(base)))?.payload as InventoryItem | undefined;
 
 // Journal a write before dispatch. Only a positive acknowledgment resolves it.
@@ -70,11 +72,69 @@ export async function recordGraphWrite(
   }
 }
 
-export async function removeRetainedDestination(base: string) {
+async function removeRetainedDestination(base: string) {
   const transaction = kvs.transact().delete(base, { entityName });
   for (let i = 0; i < 4; i++)
     transaction.delete(`${base}:${i}`, { entityName });
   await transaction.execute();
+}
+
+type WithdrawalPosition = { cursor: string | null; connectorIndex: number };
+type WithdrawalTarget = {
+  next: WithdrawalPosition;
+  clean(): Promise<{
+    outcome: Result<void, IngestionFailure>;
+    didWork: boolean;
+  }>;
+};
+
+// A checkpoint starts at the inventory head only once. Keep the resolved cursor
+// even if reading or cleaning the target fails and the worker must retry.
+export async function nextWithdrawalTarget(
+  connection: string,
+  stage: "storage" | "twg",
+  checkpoint: { cursor?: string | null; connectorIndex?: number },
+  removeObject: (
+    connector: string,
+    externalId: string,
+  ) => Promise<Result<void, IngestionFailure>>,
+): Promise<Result<WithdrawalTarget | null, IngestionFailure>> {
+  if (checkpoint.cursor === undefined)
+    checkpoint.cursor = await withdrawalHead(connection);
+  const cursor = checkpoint.cursor;
+  if (cursor === null) return ok(null);
+  const item = await withdrawalItem(cursor);
+  if (!item) return err({ kind: "unknown" });
+  const next = { cursor: item.next, connectorIndex: 0 };
+  if (stage === "storage")
+    return ok({
+      next,
+      async clean() {
+        await removeRetainedDestination(cursor);
+        return { outcome: ok(undefined), didWork: true };
+      },
+    });
+
+  const targets = Object.entries(item.graph ?? {}).sort(([a], [b]) =>
+    a.localeCompare(b),
+  );
+  const index = checkpoint.connectorIndex ?? 0;
+  const target = targets[index];
+  return ok({
+    next:
+      targets.length > index + 1 ? { cursor, connectorIndex: index + 1 } : next,
+    async clean() {
+      if (!target) return { outcome: ok(undefined), didWork: false };
+      const [connector, unresolved] = target;
+      const deletion = await removeObject(connector, item.externalId);
+      if ("error" in deletion) return { outcome: deletion, didWork: false };
+      // An acknowledged delete cannot settle an unresolved ingestion write.
+      return {
+        outcome: unresolved > 0 ? err({ kind: "unknown" }) : deletion,
+        didWork: true,
+      };
+    },
+  });
 }
 
 async function addToWithdrawalInventory(

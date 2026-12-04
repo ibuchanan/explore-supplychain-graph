@@ -916,6 +916,7 @@ it.each([
   "withdraw-published",
   "withdraw-rate-limited",
   "withdraw-uncertain",
+  "withdraw-next-target",
   "withdraw-racing",
 ])("handles peer handshake scenario: %s", async (lost) => {
   forge.enqueue.mockResolvedValue({ jobId: "synthetic-job" });
@@ -1370,6 +1371,21 @@ it.each([
         { installContext: `ari:cloud:jira::site/${localCloud}` },
       );
       expect(forge.setObjects).toHaveBeenCalled();
+      if (lost === "withdraw-next-target") {
+        // Model another previously published connector for this same Workdown.
+        const entry = [...localStore()].find(([key]) =>
+          key.startsWith("withdrawal-item:"),
+        );
+        if (!entry) throw new Error("Missing withdrawal inventory item");
+        const stored = entry[1] as {
+          payload: { graph: Record<string, number> };
+        };
+        stored.payload.graph["later-connector"] = 0;
+        forge.deleteObjects.mockResolvedValueOnce({
+          success: false,
+          originalError: { status: 403 },
+        });
+      }
       localStore().set(
         `workdown-graph:${localCloud}:development-loopback`,
         "replacement-connector",
@@ -1419,7 +1435,7 @@ it.each([
       }
       expect(forge.deleteObjects).toHaveBeenCalledTimes(2);
     } else await cleanup();
-    if (withdrawing)
+    if (withdrawing && lost !== "withdraw-next-target")
       expect(forge.deleteObjects).toHaveBeenCalledWith({
         connectionId: "original-connector",
         objectType: "atlassian:document",
@@ -1447,6 +1463,25 @@ it.each([
         vi.mocked(Date.now).mockRestore();
       }
       expect(forge.deleteObjects).toHaveBeenCalledTimes(2);
+    }
+    if (lost === "withdraw-next-target") {
+      expect(forge.deleteObjects).toHaveBeenNthCalledWith(1, {
+        connectionId: "later-connector",
+        objectType: "atlassian:document",
+        externalIds: [externalId],
+      });
+      expect((await inspect()).twg).toMatchObject({ state: "pending" });
+      await cleanup();
+      expect(forge.deleteObjects).toHaveBeenNthCalledWith(2, {
+        connectionId: "original-connector",
+        objectType: "atlassian:document",
+        externalIds: [externalId],
+      });
+      expect(await inspect()).toMatchObject({
+        storage: { state: "succeeded" },
+        twg: { state: "failed", lastFailure: "authorization" },
+      });
+      return;
     }
     if (lost === "withdraw-uncertain") {
       for (let attempt = 1; attempt < 4; attempt++) {
