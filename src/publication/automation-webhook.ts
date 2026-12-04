@@ -1,8 +1,7 @@
 import { fetch } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { err, ok } from "@forge-ahead/errors";
-import type { CommandContext } from "../adapters/jira/jira";
-import { authorized } from "../peer-connection/connection-commands";
+import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
 import { readLifecycle } from "../peer-connection/connection-storage";
 import type { PublicationNotification } from "../exchange";
 import { uuid } from "../peer-connection/peer-wire";
@@ -64,7 +63,7 @@ export const webhookCommands = {
     { connection }: Commands["webhooks.get"]["params"],
     context: CommandContext,
   ) {
-    if (!(await authorized(context))) return err("forbidden");
+    if (!(await isSameSiteAdmin(context))) return err("forbidden");
     try {
       if (!(await eligible(connection))) return err("connection-unavailable");
       const configuration = await kvs.getSecret<Configuration>(key(connection));
@@ -77,7 +76,7 @@ export const webhookCommands = {
     { connection, configuration }: Commands["webhooks.set"]["params"],
     context: CommandContext,
   ) {
-    if (!(await authorized(context))) return err("forbidden");
+    if (!(await isSameSiteAdmin(context))) return err("forbidden");
     try {
       if (!(await eligible(connection))) return err("connection-unavailable");
       if (configuration === null) await kvs.deleteSecret(key(connection));

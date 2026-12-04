@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { getAppContext, webTrigger } from "@forge/api";
 import { err, ok } from "@forge-ahead/errors";
-import { authenticateAdmin, type CommandContext } from "../adapters/jira/jira";
+import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
 import {
   openConnectionCursor,
   sealConnectionCursor,
@@ -50,21 +50,6 @@ function binding(context: CommandContext) {
     return ok(local);
   } catch {
     return err("connection-binding-unavailable");
-  }
-}
-
-export async function authorized(context: CommandContext): Promise<boolean> {
-  try {
-    const result = await authenticateAdmin(
-      context.principal.authorization,
-      context.installation,
-    );
-    return (
-      result.kind === "authenticated" &&
-      result.principal.accountId === context.principal.accountId
-    );
-  } catch {
-    return false;
   }
 }
 
@@ -127,7 +112,7 @@ export const connectionCommands = {
     { connectionId }: Commands["connections.revoke"]["params"],
     context: CommandContext,
   ) {
-    if (!(await authorized(context))) return err("forbidden");
+    if (!(await isSameSiteAdmin(context))) return err("forbidden");
     const identity = binding(context);
     if ("error" in identity) return err(identity.error);
     const local = identity.value;
@@ -146,7 +131,7 @@ export const connectionCommands = {
     { connectionId }: Commands["connections.accept"]["params"],
     context: CommandContext,
   ) {
-    if (!(await authorized(context))) return err("forbidden");
+    if (!(await isSameSiteAdmin(context))) return err("forbidden");
     const identity = binding(context);
     if ("error" in identity) return err(identity.error);
     const local = identity.value;
@@ -178,7 +163,7 @@ export const connectionCommands = {
     params: Commands["connections.list"]["params"],
     context: CommandContext,
   ) {
-    if (!(await authorized(context))) return err("forbidden");
+    if (!(await isSameSiteAdmin(context))) return err("forbidden");
     const identity = binding(context);
     if ("error" in identity) return err(identity.error);
     const local = JSON.stringify(identity.value);
@@ -213,7 +198,7 @@ export const connectionCommands = {
     { invitation }: Commands["connections.import"]["params"],
     context: CommandContext,
   ) {
-    if (!(await authorized(context))) return err("forbidden");
+    if (!(await isSameSiteAdmin(context))) return err("forbidden");
     const identity = binding(context);
     if ("error" in identity) return err(identity.error);
     const local = identity.value;
@@ -266,7 +251,7 @@ export const connectionCommands = {
     { destination }: Commands["connections.invite"]["params"],
     context: CommandContext,
   ) {
-    if (!(await authorized(context))) return err("forbidden");
+    if (!(await isSameSiteAdmin(context))) return err("forbidden");
     if (context.installation.cloudId === destination.cloudId)
       return err("invalid-params");
     const identity = binding(context);

@@ -135,6 +135,23 @@ export async function authenticateAdmin(
   return identity;
 }
 
+export async function isSameSiteAdmin(
+  context: CommandContext,
+): Promise<boolean> {
+  try {
+    const result = await authenticateAdmin(
+      context.principal.authorization,
+      context.installation,
+    );
+    return (
+      result.kind === "authenticated" &&
+      result.principal.accountId === context.principal.accountId
+    );
+  } catch {
+    return false;
+  }
+}
+
 export async function isProjectAdmin(
   issue: string,
   context: CommandContext,
