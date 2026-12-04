@@ -2,12 +2,12 @@ import { randomUUID } from "node:crypto";
 import api, { assumeTrustedRoute, getAppContext } from "@forge/api";
 import Resolver from "@forge/resolver";
 import { createWebDispatcher } from "@forge-ahead/rpc";
+import type { Commands } from "../generated/contract";
+import { authenticateAdmin, installation } from "../jira";
+import { withJiraBudget } from "../jira-budget";
+import { options } from "../rpc";
 import { bridgeAudit } from "./audit";
-import type { Commands } from "./generated/contract";
-import { authenticateAdmin, installation } from "./jira";
-import { withJiraBudget } from "./jira-budget";
 import { listLogs } from "./logs";
-import { options } from "./rpc";
 
 const resolver = new Resolver();
 const peerCommands = [

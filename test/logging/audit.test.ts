@@ -42,8 +42,8 @@ vi.mock("@forge/kvs", () => ({
   },
 }));
 
-import { audit } from "../src/audit";
-import { runAsync, runSync } from "../src/index";
+import { runAsync, runSync } from "../../src/index";
+import { audit } from "../../src/logging/audit";
 
 const forgeContext = {
   installContext: "ari:cloud:jira::site/00000000-0000-4000-8000-000000000001",
@@ -122,8 +122,8 @@ afterEach(() => {
 it("fails closed before a critical handler when durable audit is unavailable or times out", async () => {
   const { createWebtrigger } = await import("@forge-ahead/rpc/webtrigger");
   const { ok } = await import("@forge-ahead/errors");
-  const { options } = await import("../src/rpc");
-  const { installation } = await import("../src/jira");
+  const { options } = await import("../../src/rpc");
+  const { installation } = await import("../../src/jira");
   const handler = vi.fn(async () => {
     expect(
       [...state.records.values()].map(

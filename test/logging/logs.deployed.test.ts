@@ -1,8 +1,8 @@
 import { expect, it } from "vitest";
-import type { Commands } from "../src/generated/contract";
-import { outputValidators } from "../src/generated/validators.js";
-import { createDeployedRpc, requireDeployedEpic } from "./deployed-harness";
-import { createDeployedJira, recordJiraChangelog } from "./deployed-jira";
+import type { Commands } from "../../src/generated/contract";
+import { outputValidators } from "../../src/generated/validators.js";
+import { createDeployedRpc, requireDeployedEpic } from "../deployed-harness";
+import { createDeployedJira, recordJiraChangelog } from "../deployed-jira";
 
 type Query = Commands["logs.list"]["params"];
 const call = createDeployedRpc();

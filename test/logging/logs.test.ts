@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Principal } from "../src/jira";
+import type { Principal } from "../../src/jira";
 
 type Stored = {
   key: string;
@@ -192,7 +192,7 @@ describe("logs.list reader", () => {
   });
 
   it("authorizes the current human as Jira ADMINISTER and queries one newest-first candidate page", async () => {
-    const { listLogs } = await import("../src/logs");
+    const { listLogs } = await import("../../src/logging/logs");
     rows.push(stored("audit", auditEvent("b", "2026-11-22T10:00:00.000Z")));
 
     await expect(
@@ -223,7 +223,7 @@ describe("logs.list reader", () => {
   });
 
   it("rejects non-admin callers instead of accepting app authorization", async () => {
-    const { listLogs } = await import("../src/logs");
+    const { listLogs } = await import("../../src/logging/logs");
     await expect(
       listLogs({ kind: "audit" }, context(nonAdminAuth)),
     ).resolves.toEqual({ error: "forbidden" });
@@ -237,7 +237,7 @@ describe("logs.list reader", () => {
   });
 
   it("accepts a trusted session reader only after fresh human identity and admin checks", async () => {
-    const { listLogs } = await import("../src/logs");
+    const { listLogs } = await import("../../src/logging/logs");
     const reader = vi.fn(async (path: string) =>
       jsonResponse(
         path === "myself"
@@ -260,7 +260,7 @@ describe("logs.list reader", () => {
   });
 
   it("rechecks session authority for continuations and rejects identity mismatch before storage", async () => {
-    const { listLogs } = await import("../src/logs");
+    const { listLogs } = await import("../../src/logging/logs");
     let allowed = true;
     let accountId = "admin";
     const reader = async (path: string) =>
@@ -298,7 +298,7 @@ describe("logs.list reader", () => {
   });
 
   it("validates retained UTC bounds semantically", async () => {
-    const { listLogs } = await import("../src/logs");
+    const { listLogs } = await import("../../src/logging/logs");
     await expect(
       listLogs(
         { kind: "audit", from: "2026-02-30T00:00:00.000Z" },
@@ -318,7 +318,7 @@ describe("logs.list reader", () => {
   });
 
   it("filters and projects only valid unexpired records for the trusted runtime identity", async () => {
-    const { listLogs } = await import("../src/logs");
+    const { listLogs } = await import("../../src/logging/logs");
     rows.push(
       stored("audit", auditEvent("ok", "2026-11-22T10:00:00.000Z")),
       stored(
@@ -361,7 +361,7 @@ describe("logs.list reader", () => {
   });
 
   it("returns encrypted installation-bound cursors and rejects changed filters", async () => {
-    const { listLogs } = await import("../src/logs");
+    const { listLogs } = await import("../../src/logging/logs");
     nextCursor = "forge-cursor-1";
     const first = await listLogs(
       {
@@ -406,7 +406,7 @@ describe("logs.list reader", () => {
   });
 
   it("continues default bounds across time without extending the original token lifetime", async () => {
-    const { listLogs } = await import("../src/logs");
+    const { listLogs } = await import("../../src/logging/logs");
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-22T12:00:00.000Z"));
     nextCursor = "page-two";
@@ -430,7 +430,7 @@ describe("logs.list reader", () => {
     vi.useRealTimers();
   });
   it("fails closed with logs-unavailable when authority is indeterminate before touching storage", async () => {
-    const { listLogs } = await import("../src/logs");
+    const { listLogs } = await import("../../src/logging/logs");
     vi.stubGlobal(
       "fetch",
       vi.fn(async (url: string) =>
@@ -447,7 +447,7 @@ describe("logs.list reader", () => {
     expect(queryCalls).toHaveLength(0);
   });
   it("rejects tampered and foreign continuation tokens without a storage query", async () => {
-    const { listLogs } = await import("../src/logs");
+    const { listLogs } = await import("../../src/logging/logs");
     nextCursor = "private-forge-cursor";
     const first = await listLogs({ kind: "audit" }, context());
     if (!first.isOk() || !first.value.nextCursor) throw Error("Missing token");
@@ -465,7 +465,7 @@ describe("logs.list reader", () => {
   });
 
   it("excludes malformed candidates but preserves sparse-page continuation", async () => {
-    const { listLogs } = await import("../src/logs");
+    const { listLogs } = await import("../../src/logging/logs");
     rows.push(
       { key: "bad", value: null },
       stored("audit", auditEvent("outside", "2026-11-21T00:00:00.000Z")),
@@ -480,7 +480,7 @@ describe("logs.list reader", () => {
   });
 
   it("uses descending equal-millisecond ID ties and inclusive-from exclusive-to boundaries", async () => {
-    const { listLogs } = await import("../src/logs");
+    const { listLogs } = await import("../../src/logging/logs");
     const time = "2026-11-22T10:00:00.000Z";
     rows.push(
       stored("audit", auditEvent("a", time)),

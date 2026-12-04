@@ -330,7 +330,7 @@ without expanding this proof surface into an operations product.
 ### references
 
 - `src/openrpc.json` (`logs.list` and stored event schemas)
-- `src/logs.ts` (current reader and authorization boundary)
+- `src/logging/logs.ts` (current reader and authorization boundary)
 - `manifest.yml` (current modules and permissions)
 - `.agents/skills/to-ui-spec/references/about-atlassian-design-system.md`
 - `UI_SPEC.md` (approved by the user on 2026-11-23)

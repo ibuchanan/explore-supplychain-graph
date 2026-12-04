@@ -8,7 +8,7 @@ vi.mock("@forge/api", () => ({
   assumeTrustedRoute: (path: string) => path,
   getAppContext: () => ({ environmentAri: { environmentId } }),
 }));
-vi.mock("../src/log-events", async (original) => ({
+vi.mock("../src/logging/log-events", async (original) => ({
   ...(await original<object>()),
   runtimeIdentity: () => ({
     installationId: cloudId,
@@ -20,7 +20,7 @@ vi.mock("../src/connection-commands", () => ({
   connectionCommands: { invite },
 }));
 
-import { handler } from "../src/log-resolver";
+import { handler } from "../src/logging/log-resolver";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const environmentId = "00000000-0000-4000-8000-000000000002";

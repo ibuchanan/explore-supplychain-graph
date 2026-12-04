@@ -8,7 +8,7 @@ const state = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../src/log-events", () => ({
+vi.mock("../../src/logging/log-events", () => ({
   runtimeIdentity: () => state.identity,
   persistEvent: async (kind: string, event: Record<string, unknown>) => {
     state.persisted.push({ kind, event: structuredClone(event) });
@@ -23,7 +23,9 @@ afterEach(() => {
 it("captures approved publication logs to operational storage while preserving console severity", async () => {
   const info = vi.spyOn(console, "info").mockImplementation(() => {});
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  const { logger, withOperationalLogs } = await import("../src/logging");
+  const { logger, withOperationalLogs } = await import(
+    "../../src/logging/logging"
+  );
 
   await withOperationalLogs(async () => {
     logger.info(
@@ -75,7 +77,9 @@ it("captures approved publication logs to operational storage while preserving c
 
 it("caps capture at five events, drops unknown records, and isolates invocations", async () => {
   vi.spyOn(console, "info").mockImplementation(() => {});
-  const { logger, withOperationalLogs } = await import("../src/logging");
+  const { logger, withOperationalLogs } = await import(
+    "../../src/logging/logging"
+  );
   await withOperationalLogs(async () => {
     logger.info({ stage: "ingestion", outcome: "succeeded" }, "unapproved");
     for (let i = 0; i < 9; i++)
@@ -92,12 +96,14 @@ it("caps capture at five events, drops unknown records, and isolates invocations
 it("flushes partial failures once and returns the business result at the elapsed budget", async () => {
   vi.useFakeTimers();
   vi.spyOn(console, "info").mockImplementation(() => {});
-  const events = await import("../src/log-events");
+  const events = await import("../../src/logging/log-events");
   const write = vi
     .spyOn(events, "persistEvent")
     .mockRejectedValueOnce(Error("private"))
     .mockImplementationOnce(() => new Promise(() => {}));
-  const { logger, withOperationalLogs } = await import("../src/logging");
+  const { logger, withOperationalLogs } = await import(
+    "../../src/logging/logging"
+  );
   const work = withOperationalLogs(async () => {
     for (let i = 0; i < 2; i++)
       logger.info(

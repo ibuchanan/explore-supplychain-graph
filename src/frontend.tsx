@@ -1,7 +1,7 @@
 import ForgeReconciler, { Tab, TabList, TabPanel, Tabs } from "@forge/react";
 import { useState } from "react";
 import { ConnectionWizard } from "./connection-wizard";
-import { LogViewer } from "./log-viewer";
+import { LogViewer } from "./logging/log-viewer";
 
 function WorkdownAdmin() {
   const [selected, setSelected] = useState(0);

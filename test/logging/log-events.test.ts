@@ -38,7 +38,7 @@ vi.mock("@forge/kvs", () => ({
   },
 }));
 
-import { persistEvent } from "../src/log-events";
+import { persistEvent } from "../../src/logging/log-events";
 
 const event = {
   specversion: "1.0",

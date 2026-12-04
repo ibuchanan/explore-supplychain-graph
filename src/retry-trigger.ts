@@ -4,7 +4,7 @@ import { registeredExchanges } from "./exchange-registry";
 import { installation } from "./jira";
 import { withJiraBudget } from "./jira-budget";
 import { eventPrincipal } from "./jira-event-adapter";
-import { withOperationalLogs } from "./logging";
+import { withOperationalLogs } from "./logging/logging";
 import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import { retryPeerRevocation } from "./peer-handshake";
 import { exchange } from "./rpc";

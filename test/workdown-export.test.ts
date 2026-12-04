@@ -1,4 +1,4 @@
-import "./audit-runtime";
+import "./logging/audit-runtime";
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
 import { createWebDispatcher } from "@forge-ahead/rpc";

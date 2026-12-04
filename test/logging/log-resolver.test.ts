@@ -6,9 +6,9 @@ vi.mock("@forge/api", () => ({
   assumeTrustedRoute: (path: string) => path,
 }));
 const list = vi.hoisted(() => vi.fn());
-vi.mock("../src/logs", () => ({ listLogs: list }));
+vi.mock("../../src/logging/logs", () => ({ listLogs: list }));
 
-import { handler } from "../src/log-resolver";
+import { handler } from "../../src/logging/log-resolver";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const context = {

@@ -54,7 +54,7 @@ modules:
       function: retry
   function:
     - key: log-resolver
-      handler: log-resolver.handler
+      handler: logging/log-resolver.handler
     - key: retry
       handler: retry-trigger.onRetry
     - key: jira-change

@@ -8,7 +8,6 @@ import {
 } from "@forge/api";
 import { Queue } from "@forge/events";
 import { err, ok } from "@forge-ahead/errors";
-import { audit } from "./audit";
 import {
   claimPeerNonce,
   deletePeerSecret,
@@ -22,8 +21,8 @@ import {
 } from "./connection-storage";
 import {
   exchangeDocumentKey,
-  retainedCandidate,
   type RetainedDocument,
+  retainedCandidate,
   validRetainedDocument,
 } from "./exchange";
 import {
@@ -32,9 +31,9 @@ import {
   saveDeliveryReceipt,
 } from "./exchange-storage";
 import { installation } from "./jira";
-import { runtimeIdentity } from "./log-events";
+import { audit } from "./logging/audit";
+import { runtimeIdentity } from "./logging/log-events";
 import { realPeerDeliveryEnabled } from "./peer-delivery-config";
-import { scheduleWithdrawal } from "./withdrawal";
 import {
   type Descriptor,
   decodeHeaders,
@@ -47,6 +46,7 @@ import {
   uuid,
   validKey,
 } from "./peer-wire";
+import { scheduleWithdrawal } from "./withdrawal";
 
 const windowMs = 600_000;
 const accepted = '{"outcome":"accepted","credentialGeneration":1}';

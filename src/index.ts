@@ -7,10 +7,10 @@ import {
   createWebtrigger,
   type WebtriggerResponse,
 } from "@forge-ahead/rpc/webtrigger";
-import { audit } from "./audit";
 import { authenticate, authenticateAdmin, installation } from "./jira";
 import { withJiraBudget } from "./jira-budget";
-import { logger, withOperationalLogs } from "./logging";
+import { audit } from "./logging/audit";
+import { logger, withOperationalLogs } from "./logging/logging";
 import { completeDiscovery, options } from "./rpc";
 
 const errorPolicy = defineLogObjectSummaryPolicy({

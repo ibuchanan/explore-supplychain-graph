@@ -18,7 +18,7 @@ import {
   Text,
 } from "@forge/react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { Commands } from "./generated/contract";
+import type { Commands } from "../generated/contract";
 
 type LogKind = Commands["logs.list"]["params"]["kind"];
 type LogEvent = Commands["logs.list"]["result"]["events"][number];

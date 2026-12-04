@@ -1,9 +1,9 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { kvs, MetadataField, Sort, WhereConditions } from "@forge/kvs";
 import { err, ok, type Result } from "@forge-ahead/errors";
-import type { Commands } from "./generated/contract";
-import { inputValidators, outputValidators } from "./generated/validators.js";
-import { authenticateAdmin, type CommandContext } from "./jira";
+import type { Commands } from "../generated/contract";
+import { inputValidators, outputValidators } from "../generated/validators.js";
+import { authenticateAdmin, type CommandContext } from "../jira";
 import { runtimeIdentity } from "./log-events";
 
 const entityName = "log-event";

@@ -119,7 +119,7 @@ value through the local storage adapter. No new deployed boundary test ran.
 ## Durable audit storage — approved 2026-11-22
 
 Both webtrigger admission paths use the backbone `AuditPort` adapter in
-`src/audit.ts`. The local publisher stores only the allowlisted backbone
+`src/logging/audit.ts`. The local publisher stores only the allowlisted backbone
 CloudEvent, using create-only KVS writes at `audit:v1:<event-id>` with a **90-day
 TTL from the first successful write**. Forge namespaces storage by installation
 and environment; records additionally carry the runtime `installationId` and

@@ -1,6 +1,6 @@
 import { afterEach, expect, it, vi } from "vitest";
 import "./audit-runtime";
-import { runAsync, runSync } from "../src/index";
+import { runAsync, runSync } from "../../src/index";
 
 const context = {
   installContext: "ari:cloud:jira::site/00000000-0000-4000-8000-000000000001",
