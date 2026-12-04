@@ -28,6 +28,117 @@ export function childrenTable(children: Child[]): string {
   ].join("\n");
 }
 
+type Issue = {
+  id: string;
+  key: string;
+  fields: {
+    summary: string;
+    issuetype: { name: string; subtask: boolean };
+    parent: { id: string };
+    project: { simplified: boolean };
+    security: { id: string } | null;
+    status: { name: string; statusCategory?: { key: string } } | null;
+    resolution: { name: string } | null;
+  };
+};
+
+type SearchPage = {
+  issues?: unknown;
+  isLast?: unknown;
+  warnings?: unknown;
+  nextPageToken?: unknown;
+};
+
+type Page =
+  | { kind: "terminal"; rows: unknown[] }
+  | { kind: "continuing"; rows: unknown[]; next: string };
+
+function readPage(value: unknown, seen: ReadonlySet<string>): Page | undefined {
+  const page = value as SearchPage | null;
+  if (!page || !Array.isArray(page.issues) || typeof page.isLast !== "boolean")
+    return undefined;
+  if (
+    page.warnings !== undefined &&
+    (!Array.isArray(page.warnings) || page.warnings.length)
+  )
+    return undefined;
+  const next = page.nextPageToken;
+  if (page.isLast)
+    return next == null ? { kind: "terminal", rows: page.issues } : undefined;
+  if (typeof next !== "string" || !next || seen.has(next)) return undefined;
+  return { kind: "continuing", rows: page.issues, next };
+}
+
+const isNumericId = (value: unknown) =>
+  typeof value === "string" && /^\d+$/.test(value);
+const isSingleLine = (value: unknown): value is string =>
+  typeof value === "string" && !/[\r\n]/.test(value);
+const isNonblankLine = (value: unknown) =>
+  isSingleLine(value) && !!value.trim();
+const hasDisplayName = (value: { name: unknown } | null | undefined) =>
+  value === null || (typeof value === "object" && isSingleLine(value.name));
+
+function hasChildFields(fields: Issue["fields"], parentId: string): boolean {
+  if (fields.parent?.id !== parentId || fields.project?.simplified !== false)
+    return false;
+  return fields.issuetype?.subtask === false;
+}
+
+type ChildRow =
+  | { kind: "secured" }
+  | { kind: "invalid" }
+  | { kind: "eligible"; issue: Issue };
+
+function classifyChild(value: unknown, parentId: string): ChildRow {
+  const issue = value as Issue | null;
+  const fields = issue?.fields;
+  const security = fields?.security;
+  if (security && typeof security === "object" && isNumericId(security.id))
+    return { kind: "secured" };
+  if (
+    !issue ||
+    !fields ||
+    !Object.hasOwn(fields, "security") ||
+    security !== null
+  )
+    return { kind: "invalid" };
+  if (!hasChildFields(fields, parentId) || !isNumericId(issue.id))
+    return { kind: "invalid" };
+  if (![fields.issuetype.name, issue.key, fields.summary].every(isNonblankLine))
+    return { kind: "invalid" };
+  if (![fields.status, fields.resolution].every(hasDisplayName))
+    return { kind: "invalid" };
+  const category = fields.status?.statusCategory;
+  if (category != null && !isNonblankLine(category.key)) {
+    return { kind: "invalid" };
+  }
+  return { kind: "eligible", issue };
+}
+
+const statusCategories: Record<string, string> = {
+  new: "todo",
+  indeterminate: "in_progress",
+  done: "done",
+};
+
+function toChild(issue: Issue, cloudId: string, origin: string): Child {
+  const { summary, issuetype, status, resolution } = issue.fields;
+  const category = statusCategories[status?.statusCategory?.key ?? ""];
+  return {
+    source_id: `ari:cloud:jira:${cloudId}:issue/${issue.id}`,
+    title: summary,
+    resource: `${origin}/browse/${encodeURIComponent(issue.key)}`,
+    work_type: issuetype.name,
+    key: issue.key,
+    ...(status?.name.trim()
+      ? {
+          work_status: { name: status.name, ...(category ? { category } : {}) },
+        }
+      : {}),
+    ...(resolution?.name.trim() ? { resolution: resolution.name } : {}),
+  };
+}
+
 export async function readChildren(
   context: CommandContext,
   parentId: string,
@@ -39,128 +150,35 @@ export async function readChildren(
     maxResults: "100",
     failFast: "true",
   });
-  type Issue = {
-    id: string;
-    key: string;
-    fields: {
-      summary: string;
-      issuetype: { name: string; subtask: boolean };
-      parent: { id: string };
-      project: { simplified: boolean };
-      security: { id: string } | null;
-      status: { name: string; statusCategory?: { key: string } } | null;
-      resolution: { name: string } | null;
-    };
-  };
   const issues: Issue[] = [];
   const identities = new Set([parentId]);
   const tokens = new Set<string>();
-  let token: string | undefined;
-  do {
-    if (token) query.set("nextPageToken", token);
+  for (;;) {
     const response = await jiraGet(
       context.installation,
       context.principal.authorization,
       `search/jql?${query}`,
     );
     if (!response.ok) return err("children-unreadable");
-    const page = (await response.json()) as {
-      issues: Issue[];
-      isLast: boolean;
-      nextPageToken?: string | null;
-      warnings?: unknown;
-    };
-    if (
-      !page ||
-      !Array.isArray(page.issues) ||
-      typeof page.isLast !== "boolean" ||
-      (page.warnings !== undefined &&
-        (!Array.isArray(page.warnings) || page.warnings.length)) ||
-      (page.isLast
-        ? page.nextPageToken != null
-        : typeof page.nextPageToken !== "string" ||
-          !page.nextPageToken ||
-          tokens.has(page.nextPageToken))
-    )
-      return err("children-unreadable");
-    for (const issue of page.issues) {
-      const fields = issue?.fields;
-      const security = fields?.security;
-      if (
-        security &&
-        typeof security === "object" &&
-        typeof security.id === "string" &&
-        /^\d+$/.test(security.id)
-      )
-        continue;
-      const nonempty = (value: unknown): value is string =>
-        typeof value === "string" && !!value.trim() && !/[\r\n]/.test(value);
-      if (
-        !fields ||
-        !Object.hasOwn(fields, "security") ||
-        security !== null ||
-        fields.project?.simplified !== false ||
-        fields.parent?.id !== parentId ||
-        fields.issuetype?.subtask !== false ||
-        !nonempty(fields.issuetype?.name) ||
-        typeof issue.id !== "string" ||
-        !/^\d+$/.test(issue.id) ||
-        identities.has(issue.id) ||
-        !nonempty(issue.key) ||
-        !nonempty(fields.summary)
-      )
+    const page = readPage(await response.json(), tokens);
+    if (!page) return err("children-unreadable");
+    for (const value of page.rows) {
+      const row = classifyChild(value, parentId);
+      if (row.kind === "secured") continue;
+      if (row.kind === "invalid" || identities.has(row.issue.id))
         return err("children-unreadable");
-      for (const name of ["status", "resolution"] as const) {
-        const value = fields[name];
-        if (
-          value !== null &&
-          (!value ||
-            typeof value !== "object" ||
-            typeof value.name !== "string" ||
-            /[\r\n]/.test(value.name))
-        )
-          return err("children-unreadable");
-      }
-      if (
-        fields.status?.statusCategory != null &&
-        !nonempty(fields.status.statusCategory.key)
-      )
-        return err("children-unreadable");
-      identities.add(issue.id);
-      issues.push(issue);
-      if (issues.length > 100) return err("too-many-children");
+      if (issues.length === 100) return err("too-many-children");
+      identities.add(row.issue.id);
+      issues.push(row.issue);
     }
-    token = page.isLast ? undefined : (page.nextPageToken ?? undefined);
-    if (token) tokens.add(token);
-  } while (token);
+    if (page.kind === "terminal") break;
+    tokens.add(page.next);
+    query.set("nextPageToken", page.next);
+  }
   issues.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
-  const children = issues.map((issue) => {
-    const category = (
-      { new: "todo", indeterminate: "in_progress", done: "done" } as Record<
-        string,
-        string
-      >
-    )[issue.fields.status?.statusCategory?.key ?? ""];
-    return {
-      source_id: `ari:cloud:jira:${context.installation.cloudId}:issue/${issue.id}`,
-      title: issue.fields.summary,
-      resource: `${origin}/browse/${encodeURIComponent(issue.key)}`,
-      work_type: issue.fields.issuetype.name,
-      key: issue.key,
-      ...(issue.fields.status?.name.trim()
-        ? {
-            work_status: {
-              name: issue.fields.status.name,
-              ...(category ? { category } : {}),
-            },
-          }
-        : {}),
-      ...(issue.fields.resolution?.name.trim()
-        ? { resolution: issue.fields.resolution.name }
-        : {}),
-    };
-  });
-  return ok(children);
+  return ok(
+    issues.map((issue) => toChild(issue, context.installation.cloudId, origin)),
+  );
 }
 
 export function childLines(child: Child): string[] {

@@ -302,7 +302,7 @@ const childPages = fakeChildren.chain((issues) =>
     ),
 );
 
-async function exportPages(pages: unknown[][]) {
+async function requestExportPages(pages: unknown[][]) {
   const tokens: (string | null)[] = [];
   const response = await call(epic, undefined, 200, [], cloudId, (url) => {
     if (!url.pathname.endsWith("/search/jql")) return undefined;
@@ -322,6 +322,11 @@ async function exportPages(pages: unknown[][]) {
         : {}),
     });
   });
+  return { response, tokens };
+}
+
+async function exportPages(pages: unknown[][]) {
+  const { response, tokens } = await requestExportPages(pages);
   expect(response.error).toBeUndefined();
   return { ...response, tokens };
 }
@@ -764,6 +769,70 @@ describe("workdown.export", () => {
       });
     },
   );
+  it("rejects eligible identity conflicts across pages but ignores secured rows with the same IDs", async () => {
+    await fc.assert(
+      fc.asyncProperty(childPages, fakeChild, async ({ pages }, selected) => {
+        const prefix = pages.map((page) =>
+          page.filter((issue) => issue.id !== selected.id),
+        );
+        const firstPage = [selected, ...(prefix[0] ?? [])];
+        const beforeConflict = [firstPage, ...prefix.slice(1)];
+        const conflict = { ...selected, key: `OTHER-${selected.id}` };
+        const { response, tokens } = await requestExportPages([
+          ...beforeConflict,
+          [conflict],
+          [],
+        ]);
+        expect(response).toEqual({
+          jsonrpc: "2.0",
+          id: 1,
+          error: { code: -32007, message: "Children unreadable" },
+        });
+        expect(tokens).toHaveLength(beforeConflict.length + 1);
+
+        const secured = { ...conflict, fields: { security: { id: "1" } } };
+        const baseline = await exportPages(beforeConflict);
+        const filtered = await exportPages([...beforeConflict, [secured], []]);
+        expect(filtered.result).toBe(baseline.result);
+        expect(filtered.tokens).toHaveLength(beforeConflict.length + 2);
+      }),
+    );
+  });
+
+  const atChildLimit = Array.from({ length: 100 }, (_, index) => ({
+    ...child,
+    id: String(20000 + index),
+  }));
+  const beyondChildLimit = { ...child, id: "20100" };
+  it.each([
+    [
+      "duplicate",
+      { ...child, id: "20000" },
+      { code: -32007, message: "Children unreadable" },
+    ],
+    [
+      "malformed",
+      { ...beyondChildLimit, fields: { ...child.fields, summary: "" } },
+      { code: -32007, message: "Children unreadable" },
+    ],
+    [
+      "eligible",
+      beyondChildLimit,
+      { code: -32009, message: "Too many children" },
+    ],
+  ] as const)(
+    "reports the %s row correctly after 100 eligible children",
+    async (_label, row, error) => {
+      const { response, tokens } = await requestExportPages([
+        atChildLimit,
+        [row],
+        [],
+      ]);
+      expect(response).toEqual({ jsonrpc: "2.0", id: 1, error });
+      expect(tokens).toEqual([null, "page-1"]);
+    },
+  );
+
   it("round-trips Markdown-sensitive text through export, YAML parsing and validateWorkdown", async () => {
     const description = fc
       .array(
