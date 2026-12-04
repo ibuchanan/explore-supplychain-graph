@@ -1231,6 +1231,170 @@ describe("workdown.export", () => {
     expect(response.result).toBeTypeOf("string");
     expect(response.result).not.toContain("start_date:");
   });
+  describe("Start date resolution", () => {
+    const resolved = {
+      ...epic,
+      fields: { ...epic.fields, [startField.id]: "2026-11-20" },
+    };
+    const decoy = (id: number) => ({
+      ...startField,
+      id: `customfield_${id}`,
+      stableId: `sfid:unrelated:${id}`,
+    });
+    const decoys = fc
+      .uniqueArray(fc.integer({ min: 30000, max: 40000 }), {
+        minLength: 1,
+        maxLength: 4,
+      })
+      .map((ids) => ids.map(decoy));
+    const missingIdentity = fc.constantFrom(undefined, null, "", " \t", 42);
+    const unreadable = { code: -32004, message: "Field unreadable" };
+    const unresolved = { code: -32003, message: "Field unresolved" };
+
+    function projectPage(url: URL, fields: unknown[]) {
+      const startAt = Number(url.searchParams.get("startAt"));
+      return Response.json({
+        startAt,
+        total: fields.length,
+        isLast: startAt + 1 >= fields.length,
+        values: fields.slice(startAt, startAt + 1),
+      });
+    }
+
+    async function lookup(
+      projectCatalog: (url: URL) => Response,
+      expectedError?: typeof unreadable,
+    ) {
+      const valueRead = vi.fn(() =>
+        Response.json({ fields: { [startField.id]: "2026-11-20" } }),
+      );
+      const response = await call(
+        resolved,
+        undefined,
+        200,
+        [startField],
+        cloudId,
+        (url) => {
+          if (
+            url.pathname.endsWith("/field/search") &&
+            url.searchParams.has("projectIds")
+          )
+            return projectCatalog(url);
+          if (url.searchParams.get("fields") === startField.id)
+            return valueRead();
+          return undefined;
+        },
+      );
+      expect(valueRead).not.toHaveBeenCalled();
+      if (expectedError)
+        expect(response).toEqual({
+          jsonrpc: "2.0",
+          id: 1,
+          error: expectedError,
+        });
+      return response;
+    }
+
+    it("only omits Start date if nonmatching project pages have complete custom identities", async () => {
+      const baseline = await call();
+      expect(baseline.result).toBeTypeOf("string");
+      await fc.assert(
+        fc.asyncProperty(decoys, missingIdentity, async (fields, stableId) => {
+          expect(await lookup((url) => projectPage(url, fields))).toEqual(
+            baseline,
+          );
+          const ambiguous = { ...decoy(40001), stableId };
+          await lookup(
+            (url) => projectPage(url, [...fields, ambiguous]),
+            unreadable,
+          );
+        }),
+      );
+    });
+
+    it.each([
+      ["same local ID only", [{ ...startField, stableId: "sfid:other" }]],
+      ["same stable ID only", [{ ...startField, id: "customfield_40001" }]],
+      [
+        "wrong custom type",
+        [{ ...startField, schema: { ...startField.schema, custom: "other" } }],
+      ],
+      [
+        "second candidate on a later page",
+        [startField, { ...startField, id: "customfield_40001" }],
+      ],
+    ] as const)("reports a project conflict for %s", async (_label, fields) => {
+      await lookup((url) => projectPage(url, [...fields]), unresolved);
+    });
+
+    it.each([
+      [
+        "HTTP failure",
+        () => new Response("synthetic failure", { status: 503 }),
+      ],
+      ["invalid JSON", () => new Response("synthetic invalid JSON")],
+    ] as const)(
+      "rejects a project catalog with %s after a valid first page",
+      async (_label, failure) => {
+        const fields = [startField, decoy(40001)];
+        await lookup(
+          (url) =>
+            url.searchParams.get("startAt") === "0"
+              ? projectPage(url, fields)
+              : failure(),
+          unreadable,
+        );
+      },
+    );
+
+    it.each([undefined, 10000, "not-numeric"])(
+      "requires a numeric project ID only after finding a global match (%j)",
+      async (id) => {
+        const issue = {
+          ...epic,
+          fields: { ...epic.fields, project: { id, simplified: false } },
+        };
+        const projectSearch = vi.fn(() =>
+          Response.json({ startAt: 0, total: 0, isLast: true, values: [] }),
+        );
+        const response = await call(
+          issue,
+          undefined,
+          200,
+          [startField],
+          cloudId,
+          (url) =>
+            url.searchParams.has("projectIds") ? projectSearch() : undefined,
+        );
+        expect(response).toEqual({ jsonrpc: "2.0", id: 1, error: unreadable });
+        expect(projectSearch).not.toHaveBeenCalled();
+        expect(await call(issue)).toEqual(await call());
+      },
+    );
+
+    it.each([
+      { ...startField, id: "customfield_not_numeric" },
+      { ...startField, schema: { ...startField.schema, custom: "other" } },
+    ])(
+      "rejects an incompatible global identity without a project lookup (%j)",
+      async (field) => {
+        const projectSearch = vi.fn(() =>
+          Response.json({ startAt: 0, total: 0, isLast: true, values: [] }),
+        );
+        const response = await call(
+          epic,
+          undefined,
+          200,
+          [field],
+          cloudId,
+          (url) =>
+            url.searchParams.has("projectIds") ? projectSearch() : undefined,
+        );
+        expect(response).toEqual({ jsonrpc: "2.0", id: 1, error: unresolved });
+        expect(projectSearch).not.toHaveBeenCalled();
+      },
+    );
+  });
   it("ignores unrelated schema-less system fields across catalog pages", async () => {
     const response = await call(
       { ...epic, fields: { ...epic.fields, [startField.id]: "2026-11-17" } },

@@ -63,61 +63,71 @@ async function catalog(
   return undefined;
 }
 
+const startDateStableId = "sfid:jira-software:start-date";
+const datePicker =
+  "com.atlassian.jira.plugin.system.customfieldtypes:datepicker";
+const unreadable = () => ({ error: "field-unreadable" }) as const;
+const unresolved = () => ({ error: "field-unresolved" }) as const;
+
+type Selection = (Resolution & { field?: never }) | { field: Field };
+type SelectionRules = {
+  matches: (field: Field) => boolean;
+  compatible: (field: Field) => boolean;
+};
+
+const lacksCustomIdentity = ({ id, stableId }: Field) =>
+  id.startsWith("customfield_") &&
+  (typeof stableId !== "string" || !stableId.trim());
+
+function selectField(
+  fields: Field[] | undefined,
+  rules: SelectionRules,
+): Selection {
+  if (!fields) return unreadable();
+  const matches = fields.filter(rules.matches);
+  const [field] = matches;
+  // Incomplete identities prevent proving absence, but do not invalidate a match.
+  if (!field) return fields.some(lacksCustomIdentity) ? unreadable() : {};
+  return matches.length === 1 && rules.compatible(field)
+    ? { field }
+    : unresolved();
+}
+
+const globalRules: SelectionRules = {
+  matches: (field) => field.stableId === startDateStableId,
+  compatible: (field) =>
+    /^customfield_\d+$/.test(field.id) &&
+    field.schema?.type === "date" &&
+    field.schema.custom === datePicker,
+};
+
+function projectRules(fieldId: string): SelectionRules {
+  return {
+    matches: (field) => field.id === fieldId || globalRules.matches(field),
+    compatible: (field) =>
+      field.id === fieldId &&
+      globalRules.matches(field) &&
+      globalRules.compatible(field),
+  };
+}
+
 export async function resolveStartDate(
   context: CommandContext,
   project: unknown,
 ): Promise<Resolution> {
   try {
-    const fields = await catalog(context);
-    if (!fields) return { error: "field-unreadable" };
-    const matches = fields.filter(
-      (field) => field.stableId === "sfid:jira-software:start-date",
-    );
-    if (!matches.length)
-      return fields.some(
-        (field) =>
-          field.id.startsWith("customfield_") &&
-          (typeof field.stableId !== "string" || !field.stableId.trim()),
-      )
-        ? { error: "field-unreadable" }
-        : {};
-    const field = matches[0];
-    if (
-      matches.length !== 1 ||
-      !field ||
-      !/^customfield_\d+$/.test(field.id) ||
-      field.schema?.type !== "date" ||
-      field.schema.custom !==
-        "com.atlassian.jira.plugin.system.customfieldtypes:datepicker"
-    )
-      return { error: "field-unresolved" };
+    const global = selectField(await catalog(context), globalRules);
+    if (!global.field) return global;
     if (typeof project !== "string" || !/^\d+$/.test(project))
-      return { error: "field-unreadable" };
-    const applicable = await catalog(context, {
-      id: project,
-      fieldId: field.id,
-    });
-    if (!applicable) return { error: "field-unreadable" };
-    const candidates = applicable.filter(
-      (item) => item.id === field.id || item.stableId === field.stableId,
+      return unreadable();
+
+    const fieldId = global.field.id;
+    const applicable = selectField(
+      await catalog(context, { id: project, fieldId }),
+      projectRules(fieldId),
     );
-    if (!candidates.length)
-      return applicable.some(
-        (item) =>
-          item.id.startsWith("customfield_") &&
-          (typeof item.stableId !== "string" || !item.stableId.trim()),
-      )
-        ? { error: "field-unreadable" }
-        : {};
-    const candidate = candidates[0];
-    return candidates.length === 1 &&
-      candidate?.id === field.id &&
-      candidate.stableId === field.stableId &&
-      candidate.schema?.type === field.schema.type &&
-      candidate.schema.custom === field.schema.custom
-      ? { id: field.id }
-      : { error: "field-unresolved" };
+    return applicable.field ? { id: fieldId } : applicable;
   } catch {
-    return { error: "field-unreadable" };
+    return unreadable();
   }
 }
