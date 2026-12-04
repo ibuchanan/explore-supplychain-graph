@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import type { RetainedDocument } from "../src/exchange";
+import type { RetainedDocument } from "../../src/exchange";
 
 const state = vi.hoisted(() => ({
   records: new Map<string, { version: string; payload: unknown }>(),
@@ -72,7 +72,7 @@ vi.mock("@forge/kvs", async (original) => {
   };
 });
 
-import { exchangeStore } from "../src/exchange-storage";
+import { exchangeStore } from "../../src/exchange-storage";
 
 beforeEach(() => {
   state.records.clear();

@@ -92,15 +92,15 @@ prove cloud authorization, ingestion, or Search visibility.
 
 Use focused checks during development:
 
-| Command                                | Purpose                                                             |
-| -------------------------------------- | ------------------------------------------------------------------- |
-| `npm test -- test/publication.test.ts` | Run a focused local test file                                       |
-| `npm run typecheck`                    | TypeScript validation without emitting files                        |
-| `npm run lint`                         | Code, contract drift, formatting, Forge manifest, and static checks |
-| `npm run format:check`                 | Report formatting differences                                       |
-| `npm run format`                       | Apply repository formatting; review the resulting diff              |
-| `npm run lint:docs`                    | Markdown and spelling checks, separate from the main gate           |
-| `npm run size:check`                   | Build and check the configured 61 kB compressed size limit          |
+| Command                                            | Purpose                                                             |
+| -------------------------------------------------- | ------------------------------------------------------------------- |
+| `npm test -- test/publication/publication.test.ts` | Run a focused local test file                                       |
+| `npm run typecheck`                                | TypeScript validation without emitting files                        |
+| `npm run lint`                                     | Code, contract drift, formatting, Forge manifest, and static checks |
+| `npm run format:check`                             | Report formatting differences                                       |
+| `npm run format`                                   | Apply repository formatting; review the resulting diff              |
+| `npm run lint:docs`                                | Markdown and spelling checks, separate from the main gate           |
+| `npm run size:check`                               | Build and check the configured 61 kB compressed size limit          |
 
 `npm run lint` already includes formatting and typechecking; repeating every
 individual check is not necessary. Forge lint requires the CLI and may consult
@@ -118,7 +118,7 @@ npm run lint:check:contract
 
 The app-local generator in `scripts/` produces `src/generated/` types, policy,
 and standalone validators, including Frontmatter validation from
-`src/workdown-frontmatter.schema.json`. Do not hand-edit generated artifacts.
+`src/workdown/workdown-frontmatter.schema.json`. Do not hand-edit generated artifacts.
 The drift check is included in linting. Runtime validators are distinct from
 the OpenRPC meta-schema checks used by local contract tests.
 
@@ -291,7 +291,7 @@ npm run test:deployed:logs
 
 ### Run the disposable Epic sequence test separately
 
-`test/exchange-sequence.deployed.test.ts` is an explicitly opt-in Jira-write
+`test/exchange/exchange-sequence.deployed.test.ts` is an explicitly opt-in Jira-write
 scenario. It creates an Epic, edits its description, and restores the original
 description while checking concurrent sequence allocation. Restoration does not
 undo issue history, automation effects, or Exchange/graph state. The Epic is
@@ -364,7 +364,7 @@ retained sharing principal and delegates to the shared Exchange consumer.
 `exchange.status` reads source delivery progress; `publication.status` adds
 independent ingestion and notification status. Reads never schedule work.
 
-Run `npx vitest run test/retry-consumer.test.ts test/retry-trigger.test.ts`
+Run `npx vitest run test/exchange/retry-consumer.test.ts test/retry-trigger.test.ts`
 for controlled policy and trusted adapter checks, then `npm run check`.
 There are no real sleeps or background recovery sweep. Queue timing, retention,
 and offline principal behavior are not established by local tests. The consumer
@@ -375,12 +375,19 @@ checks. Do not introduce an authentication bypass or test-only public Command.
 
 ## Find implementation and historical evidence
 
-- `src/workdown*.ts`: Jira export, eligibility, description, and children.
+- `src/workdown/`: Jira export, eligibility, description, children, and validation.
+- `src/peer-connection/`: Peer Connection commands, storage, pagination, and
+  wire protocol helpers. `src/peer-handshake.ts` still coordinates the Peer
+  Connection lifecycle and Exchange delivery.
 - `src/adapters/jira/`: caller-bound Jira access and the Jira event trigger.
+- `src/exchange/`: Exchange registration, Jira-driven refresh, and Destination
+  withdrawal.
 - `src/exchange.ts`, `src/exchange-storage.ts`: loopback retention, version
   allocation, conditional publication acknowledgment, and destination reads.
 - `src/adapters/twg/`: graph ingestion, connector lifecycle, and deletion probe.
-- `src/publication.ts`: graph projection and internal notification dispatch.
+- `src/publication/`: graph projection, notification dispatch, and Destination
+  Automation webhook configuration and delivery. Destination stage progression
+  still lives in `src/exchange.ts`.
 - `src/rpc/openrpc.json`, `scripts/`, `src/rpc/generated/`: RPC contract source, generation,
   and generated runtime artifacts.
 - `test/`: local tests, opt-in deployed checks, and public example scenarios.

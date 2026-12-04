@@ -1,14 +1,14 @@
-import "./logging/audit-runtime";
+import "../logging/audit-runtime";
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
 import { createWebDispatcher } from "@forge-ahead/rpc";
 import fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
-import { runSync } from "../src/index";
-import { options } from "../src/rpc";
-import { descriptionText } from "../src/workdown-description";
-import { validateWorkdown } from "../src/workdown-validation";
+import { runSync } from "../../src/index";
+import { options } from "../../src/rpc";
+import { descriptionText } from "../../src/workdown/workdown-description";
+import { validateWorkdown } from "../../src/workdown/workdown-validation";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const epic = {
@@ -703,7 +703,7 @@ describe("workdown.export", () => {
       expect(response.result).toBe(
         readFileSync(
           new URL(
-            "./fixtures/workdown-export/epic-empty-description.workdown",
+            "../fixtures/workdown-export/epic-empty-description.workdown",
             import.meta.url,
           ),
           "utf8",
@@ -991,7 +991,7 @@ describe("workdown.export", () => {
     const a = JSON.parse(
       readFileSync(
         new URL(
-          "./fixtures/workdown-export/start-date-site-a.json",
+          "../fixtures/workdown-export/start-date-site-a.json",
           import.meta.url,
         ),
         "utf8",
@@ -1000,7 +1000,7 @@ describe("workdown.export", () => {
     const b = JSON.parse(
       readFileSync(
         new URL(
-          "./fixtures/workdown-export/start-date-site-b.json",
+          "../fixtures/workdown-export/start-date-site-b.json",
           import.meta.url,
         ),
         "utf8",
@@ -1388,7 +1388,7 @@ describe("workdown.export", () => {
   ])("rejects invalid produced Frontmatter: %s", async (from, to) => {
     const fixture = readFileSync(
       new URL(
-        "./fixtures/workdown-export/epic-empty-description.workdown",
+        "../fixtures/workdown-export/epic-empty-description.workdown",
         import.meta.url,
       ),
       "utf8",
@@ -1778,7 +1778,7 @@ describe("workdown.export", () => {
       const fixture = (extension: string) =>
         readFileSync(
           new URL(
-            `./fixtures/workdown-export/${name}.${extension}`,
+            `../fixtures/workdown-export/${name}.${extension}`,
             import.meta.url,
           ),
           "utf8",
@@ -1817,7 +1817,7 @@ describe("workdown.export", () => {
     expect(response.result).toBe(
       readFileSync(
         new URL(
-          "./fixtures/workdown-export/epic-plain-description.workdown",
+          "../fixtures/workdown-export/epic-plain-description.workdown",
           import.meta.url,
         ),
         "utf8",
@@ -1831,7 +1831,7 @@ describe("workdown.export", () => {
       id: 1,
       result: readFileSync(
         new URL(
-          "./fixtures/workdown-export/epic-empty-description.workdown",
+          "../fixtures/workdown-export/epic-empty-description.workdown",
           import.meta.url,
         ),
         "utf8",

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { exportWorkdown } from "../scripts/export-workdown.mjs";
+import { exportWorkdown } from "../../scripts/export-workdown.mjs";
 
 const env = {
   WORKDOWN_RPC_URL: "https://example.com/rpc",

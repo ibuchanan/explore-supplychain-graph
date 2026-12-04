@@ -11,7 +11,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@forge/api", () => ({
   getAppContext: () => ({ environmentType: state.environment }),
 }));
-vi.mock("../src/exchange-registry", () => ({
+vi.mock("../src/exchange/exchange-registry", () => ({
   registeredExchanges: async (cloudId: string) =>
     state.present
       ? [

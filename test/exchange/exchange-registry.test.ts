@@ -49,7 +49,7 @@ vi.mock("@forge/kvs", () => ({
 import {
   registeredExchanges,
   rememberExchange,
-} from "../src/exchange-registry";
+} from "../../src/exchange/exchange-registry";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const registration = {

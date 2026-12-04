@@ -17,7 +17,7 @@ vi.mock("@forge-ahead/logging", () => ({
     info: (...args: unknown[]) => state.log.push(args),
   }),
 }));
-vi.mock("../../../src/exchange-registry", () => ({
+vi.mock("../../../src/exchange/exchange-registry", () => ({
   registeredExchanges: async (site: string) => {
     state.scopes.push(site);
     return [

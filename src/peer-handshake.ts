@@ -19,7 +19,7 @@ import {
   revocationWindowMs,
   storePeerSecret,
   writeLifecycle,
-} from "./connection-storage";
+} from "./peer-connection/connection-storage";
 import {
   exchangeDocumentKey,
   type RetainedDocument,
@@ -45,8 +45,8 @@ import {
   sign,
   uuid,
   validKey,
-} from "./peer-wire";
-import { scheduleWithdrawal } from "./withdrawal";
+} from "./peer-connection/peer-wire";
+import { scheduleWithdrawal } from "./exchange/withdrawal";
 
 const windowMs = 600_000;
 const accepted = '{"outcome":"accepted","credentialGeneration":1}';

@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { createDeployedRpc, loadDeployedScenarios } from "./deployed-harness";
-import { createDeployedJira } from "./deployed-jira";
+import { createDeployedRpc, loadDeployedScenarios } from "../deployed-harness";
+import { createDeployedJira } from "../deployed-jira";
 
 it("allocates one next sequence for concurrent changed-content starts on a disposable Epic", async () => {
   const scenarios = loadDeployedScenarios();
@@ -33,7 +33,7 @@ it("allocates one next sequence for concurrent changed-content starts on a dispo
   });
   // Keep the identity locally for inspection/recovery, never in committed output.
   writeFileSync(
-    new URL("./exchange-sequence.local.json", import.meta.url),
+    new URL("../exchange-sequence.local.json", import.meta.url),
     JSON.stringify({ key: created.key, restoration: "pending" }, null, 2),
   );
   const call = createDeployedRpc();
@@ -107,7 +107,7 @@ it("allocates one next sequence for concurrent changed-content starts on a dispo
     restored = true;
     expect((await start()).updateSequenceNumber).toBe(3);
     writeFileSync(
-      new URL("./exchange-sequence.local.json", import.meta.url),
+      new URL("../exchange-sequence.local.json", import.meta.url),
       JSON.stringify(
         { key: created.key, restoration: "verified", sequences: [1, 2, 3] },
         null,

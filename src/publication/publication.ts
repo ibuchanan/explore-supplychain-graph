@@ -6,11 +6,11 @@ import type {
   Binding,
   PublicationNotification,
   RetainedDocument,
-} from "./exchange";
-import { classifyFailure, type IngestionFailure } from "./retry";
-import { validatePublicationNotification } from "./rpc/generated/validators.js";
+} from "../exchange";
+import { classifyFailure, type IngestionFailure } from "../retry";
+import { validatePublicationNotification } from "../rpc/generated/validators.js";
 
-export type { IngestionFailure } from "./retry";
+export type { IngestionFailure } from "../retry";
 export type NotificationResult = Result<
   "disabled" | "delivered",
   IngestionFailure

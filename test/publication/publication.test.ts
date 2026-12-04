@@ -4,11 +4,11 @@ import { expect, it } from "vitest";
 import {
   createGraphPublisher,
   createPublicationDispatcher,
-} from "../src/publication";
+} from "../../src/publication/publication";
 
 const workdown = readFileSync(
   new URL(
-    "./fixtures/workdown-export/epic-empty-description.workdown",
+    "../fixtures/workdown-export/epic-empty-description.workdown",
     import.meta.url,
   ),
   "utf8",

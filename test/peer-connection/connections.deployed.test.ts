@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { expect, it } from "vitest";
-import { outputValidators } from "../src/rpc/generated/validators.js";
-import { createDeployedRpc } from "./deployed-harness";
+import { outputValidators } from "../../src/rpc/generated/validators.js";
+import { createDeployedRpc } from "../deployed-harness";
 
 it("invites a disposable target, rejects import on the Source, and inspects the pending outgoing Connection", async () => {
   const call = createDeployedRpc();

@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { kvs, WhereConditions } from "@forge/kvs";
-import type { ExchangeRegistration } from "./exchange";
+import type { ExchangeRegistration } from "../exchange";
 
 const prefix = (cloudId: string) => `exchange-registration:${cloudId}:`;
 const registrationKey = (registration: ExchangeRegistration) =>

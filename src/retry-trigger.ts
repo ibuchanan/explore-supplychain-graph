@@ -3,12 +3,12 @@ import type { AsyncEvent } from "@forge/events";
 import { installation } from "./adapters/jira/jira";
 import { withJiraBudget } from "./adapters/jira/jira-budget";
 import { eventPrincipal } from "./adapters/jira/jira-event-adapter";
-import { registeredExchanges } from "./exchange-registry";
+import { registeredExchanges } from "./exchange/exchange-registry";
 import { withOperationalLogs } from "./logging/logging";
 import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import { retryPeerRevocation } from "./peer-handshake";
 import { exchange } from "./rpc";
-import { consumeWithdrawal } from "./withdrawal";
+import { consumeWithdrawal } from "./exchange/withdrawal";
 
 export const onRetry = (
   event: AsyncEvent,

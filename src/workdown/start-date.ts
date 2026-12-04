@@ -1,4 +1,4 @@
-import { type CommandContext, jiraGet } from "./adapters/jira/jira";
+import { type CommandContext, jiraGet } from "../adapters/jira/jira";
 
 type Field = {
   id: string;

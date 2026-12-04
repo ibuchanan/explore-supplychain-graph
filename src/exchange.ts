@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { parse } from "yaml";
 import type { CommandContext } from "./adapters/jira/jira";
-import type { NotificationResult } from "./publication";
+import type { NotificationResult } from "./publication/publication";
 import {
   classifyFailure,
   failureStatus,
@@ -16,7 +16,7 @@ import {
 } from "./retry";
 import type { Commands } from "./rpc/generated/contract";
 import { outputValidators } from "./rpc/generated/validators.js";
-import { validateWorkdown } from "./workdown-validation";
+import { validateWorkdown } from "./workdown/workdown-validation";
 
 export type StageStatus = Commands["exchange.status"]["result"]["delivery"];
 export type RetainedDocument = {

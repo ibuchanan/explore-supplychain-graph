@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { Filter, FilterConditions, kvs, WhereConditions } from "@forge/kvs";
-import type { Commands } from "./rpc/generated/contract";
+import type { Commands } from "../rpc/generated/contract";
 
 type Summary = Commands["connections.import"]["result"];
 export type ConnectionRecord = Omit<Summary, "invitationExpired"> & {

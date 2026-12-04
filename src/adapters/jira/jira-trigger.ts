@@ -1,6 +1,6 @@
 import { getAppContext } from "@forge/api";
-import { registeredExchanges } from "../../exchange-registry";
-import { createJiraEventHandler } from "../../jira-events";
+import { registeredExchanges } from "../../exchange/exchange-registry";
+import { createJiraEventHandler } from "../../exchange/jira-events";
 import { logger, withOperationalLogs } from "../../logging/logging";
 import { realPeerDeliveryEnabled } from "../../peer-delivery-config";
 import { exchange } from "../../rpc";

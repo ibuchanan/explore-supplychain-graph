@@ -58,7 +58,7 @@ It produced:
 This supports keeping the byte cap below the cited invocation and storage
 ceilings; it does not certify arbitrary HTTP metadata, every SDK wire envelope,
 TWG text acceptance at the cap, or cloud memory/runtime at the cap. Existing
-`test/exchange-storage.test.ts` independently round-trips a 256 KiB multibyte
+`test/exchange/exchange-storage.test.ts` independently round-trips a 256 KiB multibyte
 value through the local storage adapter. No new deployed boundary test ran.
 
 ## Remaining app-controlled risks

@@ -7,7 +7,7 @@ import {
   outputValidators,
 } from "../../src/rpc/generated/validators.js";
 import commands from "../../src/rpc/openrpc.json";
-import { validateWorkdown } from "../../src/workdown-validation";
+import { validateWorkdown } from "../../src/workdown/workdown-validation";
 import { validateOpenRpc } from "./openrpc";
 
 const fixture = (name: string) =>

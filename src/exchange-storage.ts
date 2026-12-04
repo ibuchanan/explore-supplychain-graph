@@ -1,7 +1,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Filter, FilterConditions, kvs } from "@forge/kvs";
 import type { ExchangeStore, RetainedDocument } from "./exchange";
-import { graphExternalId } from "./publication";
+import { graphExternalId } from "./publication/publication";
 
 export type DeliveryFence = { connection: string; revision: string };
 

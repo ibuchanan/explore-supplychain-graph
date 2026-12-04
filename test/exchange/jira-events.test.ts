@@ -5,12 +5,12 @@ import {
   createExchangeCommands,
   type ExchangeStore,
   type RetainedDocument,
-} from "../src/exchange";
-import { createJiraEventHandler } from "../src/jira-events";
+} from "../../src/exchange";
+import { createJiraEventHandler } from "../../src/exchange/jira-events";
 
 const workdown = readFileSync(
   new URL(
-    "./fixtures/workdown-export/epic-empty-description.workdown",
+    "../fixtures/workdown-export/epic-empty-description.workdown",
     import.meta.url,
   ),
   "utf8",

@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { getAppContext, webTrigger } from "@forge/api";
 import { err, ok } from "@forge-ahead/errors";
-import { authenticateAdmin, type CommandContext } from "./adapters/jira/jira";
+import { authenticateAdmin, type CommandContext } from "../adapters/jira/jira";
 import {
   openConnectionCursor,
   sealConnectionCursor,
@@ -18,8 +18,8 @@ import {
   isForgeEndpoint,
   localDescriptor,
   revokePeer,
-} from "./peer-handshake";
-import type { Commands } from "./rpc/generated/contract";
+} from "../peer-handshake";
+import type { Commands } from "../rpc/generated/contract";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invitationLifetime = 86_400_000;

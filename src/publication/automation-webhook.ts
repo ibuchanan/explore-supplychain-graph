@@ -1,15 +1,15 @@
 import { fetch } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { err, ok } from "@forge-ahead/errors";
-import type { CommandContext } from "./adapters/jira/jira";
-import { authorized } from "./connection-commands";
-import { readLifecycle } from "./connection-storage";
-import type { PublicationNotification } from "./exchange";
-import { uuid } from "./peer-wire";
+import type { CommandContext } from "../adapters/jira/jira";
+import { authorized } from "../peer-connection/connection-commands";
+import { readLifecycle } from "../peer-connection/connection-storage";
+import type { PublicationNotification } from "../exchange";
+import { uuid } from "../peer-connection/peer-wire";
 import type { NotificationResult } from "./publication";
-import { classifyFailure } from "./retry";
-import type { Commands } from "./rpc/generated/contract";
-import { inputValidators } from "./rpc/generated/validators.js";
+import { classifyFailure } from "../retry";
+import type { Commands } from "../rpc/generated/contract";
+import { inputValidators } from "../rpc/generated/validators.js";
 
 type Configuration = NonNullable<
   Commands["webhooks.set"]["params"]["configuration"]

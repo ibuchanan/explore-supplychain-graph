@@ -231,7 +231,7 @@ Actual cross-installation delivery remains unverified and is not enabled.
 ### Disposable Epic sequence scenario — 2026-11-19
 
 The user authorized a disposable test Epic for controlled description changes
-and restoration. Added `test/exchange-sequence.deployed.test.ts`, using the
+and restoration. Added `test/exchange/exchange-sequence.deployed.test.ts`, using the
 existing validated scenarios and shared deployed RPC helper. It derives the
 project/Epic type from the configured successful company-managed example and
 uses synthetic descriptions only. No production Command or bypass was added.

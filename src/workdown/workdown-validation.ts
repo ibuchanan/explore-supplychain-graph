@@ -1,5 +1,5 @@
 import { isAlias, isMap, isScalar, isSeq, parseDocument, visit } from "yaml";
-import { validateFrontmatter } from "./generated/frontmatter.js";
+import { validateFrontmatter } from "../generated/frontmatter.js";
 import { childrenTable } from "./workdown-children";
 
 export function validateWorkdown(text: unknown): boolean {

@@ -5,8 +5,8 @@ import {
   createExchangeCommands,
   type ExchangeStore,
   type RetainedDocument,
-} from "../src/exchange";
-import type { IngestionFailure } from "../src/retry";
+} from "../../src/exchange";
+import type { IngestionFailure } from "../../src/retry";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const document = `ari:cloud:jira:${cloudId}:issue/10042`;
@@ -25,7 +25,7 @@ const params = {
 const read = { connection: params.connection, document };
 const workdown = readFileSync(
   new URL(
-    "./fixtures/workdown-export/epic-empty-description.workdown",
+    "../fixtures/workdown-export/epic-empty-description.workdown",
     import.meta.url,
   ),
   "utf8",

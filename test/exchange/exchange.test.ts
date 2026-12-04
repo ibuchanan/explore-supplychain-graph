@@ -7,12 +7,12 @@ import {
   createLoopbackReceiver,
   type ExchangeStore,
   type RetainedDocument,
-} from "../src/exchange";
-import { options } from "../src/rpc";
+} from "../../src/exchange";
+import { options } from "../../src/rpc";
 
 const workdown = readFileSync(
   new URL(
-    "./fixtures/workdown-export/epic-empty-description.workdown",
+    "../fixtures/workdown-export/epic-empty-description.workdown",
     import.meta.url,
   ),
   "utf8",

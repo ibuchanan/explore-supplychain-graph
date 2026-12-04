@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
-import { onJiraChange } from "../src/adapters/jira/jira-trigger";
-import { onPeer, runSync } from "../src/index";
-import { onRetry } from "../src/retry-trigger";
+import { onJiraChange } from "../../src/adapters/jira/jira-trigger";
+import { onPeer, runSync } from "../../src/index";
+import { onRetry } from "../../src/retry-trigger";
 
-vi.mock("../src/adapters/jira/jira-event-adapter", () => ({
+vi.mock("../../src/adapters/jira/jira-event-adapter", () => ({
   eventPrincipal: (accountId: string) => ({
     accountId,
     authorization: async (path: string) =>
@@ -17,7 +17,7 @@ const transferDocument = `ari:cloud:jira:11111111-1111-4111-8111-111111111111:is
 const transferWorkdown = () =>
   readFileSync(
     new URL(
-      "./fixtures/workdown-export/epic-empty-description.workdown",
+      "../fixtures/workdown-export/epic-empty-description.workdown",
       import.meta.url,
     ),
     "utf8",
@@ -281,7 +281,7 @@ it("reads retained Workdown locally on an enabled incoming Peer Connection", asy
   const document = `ari:cloud:jira:${sourceCloud}:issue/10042`;
   const workdown = readFileSync(
     new URL(
-      "./fixtures/workdown-export/epic-empty-description.workdown",
+      "../fixtures/workdown-export/epic-empty-description.workdown",
       import.meta.url,
     ),
     "utf8",

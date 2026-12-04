@@ -1,4 +1,4 @@
-import type { ExchangeRegistration } from "./exchange";
+import type { ExchangeRegistration } from "../exchange";
 
 type Dependencies = {
   registrations: (cloudId: string) => Promise<ExchangeRegistration[]>;

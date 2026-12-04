@@ -11,7 +11,7 @@ const artifacts = generateContract(
 );
 const ajv = new Ajv({ code: { source: true, esm: true } });
 const schema = JSON.parse(
-  readFileSync("src/workdown-frontmatter.schema.json", "utf8"),
+  readFileSync("src/workdown/workdown-frontmatter.schema.json", "utf8"),
 );
 const frontmatter = standaloneCode(ajv, {
   validateFrontmatter: ajv.addSchema(schema).getSchema(schema.$id).schema.$id,
