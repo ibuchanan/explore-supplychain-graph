@@ -201,6 +201,7 @@ describe("LogViewer", () => {
     });
     const { LogViewer } = await import("../src/log-viewer");
 
+    vi.setSystemTime(new Date("2026-11-23T16:45:00.000Z"));
     render(<LogViewer />);
 
     expect(screen.getByRole("status").textContent).toBe("Loading logs");

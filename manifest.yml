@@ -1,7 +1,7 @@
 modules:
   jira:adminPage:
     - key: workdown-logs
-      title: Workdown logs
+      title: Workdown admin
       resource: log-viewer
       render: native
       resolver:

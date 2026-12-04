@@ -1,11 +1,77 @@
-import api, { assumeTrustedRoute } from "@forge/api";
+import { randomUUID } from "node:crypto";
+import api, { assumeTrustedRoute, getAppContext } from "@forge/api";
 import Resolver from "@forge/resolver";
+import { createWebDispatcher } from "@forge-ahead/rpc";
+import { bridgeAudit } from "./audit";
 import type { Commands } from "./generated/contract";
-import { installation } from "./jira";
+import { authenticateAdmin, installation } from "./jira";
 import { withJiraBudget } from "./jira-budget";
 import { listLogs } from "./logs";
+import { options } from "./rpc";
 
 const resolver = new Resolver();
+const peerCommands = [
+  "connections.list",
+  "connections.invite",
+  "connections.import",
+  "connections.accept",
+  "connections.revoke",
+] as const;
+const dispatcher = createWebDispatcher(options, { requireAudit: true });
+
+for (const method of [...peerCommands, "connections.siteDetails"] as const) {
+  resolver.define(method, async ({ payload, context }) =>
+    withJiraBudget(async () => {
+      try {
+        const site = installation({
+          installContext: context["installContext"],
+        });
+        const accountId: unknown = context["accountId"];
+        if (
+          !site ||
+          site.cloudId !== context["cloudId"] ||
+          typeof accountId !== "string" ||
+          !accountId.trim()
+        )
+          return { ok: false, code: -32001 };
+        const verified = await authenticateAdmin(
+          (path, signal) =>
+            api
+              .asUser()
+              .requestJira(assumeTrustedRoute(`/rest/api/3/${path}`), {
+                headers: { Accept: "application/json" },
+                signal,
+              }),
+          site,
+        );
+        if (
+          verified.kind !== "authenticated" ||
+          verified.principal.accountId !== accountId
+        )
+          return { ok: false, code: -32001 };
+        if (method === "connections.siteDetails") {
+          return {
+            ok: true,
+            result: {
+              cloudId: site.cloudId,
+              environmentId: getAppContext().environmentAri.environmentId,
+            },
+          };
+        }
+        const result = await dispatcher.dispatch(
+          { jsonrpc: "2.0", id: randomUUID(), method, params: payload },
+          { installation: site, principal: verified.principal },
+          bridgeAudit(site, verified.principal.accountId),
+        );
+        return "error" in result
+          ? { ok: false, code: result.error.code }
+          : { ok: true, result: result.result };
+      } catch {
+        return { ok: false, code: -32603 };
+      }
+    }),
+  );
+}
 resolver.define<Commands["logs.list"]["params"]>(
   "logs.list",
   async ({ payload, context }) =>

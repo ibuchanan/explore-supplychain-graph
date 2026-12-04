@@ -95,7 +95,7 @@ One person may fill several roles; record which permissions were actually used.
 | Organization/site admin            | Prepare the approved development installation and graph connector; confirm the correct site |
 | RPC operator/Jira admin            | Run approved read/export checks and capture sanitized command results                       |
 | Destination process owner          | Define the useful local action and own the future automation rule                           |
-| Jira global admin                  | Inspect the Workdown logs page; ordinary end users do not have log access                   |
+| Jira global admin                  | Inspect **Workdown admin → Logs**; ordinary end users do not have log access                |
 | Participant/observer               | Assess usefulness and comprehension; record outcomes and questions                          |
 
 Before the meeting:
@@ -188,7 +188,7 @@ update the source Epic to regenerate the snapshot; compare retained content
 and sequences, then check Search separately. Do not require a specific
 sequence increment or immediate indexing. Read-only export is not refresh.
 
-As a Jira global admin, open **Workdown logs** in the app's Jira administration
+As a Jira global admin, open **Workdown admin → Logs** in the app's Jira administration
 navigation. The current UI defaults to **Operational**, newest first, for a
 fixed last-hour window. Select **Audit**, open an event's details, then use
 **Refresh** to get a new time window. Use **Load more** only if available.

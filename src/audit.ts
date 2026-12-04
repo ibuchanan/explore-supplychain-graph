@@ -1,7 +1,9 @@
+import { randomUUID } from "node:crypto";
+import type { DispatchAudit } from "@forge-ahead/rpc";
 import type { WebtriggerOptions } from "@forge-ahead/rpc/webtrigger";
-import { persistEvent, runtimeIdentity } from "./log-events";
 import { webPolicy } from "./generated/policy";
 import type { CommandContext, Installation, Principal } from "./jira";
+import { persistEvent, runtimeIdentity } from "./log-events";
 
 const reasons = new Set([
   "authenticated",
@@ -80,3 +82,46 @@ export const audit: AuditPort = {
     await persistEvent("audit", record);
   },
 };
+
+// The caller passes only an account ID verified against the Forge session.
+export function bridgeAudit(
+  installation: Installation,
+  accountId: string,
+): DispatchAudit {
+  const correlationId = randomUUID();
+  return {
+    async emit(phase, reason, method) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          audit.publish({
+            specversion: "1.0",
+            id: randomUUID(),
+            source: audit.source,
+            type: `com.forge-ahead.rpc.${phase}`,
+            time: new Date().toISOString(),
+            data: {
+              ...audit.identity(installation),
+              correlationId,
+              reason,
+              accountId,
+              ...(method ? { method } : {}),
+            },
+          }),
+          new Promise<never>((_, reject) => {
+            timer = setTimeout(
+              () => reject(new Error("Audit timeout")),
+              audit.timeoutMs,
+            );
+          }),
+        ]);
+        return true;
+      } catch {
+        audit.onFailure(phase);
+        return false;
+      } finally {
+        clearTimeout(timer);
+      }
+    },
+  };
+}

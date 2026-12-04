@@ -334,3 +334,79 @@ without expanding this proof surface into an operations product.
 - `manifest.yml` (current modules and permissions)
 - `.agents/skills/to-ui-spec/references/about-atlassian-design-system.md`
 - `UI_SPEC.md` (approved by the user on 2026-11-23)
+
+---
+
+## Ticket 48: Peer Connection wizard
+
+**Status:** Approved by the user on 2026-12-03.
+
+### Strategy & scope
+
+- **Goal:** A Jira Site Admin can set up, inspect, and revoke directional
+  Peer Connections without leaving the app's Jira admin page.
+- **Posture and placement:** Transient configuration on the existing Forge
+  Jira admin page, renamed **Workdown admin**. Use UI Kit with **Connectors**
+  and **Logs** tabs, defaulting to Connectors. Preserve the existing read-only
+  Logs view, including its Audit and Operational tabs.
+- **Vocabulary:** **Connectors** and **Add connector** are UI labels only.
+  The only type in this slice is **Peer Connection**. No Log sink row,
+  type picker, or settings. No webhook settings or Exchange initiation.
+
+### Structure & flow
+
+1. **Connectors** shows **Add connector**, copyable local **Site details**
+   (Jira cloud ID and Forge environment ID), and the Peer Connection list.
+   Site details come from trusted installation context and do not contain
+   credentials. Never substitute a site URL for either ID.
+2. **Add connector** opens the Peer Connection wizard directly. Choose
+   **Invite to send** or **Import invitation to receive**, then select **Next**.
+   Explain that sharing is one way; sharing back needs a separate Connection.
+3. **Invite to send:** Paste the Destination's two IDs and select **Authorize**.
+   `connections.invite` creates a pending outgoing Connection. Offer
+   **Copy invitation** and explain that the bundle must be shared privately
+   with the Destination Site Admin. Keep it only in the open wizard; never
+   display the raw bundle, log it, or re-open it from the list. If lost,
+   revoke the pending Connection and create a new invitation.
+4. **Import invitation to receive:** Paste the bundle into a masked input and
+   select **Import**. `connections.import` records a pending incoming Connection;
+   it does not contact the Source. Clear the input after the attempt or when
+   leaving the step; never echo it in validation or errors. Review the pending
+   row and explicitly select **Accept** to call `connections.accept`.
+5. **List:** Show **Peer site**, **Direction** (Send/Receive), **Local status**,
+   and **Actions**. Use the peer cloud ID as the available site identifier;
+   do not invent display names or imply an imported identity is verified.
+   Show Pending, Active, and Revoked, with expiry and unconfirmed acceptance
+   or readiness flags where applicable. **Accept** appears only on eligible
+   incoming rows. **Revoke** on pending or active rows opens confirmation:
+   it ends local sharing, and peer acknowledgment and content withdrawal are
+   separate outcomes. After actions, refresh from the backend rather than
+   claiming success from an optimistic local state. Provide **Refresh** and
+   **Load more** when `connections.list` returns a continuation.
+6. **Details:** Show available Connection and peer IDs, pending invitation
+   expiry, and applicable revocation notification and withdrawal progress.
+   Distinguish unknown cleanup and unacknowledged revocation from success.
+   Never show endpoints, credentials, or raw request/response data.
+
+### State matrix and edge cases
+
+| State | Behavior |
+| --- | --- |
+| Ideal | Show the paginated list and applicable actions; retain the Logs view. |
+| Empty | Explain that no Peer Connections exist; offer **Add connector**. |
+| Loading | Show loading feedback; disable repeat submissions while an action is in progress. Never render an unresolved request as an empty list. |
+| Error | Show a safe message. Distinguish authorization denial from invalid input or transient failure. On a failed list refresh or next-page request, preserve already displayed rows and allow retry. If a mutation's result is uncertain, refresh before offering another attempt; never silently replay it. |
+
+- Keep full UUIDs available in details and actions reachable at narrow widths.
+  Label inputs and copy controls for keyboard and assistive-technology use;
+  announce copy failures and never equate a failed copy with a failed invite.
+- Reuse the approved Command contracts via Forge Bridge. Require verified
+  local Site Admin authorization at the backend, not just in the UI.
+  No new public Command, authentication bypass, or scope/egress expansion.
+- **Implementation gate:** Approve this section of `UI_SPEC.md` before TDD.
+  Use the ticket's approved seams, run `npm run check`, and distinguish local
+  tests from any installed walkthrough. In particular, verify clipboard
+  writes in the installed Forge renderer before relying on invitation handoff;
+  the local UI test uses a stubbed browser clipboard. If copying is blocked,
+  do not expose the raw invitation as a fallback. Deployment, installation,
+  and live mutations require separate approval.

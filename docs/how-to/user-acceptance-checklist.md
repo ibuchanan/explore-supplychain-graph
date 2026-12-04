@@ -156,7 +156,7 @@ exists today. Use the named parameters in the
       does not itself refresh; regeneration reads the new snapshot. Record
       source edit, retained/publication sequences, and Search observations
       separately. Do not require a fixed sequence increment or immediate Search.
-- [ ] **G4 — Admin log visibility.** A Jira global admin opens **Workdown logs**.
+- [ ] **G4 — Admin log visibility.** A Jira global admin opens **Workdown admin → Logs**.
       Expected: **Operational** is selected initially; **Audit** is available;
       rows are newest first within the displayed last-hour UTC window. Open an
       event to inspect **Log event details**. Record relevant event IDs,
