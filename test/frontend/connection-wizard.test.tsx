@@ -72,7 +72,7 @@ vi.mock("@forge/react", () => {
   };
 });
 
-import { ConnectionWizard } from "../src/connection-wizard";
+import { ConnectionWizard } from "../../src/frontend/connection-wizard";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const environmentId = "00000000-0000-4000-8000-000000000002";

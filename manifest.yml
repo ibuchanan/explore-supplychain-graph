@@ -69,7 +69,7 @@ modules:
       handler: index.runAsync
 resources:
   - key: log-viewer
-    path: src/frontend.tsx
+    path: src/frontend/index.tsx
 permissions:
   scopes:
     storage:app: {}

@@ -199,7 +199,7 @@ describe("LogViewer", () => {
         order: "newest-first",
       },
     });
-    const { LogViewer } = await import("../../src/logging/log-viewer");
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     vi.setSystemTime(new Date("2026-11-23T16:45:00.000Z"));
     render(<LogViewer />);
@@ -254,7 +254,7 @@ describe("LogViewer", () => {
         ok: true,
         page: { kind: "operational", events: [], order: "newest-first" },
       });
-    const { LogViewer } = await import("../../src/logging/log-viewer");
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
     render(<LogViewer />);
     await screen.findByText(
       "No events in this batch. More events can be checked.",
@@ -294,7 +294,7 @@ describe("LogViewer", () => {
           nextCursor: "b",
         },
       });
-    const { LogViewer } = await import("../../src/logging/log-viewer");
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
     render(<LogViewer />);
     fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
     await screen.findByText(
@@ -317,7 +317,7 @@ describe("LogViewer", () => {
         order: "newest-first",
       },
     });
-    const { LogViewer } = await import("../../src/logging/log-viewer");
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);
     const preview = await screen.findByText(JSON.stringify(event));
@@ -385,7 +385,7 @@ describe("LogViewer", () => {
         ok: true,
         page: { kind: "audit", events: [auditEvent], order: "newest-first" },
       });
-    const { LogViewer } = await import("../../src/logging/log-viewer");
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);
     await screen.findByText("2026-11-23T16:30:00.000Z");
@@ -429,7 +429,7 @@ describe("LogViewer", () => {
           order: "newest-first",
         },
       });
-    const { LogViewer } = await import("../../src/logging/log-viewer");
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);
     await screen.findByText("2026-11-23T16:30:00.000Z");
@@ -463,7 +463,7 @@ describe("LogViewer", () => {
         ok: true,
         page: { kind: "operational", events: [], order: "newest-first" },
       });
-    const { LogViewer } = await import("../../src/logging/log-viewer");
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);
     await screen.findByText("2026-11-23T16:30:00.000Z");
@@ -499,7 +499,7 @@ describe("LogViewer", () => {
         ok: true,
         page: { kind: "audit", events: [], order: "newest-first" },
       });
-    const { LogViewer } = await import("../../src/logging/log-viewer");
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);
     fireEvent.click(screen.getByRole("tab", { name: "Audit" }));
@@ -531,7 +531,7 @@ describe("LogViewer", () => {
       })
       .mockResolvedValueOnce({ ok: false, error: "logs-unavailable" })
       .mockResolvedValueOnce({ ok: false, error: "forbidden" });
-    const { LogViewer } = await import("../../src/logging/log-viewer");
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);
     await screen.findByText("2026-11-23T16:30:00.000Z");
