@@ -1167,6 +1167,96 @@ describe("workdown.export", () => {
       ).error.code,
     ).toBe(-32004);
   });
+  describe("catalog pagination", () => {
+    async function expectUnreadablePage(first: unknown, second?: unknown) {
+      const offsets: string[] = [];
+      const serverInfo = vi.fn(() =>
+        Response.json({ baseUrl: "https://source.example.com" }),
+      );
+      const response = await call(epic, undefined, 200, [], cloudId, (url) => {
+        if (url.pathname.endsWith("/serverInfo")) return serverInfo();
+        if (!url.pathname.endsWith("/field/search")) return undefined;
+        expect(url.searchParams.get("expand")).toBe("stableId");
+        expect(url.searchParams.get("maxResults")).toBe("100");
+        offsets.push(url.searchParams.get("startAt") ?? "missing");
+        if (offsets.length === 1) return Response.json(first);
+        if (offsets.length === 2 && second !== undefined)
+          return Response.json(second);
+        throw new Error("Unexpected catalog page request");
+      });
+      expect(response).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        error: { code: -32004, message: "Field unreadable" },
+      });
+      expect(offsets).toEqual(second === undefined ? ["0"] : ["0", "1"]);
+      expect(serverInfo).not.toHaveBeenCalled();
+    }
+
+    const first = { startAt: 0, total: 2, isLast: false, values: [startField] };
+    it.each([
+      ["a changed total", { total: 3, values: [{ id: "summary" }] }],
+      [
+        "a duplicate ID",
+        { values: [{ ...startField, stableId: "sfid:other" }] },
+      ],
+      [
+        "more rows than declared",
+        { values: [{ id: "summary" }, { id: "status" }] },
+      ],
+      ["a non-final page at the total", { isLast: false }],
+    ] as const)(
+      "rejects %s after a valid first page",
+      async (_label, change) => {
+        await expectUnreadablePage(first, {
+          startAt: 1,
+          total: 2,
+          isLast: true,
+          values: [{ id: "summary" }],
+          ...change,
+        });
+      },
+    );
+
+    it.each([
+      ["fractional total", { total: 0.5 }],
+      ["negative total", { total: -1 }],
+      ["non-array rows", { values: {} }],
+      ["non-boolean terminal marker", { isLast: "true" }],
+      ["null row", { values: [null] }],
+      ["non-string field ID", { values: [{ id: 1 }] }],
+      ["custom field without schema", { values: [{ id: "customfield_1" }] }],
+      [
+        "system field with invalid schema",
+        { values: [{ id: "summary", schema: {} }] },
+      ],
+    ] as const)("rejects a page with %s", async (_label, change) => {
+      await expectUnreadablePage({ ...first, ...change });
+    });
+
+    it("rejects duplicate IDs within a page regardless of their position", async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.uniqueArray(fc.nat(), { minLength: 1, maxLength: 8 }),
+          fc.nat(),
+          async (ids, index) => {
+            const fields = ids.map((id) => ({ id: `system_${id}` }));
+            fields.splice(
+              index % (fields.length + 1),
+              0,
+              fields.slice(index % fields.length)[0] as (typeof fields)[number],
+            );
+            await expectUnreadablePage({
+              startAt: 0,
+              total: fields.length,
+              isLast: true,
+              values: fields,
+            });
+          },
+        ),
+      );
+    });
+  });
   it.each([null, ""])("omits a readable unset Start date %j", async (value) => {
     const response = await call(
       { ...epic, fields: { ...epic.fields, [startField.id]: value } },

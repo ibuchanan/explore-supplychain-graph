@@ -10,55 +10,69 @@ type Resolution = {
   error?: "field-unreadable" | "field-unresolved";
 };
 
+type CatalogPage = {
+  startAt: number;
+  total: number;
+  isLast: boolean;
+  values: Field[];
+};
+
+function decodeCatalogPage(
+  body: unknown,
+  offset: number,
+  expectedTotal: number | undefined,
+): CatalogPage | undefined {
+  const page = body as CatalogPage | null;
+  if (
+    !page ||
+    page.startAt !== offset ||
+    !Number.isInteger(page.total) ||
+    page.total < 0 ||
+    page.total !== (expectedTotal ?? page.total) ||
+    !Array.isArray(page.values) ||
+    typeof page.isLast !== "boolean"
+  )
+    return undefined;
+
+  const end = offset + page.values.length;
+  // A final page must reach the total exactly; any other page must advance.
+  const validProgress = page.isLast
+    ? end === page.total
+    : end > offset && end < page.total;
+  return validProgress ? page : undefined;
+}
+
+function isCatalogField(field: Field | null): field is Field {
+  if (!field || typeof field.id !== "string") return false;
+  if (field.schema === undefined) return !field.id.startsWith("customfield_");
+  return typeof field.schema?.type === "string";
+}
+
 async function catalog(
   context: CommandContext,
   project?: { id: string; fieldId: string },
 ): Promise<Field[] | undefined> {
-  const fields: Field[] = [];
+  const fields = new Map<string, Field>();
+  const scope = project
+    ? `&projectIds=${encodeURIComponent(project.id)}&id=${encodeURIComponent(project.fieldId)}`
+    : "";
   let total: number | undefined;
   // Bound pathological or changing catalogs; never return a partial mapping.
   for (let page = 0; page < 1000; page++) {
     const response = await jiraGet(
       context.installation,
       context.principal.authorization,
-      `field/search?expand=stableId&startAt=${fields.length}&maxResults=100${project ? `&projectIds=${encodeURIComponent(project.id)}&id=${encodeURIComponent(project.fieldId)}` : ""}`,
+      `field/search?expand=stableId&startAt=${fields.size}&maxResults=100${scope}`,
     );
-    if (!response.ok) return;
-    const data = (await response.json()) as {
-      startAt: number;
-      total: number;
-      isLast: boolean;
-      values: Field[];
-    };
-    if (
-      !Number.isInteger(data.total) ||
-      data.total < 0 ||
-      data.startAt !== fields.length ||
-      !Array.isArray(data.values) ||
-      typeof data.isLast !== "boolean" ||
-      (total !== undefined && total !== data.total)
-    )
-      return;
-    total = data.total;
-    if (
-      data.values.some(
-        (field) =>
-          !field ||
-          typeof field.id !== "string" ||
-          ((field.id.startsWith("customfield_") ||
-            field.schema !== undefined) &&
-            (!field.schema || typeof field.schema.type !== "string")),
-      )
-    )
-      return;
-    fields.push(...data.values);
-    if (
-      new Set(fields.map((field) => field.id)).size !== fields.length ||
-      fields.length > total
-    )
-      return;
-    if (data.isLast) return fields.length === total ? fields : undefined;
-    if (!data.values.length || fields.length >= total) return;
+    if (!response.ok) return undefined;
+    const data = decodeCatalogPage(await response.json(), fields.size, total);
+    if (!data) return undefined;
+    total ??= data.total;
+    for (const field of data.values) {
+      if (!isCatalogField(field) || fields.has(field.id)) return undefined;
+      fields.set(field.id, field);
+    }
+    if (data.isLast) return [...fields.values()];
   }
   return undefined;
 }
