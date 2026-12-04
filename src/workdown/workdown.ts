@@ -1,4 +1,4 @@
-import { err, ok } from "@forge-ahead/errors";
+import { err, ok, type Result } from "@forge-ahead/errors";
 import { type CommandContext, jiraGet } from "../adapters/jira/jira";
 import { checkJiraDeadline } from "../adapters/jira/jira-budget";
 import type { HandlerMap } from "../rpc/generated/contract";
@@ -21,6 +21,8 @@ type Epic = {
     updated: string;
     issuetype: { name: string; hierarchyLevel: number };
     description: unknown;
+    security?: unknown;
+    project?: { simplified?: unknown; id?: unknown } | null;
     status?: { name: string; statusCategory?: { key: string } } | null;
     resolution?: { name: string } | null;
     priority?: { name: string } | null;
@@ -31,44 +33,57 @@ type Epic = {
   };
 };
 
+const jiraTimestamp =
+  /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(Z|[+-]\d{2}:?\d{2})$/;
+const calendarDay = /^\d{4}-\d{2}-\d{2}$/;
+
+const isNonblank = (value: unknown) =>
+  typeof value === "string" && !!value.trim();
+const hasDisplayName = (value: unknown) =>
+  value !== null &&
+  typeof value === "object" &&
+  "name" in value &&
+  typeof value.name === "string";
+const isLabelList = (value: unknown) =>
+  Array.isArray(value) && value.every(isNonblank);
+
+function isCalendarDay(value: string): boolean {
+  if (!calendarDay.test(value)) return false;
+  const date = new Date(value);
+  return (
+    Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value
+  );
+}
+
+const isCreatedTimestamp = (value: string) =>
+  jiraTimestamp.test(value) &&
+  Number.isFinite(Date.parse(value)) &&
+  isCalendarDay(value.slice(0, 10));
+
+const optionalDate =
+  (validate: (value: string) => boolean) => (value: unknown) =>
+    typeof value === "string" && (value === "" || validate(value));
+
+type ScalarRule = readonly [keyof Epic["fields"], (value: unknown) => boolean];
+
+const scalarRules: readonly ScalarRule[] = [
+  ["status", hasDisplayName],
+  ["resolution", hasDisplayName],
+  ["priority", hasDisplayName],
+  ["labels", isLabelList],
+  ["created", optionalDate(isCreatedTimestamp)],
+  ["duedate", optionalDate(isCalendarDay)],
+];
+
 function validScalars(fields: Epic["fields"]): boolean {
-  const name = (value: unknown) => typeof value === "string" && !!value.trim();
-  for (const key of ["status", "resolution", "priority"] as const) {
-    const value = fields[key];
-    if (
-      value !== null &&
-      (!value || typeof value !== "object" || typeof value.name !== "string")
-    )
-      return false;
-  }
-  if (fields.status?.statusCategory && !name(fields.status.statusCategory.key))
-    return false;
   if (
-    fields.labels !== null &&
-    (!Array.isArray(fields.labels) || !fields.labels.every(name))
+    !scalarRules.every(
+      ([key, validate]) => fields[key] === null || validate(fields[key]),
+    )
   )
     return false;
-  for (const key of ["created", "duedate"] as const) {
-    const value = fields[key];
-    if (value === null || value === "") continue;
-    if (typeof value !== "string" || !Number.isFinite(Date.parse(value)))
-      return false;
-    const day = value.slice(0, 10);
-    if (
-      !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
-      new Date(day).toISOString().slice(0, 10) !== day ||
-      (key === "duedate" && value !== day)
-    )
-      return false;
-    if (
-      key === "created" &&
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(Z|[+-]\d{2}:?\d{2})$/.test(
-        value,
-      )
-    )
-      return false;
-  }
-  return true;
+  const category = fields.status?.statusCategory;
+  return !category || isNonblank(category.key);
 }
 
 function scalarFields(fields: Epic["fields"]): string[] {
@@ -99,122 +114,183 @@ function scalarFields(fields: Epic["fields"]): string[] {
   return result;
 }
 
-export const exportWorkdown: HandlerMap<
-  CommandContext,
-  string
->["workdown.export"] = async (params, context) => {
-  const { installation, principal } = context;
-  if (!params.issue.trim()) return err("invalid-params");
-  let issue: Epic;
+type ReadFailure =
+  | "eligibility-undetermined"
+  | "forbidden"
+  | "field-unreadable";
+type ReadPolicy = {
+  fallback: ReadFailure;
+  statuses?: ReadonlyMap<number, ReadFailure>;
+};
+
+const fieldRead: ReadPolicy = { fallback: "field-unreadable" };
+const subjectRead: ReadPolicy = {
+  fallback: "eligibility-undetermined",
+  statuses: new Map([
+    [401, "forbidden"],
+    [403, "forbidden"],
+    [404, "forbidden"],
+  ]),
+};
+
+async function readJiraJson<T>(
+  { installation, principal }: CommandContext,
+  path: string | (() => string),
+  policy: ReadPolicy,
+  decode: (body: unknown) => Result<T, ReadFailure>,
+): Promise<Result<T, ReadFailure>> {
   try {
     const response = await jiraGet(
       installation,
       principal.authorization,
-      `issue/${encodeURIComponent(params.issue)}?fields=summary,issuetype,updated,description,status,resolution,priority,labels,created,duedate,project,security&failFast=true`,
+      typeof path === "string" ? path : path(),
     );
-    if ([401, 403, 404].includes(response.status)) return err("forbidden");
-    if (!response.ok) return err("eligibility-undetermined");
-    issue = (await response.json()) as Epic;
-    if (!issue?.fields || typeof issue.fields !== "object")
-      return err("eligibility-undetermined");
+    const failure = policy.statuses?.get(response.status);
+    if (failure) return err(failure);
+    if (!response.ok) return err(policy.fallback);
+    return decode(await response.json());
   } catch {
-    return err("eligibility-undetermined");
+    return err(policy.fallback);
   }
-  if (issue.fields.issuetype.hierarchyLevel !== 1)
-    return err("profile-mismatch");
-  const security = issue.fields["security"];
-  if (
-    security &&
+}
+
+const requiredFields = [
+  "status",
+  "resolution",
+  "priority",
+  "labels",
+  "created",
+  "duedate",
+  "project",
+] as const;
+
+function hasSecurityId(security: unknown): boolean {
+  return (
+    !!security &&
     typeof security === "object" &&
     "id" in security &&
     typeof security.id === "string" &&
     /^\d+$/.test(security.id)
-  )
-    return err("issue-ineligible");
-  if (!Object.hasOwn(issue.fields, "security") || security !== null)
-    return err("eligibility-undetermined");
-  if (
-    [
-      "status",
-      "resolution",
-      "priority",
-      "labels",
-      "created",
-      "duedate",
-      "project",
-    ].some((key) => !Object.hasOwn(issue.fields, key))
-  )
-    return err("field-unreadable");
-  // Only classic projects have observed secured-item detection; next-gen remains gated.
-  const project = issue.fields["project"] as { simplified?: unknown } | null;
-  if (project?.simplified !== false) return err("eligibility-undetermined");
-  if (!validScalars(issue.fields)) return err("field-unreadable");
-  const mapping = await resolveStartDate(
-    context,
-    (issue.fields["project"] as { id?: unknown } | undefined)?.id,
   );
+}
+
+type EligibilityRule = readonly [
+  (fields: Epic["fields"]) => boolean,
+  (
+    | "profile-mismatch"
+    | "issue-ineligible"
+    | "eligibility-undetermined"
+    | "field-unreadable"
+  ),
+];
+
+// First failure wins: do not read downstream Jira data until eligibility is known.
+const eligibilityRules: readonly EligibilityRule[] = [
+  [(fields) => fields.issuetype.hierarchyLevel !== 1, "profile-mismatch"],
+  [(fields) => hasSecurityId(fields.security), "issue-ineligible"],
+  [
+    (fields) => !Object.hasOwn(fields, "security") || fields.security !== null,
+    "eligibility-undetermined",
+  ],
+  [
+    (fields) => requiredFields.some((key) => !Object.hasOwn(fields, key)),
+    "field-unreadable",
+  ],
+  // Only classic projects have observed secured-item detection.
+  [
+    (fields) => fields.project?.simplified !== false,
+    "eligibility-undetermined",
+  ],
+  [(fields) => !validScalars(fields), "field-unreadable"],
+];
+
+function decodeEpic(body: unknown): Result<Epic, ReadFailure> {
+  const issue = body as Epic | null;
+  return issue?.fields && typeof issue.fields === "object"
+    ? ok(issue)
+    : err("eligibility-undetermined");
+}
+
+function decodeStartDate(
+  body: unknown,
+  field: string,
+): Result<string | undefined, ReadFailure> {
+  const fields = (body as { fields?: Record<string, unknown> } | null)?.fields;
+  if (!fields || !Object.hasOwn(fields, field)) return err("field-unreadable");
+  const value = fields[field];
+  if (value === null || value === "") return ok(undefined);
+  return typeof value === "string" && isCalendarDay(value)
+    ? ok(value)
+    : err("field-unreadable");
+}
+
+function readStartDate(
+  context: CommandContext,
+  issueId: string,
+  field: string | undefined,
+): Promise<Result<string | undefined, ReadFailure>> {
+  if (!field) return Promise.resolve(ok(undefined));
+  return readJiraJson(
+    context,
+    () => `issue/${encodeURIComponent(issueId)}?fields=${field}`,
+    fieldRead,
+    (body) => decodeStartDate(body, field),
+  );
+}
+
+function decodeSite(body: unknown): Result<string, ReadFailure> {
+  const { baseUrl } = body as { baseUrl: string };
+  return ok(baseUrl);
+}
+
+function sourceFieldsAreReadable({ id, key, fields }: Epic): boolean {
+  return (
+    /^\d+$/.test(id) &&
+    typeof key === "string" &&
+    !!key.trim() &&
+    typeof fields.summary === "string" &&
+    !/[\r\n]/.test(fields.summary) &&
+    typeof fields.updated === "string" &&
+    jiraTimestamp.test(fields.updated)
+  );
+}
+
+export const exportWorkdown: HandlerMap<
+  CommandContext,
+  string
+>["workdown.export"] = async (params, context) => {
+  if (!params.issue.trim()) return err("invalid-params");
+  const subject = await readJiraJson(
+    context,
+    () =>
+      `issue/${encodeURIComponent(params.issue)}?fields=summary,issuetype,updated,description,status,resolution,priority,labels,created,duedate,project,security&failFast=true`,
+    subjectRead,
+    decodeEpic,
+  );
+  if ("error" in subject) return err(subject.error);
+  const issue = subject.value;
+  const failedRule = eligibilityRules.find(([reject]) => reject(issue.fields));
+  if (failedRule) return err(failedRule[1]);
+
+  const mapping = await resolveStartDate(context, issue.fields.project?.id);
   if (mapping.error) return err(mapping.error);
-  let startDate: unknown;
-  if (mapping.id) {
-    try {
-      const valueResponse = await jiraGet(
-        installation,
-        principal.authorization,
-        `issue/${encodeURIComponent(issue.id)}?fields=${mapping.id}`,
-      );
-      if (!valueResponse.ok) return err("field-unreadable");
-      const value = (await valueResponse.json()) as {
-        fields?: Record<string, unknown>;
-      };
-      if (!value.fields || !Object.hasOwn(value.fields, mapping.id))
-        return err("field-unreadable");
-      startDate = value.fields[mapping.id];
-      if (
-        startDate !== null &&
-        startDate !== "" &&
-        (typeof startDate !== "string" ||
-          !/^\d{4}-\d{2}-\d{2}$/.test(startDate) ||
-          !Number.isFinite(Date.parse(startDate)) ||
-          new Date(startDate).toISOString().slice(0, 10) !== startDate)
-      )
-        return err("field-unreadable");
-    } catch {
-      return err("field-unreadable");
-    }
-  }
-  let baseUrl: string;
-  try {
-    const server = await jiraGet(
-      installation,
-      principal.authorization,
-      "serverInfo",
-    );
-    if (!server.ok) return err("field-unreadable");
-    ({ baseUrl } = (await server.json()) as { baseUrl: string });
-  } catch {
-    return err("field-unreadable");
-  }
-  if (
-    !/^\d+$/.test(issue.id) ||
-    typeof issue.key !== "string" ||
-    !issue.key.trim() ||
-    typeof issue.fields.summary !== "string" ||
-    /[\r\n]/.test(issue.fields.summary) ||
-    typeof issue.fields.updated !== "string" ||
-    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}(Z|[+-]\d{2}:?\d{2})$/.test(
-      issue.fields.updated,
-    )
-  )
-    return err("internal-error");
-  if (new URL(baseUrl).protocol !== "https:") return err("internal-error");
-  const sourceId = `ari:cloud:jira:${installation.cloudId}:issue/${issue.id}`;
-  const resource = `${new URL(baseUrl).origin}/browse/${encodeURIComponent(issue.key)}`;
+  const start = await readStartDate(context, issue.id, mapping.id);
+  if ("error" in start) return err(start.error);
+  const startDate = start.value;
+  const site = await readJiraJson(context, "serverInfo", fieldRead, decodeSite);
+  if ("error" in site) return err(site.error);
+
+  if (!sourceFieldsAreReadable(issue)) return err("internal-error");
+  const siteUrl = new URL(site.value);
+  if (siteUrl.protocol !== "https:") return err("internal-error");
+  const { origin } = siteUrl;
+  const sourceId = `ari:cloud:jira:${context.installation.cloudId}:issue/${issue.id}`;
+  const resource = `${origin}/browse/${encodeURIComponent(issue.key)}`;
   const title = issue.fields.summary;
   const updated = new Date(issue.fields.updated).toISOString();
   const sourceDate = issue.fields.updated.slice(0, 10);
   if (new Date(sourceDate).toISOString().slice(0, 10) !== sourceDate)
     return err("internal-error");
-  const origin = new URL(baseUrl).origin;
   const childrenResult = await readChildren(context, issue.id, origin).catch(
     () => err("children-unreadable" as const),
   );
@@ -222,6 +298,16 @@ export const exportWorkdown: HandlerMap<
   const children = childrenResult.value;
   const description = descriptionText(issue.fields.description, origin);
   if ("error" in description) return err("internal-error");
+  const dates = [
+    ["start_date", startDate],
+    ["due_date", issue.fields.duedate],
+  ] as const;
+  const childSections = children.length
+    ? {
+        frontmatter: ["children:", ...children.flatMap(childLines)],
+        markdown: ["", childrenTable(children)],
+      }
+    : { frontmatter: [], markdown: [] };
   const document = [
     "---",
     'format: "workdown"',
@@ -234,10 +320,9 @@ export const exportWorkdown: HandlerMap<
     `key: ${quote(issue.key)}`,
     ...scalarFields(issue.fields),
     `updated_at: ${quote(updated)}`,
-    ...(startDate ? [`start_date: ${quote(startDate)}`] : []),
-    ...(issue.fields.duedate
-      ? [`due_date: ${quote(issue.fields.duedate)}`]
-      : []),
+    ...dates.flatMap(([field, value]) =>
+      value ? [`${field}: ${quote(value)}`] : [],
+    ),
     "generated:",
     '  by: "workdown/1"',
     "sources:",
@@ -250,7 +335,7 @@ export const exportWorkdown: HandlerMap<
       `    resource: ${quote(child.resource)}`,
       `    title: ${quote(child.title)}`,
     ]),
-    ...(children.length ? ["children:", ...children.flatMap(childLines)] : []),
+    ...childSections.frontmatter,
     "---",
     "",
     `# ${escapeMarkdown(title)}`,
@@ -258,7 +343,7 @@ export const exportWorkdown: HandlerMap<
     "## Description",
     "",
     description.value,
-    ...(children.length ? ["", childrenTable(children)] : []),
+    ...childSections.markdown,
     "",
   ].join("\n");
   if (Buffer.byteLength(document, "utf8") > 262144)
