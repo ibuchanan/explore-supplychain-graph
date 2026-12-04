@@ -890,6 +890,7 @@ it.each([
   "revoke-blocks-readiness",
   "deliver",
   "withdraw-published",
+  "withdraw-rate-limited",
   "withdraw-uncertain",
   "withdraw-racing",
 ])("handles peer handshake scenario: %s", async (lost) => {
@@ -1326,6 +1327,11 @@ it.each([
           lost === "withdraw-uncertain" ? { success: false } : accepted,
         );
       forge.deleteObjects.mockResolvedValue({ success: true });
+      if (lost === "withdraw-rate-limited")
+        forge.deleteObjects.mockResolvedValueOnce({
+          success: false,
+          originalError: { status: 429, headers: { "Retry-After": "60" } },
+        });
       const ingestion = forge.enqueue.mock.calls
         .map(([job]) => job.body)
         .filter((body) => body.stage === "ingestion")
@@ -1395,6 +1401,29 @@ it.each([
         objectType: "atlassian:document",
         externalIds: [externalId],
       });
+    if (lost === "withdraw-rate-limited") {
+      const { storage, twg } = await inspect();
+      expect(storage.state).toBe("succeeded");
+      expect(twg).toMatchObject({
+        state: "retrying",
+        lastFailure: "rate-limited",
+      });
+      expect(forge.enqueue).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          body: { kind: "withdrawal", connectionId: connection },
+          delayInSeconds: 60,
+        }),
+      );
+      await cleanup();
+      expect(forge.deleteObjects).toHaveBeenCalledTimes(1);
+      vi.spyOn(Date, "now").mockReturnValue(Date.parse(twg.nextAttemptAt));
+      try {
+        await cleanup();
+      } finally {
+        vi.mocked(Date.now).mockRestore();
+      }
+      expect(forge.deleteObjects).toHaveBeenCalledTimes(2);
+    }
     if (lost === "withdraw-uncertain") {
       for (let attempt = 1; attempt < 4; attempt++) {
         const { twg } = await inspect();

@@ -17,6 +17,7 @@ import {
   createPublicationDispatcher,
   type IngestionFailure,
 } from "./publication";
+import { classifyFailure } from "./retry";
 import { createDeletionProbe } from "./twg-deletion-probe";
 
 async function claimDeletion(document: string) {
@@ -214,13 +215,15 @@ export async function ingestWorkdown(
 export async function removeWorkdownObject(
   connector: string,
   externalId: string,
-) {
+): Promise<Result<void, IngestionFailure>> {
   const result = await graph.deleteObjectsByExternalId({
     objectType: "atlassian:document",
     connectionId: connector,
     externalIds: [externalId],
   });
-  if (!result.success) throw result.originalError ?? { kind: "unknown" };
+  return result.success
+    ? ok(undefined)
+    : err(classifyFailure(result.originalError));
 }
 
 // Destination-local application handlers attach here; no HTTP receiver or

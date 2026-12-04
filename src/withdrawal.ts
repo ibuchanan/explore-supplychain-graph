@@ -1,4 +1,5 @@
 import { Queue } from "@forge/events";
+import { err, ok, type Result } from "@forge-ahead/errors";
 import { readLifecycle, writeLifecycle } from "./connection-storage";
 import {
   removeRetainedDestination,
@@ -8,7 +9,7 @@ import {
 import type { Commands } from "./generated/contract";
 import { removeWorkdownObject } from "./graph";
 import { uuid } from "./peer-wire";
-import { failureStatus } from "./retry";
+import { classifyFailure, failureStatus, type IngestionFailure } from "./retry";
 
 type Status = NonNullable<
   Commands["connections.revoke"]["result"]["withdrawal"]
@@ -75,40 +76,49 @@ export async function consumeWithdrawal(connection: unknown) {
           ));
     };
     let nextTarget: (() => void) | undefined;
-    try {
+    const cleanTarget = async (): Promise<Result<void, IngestionFailure>> => {
       if (next.cursor === undefined)
         next.cursor = await withdrawalHead(connection);
-      if (next.cursor === null) advance(null);
-      else {
-        const item = await withdrawalItem(next.cursor);
-        if (!item) throw { kind: "unknown" };
-        if (stage === "storage") {
-          nextTarget = () => advance(item.next);
-          await removeRetainedDestination(next.cursor);
-          next.didWork = true;
-        } else {
-          const targets = Object.entries(item.graph ?? {}).sort(([a], [b]) =>
-            a.localeCompare(b),
-          );
-          const index = next.connectorIndex ?? 0;
-          nextTarget = () =>
-            targets.length > index + 1
-              ? advance(next.cursor ?? null, index + 1)
-              : advance(item.next);
-          const target = targets[index];
-          if (target) {
-            const [connector, unresolved] = target;
-            await removeWorkdownObject(connector, item.externalId);
-            next.didWork = true;
-            if (unresolved > 0) throw { kind: "unknown" };
-          }
-        }
-        nextTarget();
+      if (next.cursor === null) {
+        advance(null);
+        return ok(undefined);
       }
-    } catch (error) {
+      const item = await withdrawalItem(next.cursor);
+      if (!item) return err({ kind: "unknown" });
+      if (stage === "storage") {
+        nextTarget = () => advance(item.next);
+        await removeRetainedDestination(next.cursor);
+        next.didWork = true;
+      } else {
+        const targets = Object.entries(item.graph ?? {}).sort(([a], [b]) =>
+          a.localeCompare(b),
+        );
+        const index = next.connectorIndex ?? 0;
+        nextTarget = () =>
+          targets.length > index + 1
+            ? advance(next.cursor ?? null, index + 1)
+            : advance(item.next);
+        const target = targets[index];
+        if (target) {
+          const [connector, unresolved] = target;
+          const deletion = await removeWorkdownObject(
+            connector,
+            item.externalId,
+          );
+          if ("error" in deletion) return deletion;
+          next.didWork = true;
+          if (unresolved > 0) return err({ kind: "unknown" });
+        }
+      }
+      return ok(undefined);
+    };
+    const outcome = await cleanTarget().catch((error: unknown) =>
+      err(classifyFailure(error)),
+    );
+    if ("error" in outcome) {
       next.attempts++;
       const { state, lastFailure, nextAttemptAt } = failureStatus(
-        error,
+        outcome.error,
         1,
         undefined,
         next.attempts,
@@ -127,7 +137,7 @@ export async function consumeWithdrawal(connection: unknown) {
         if (nextTarget) nextTarget();
         else withdrawal[stage] = next.failure;
       }
-    }
+    } else nextTarget?.();
     progress[stage] = next;
   }
   if (changed) {
