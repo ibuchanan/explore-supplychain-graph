@@ -1,4 +1,17 @@
+import type { operations } from "@forge-ahead/atlassian-api-types/jira-platform-3";
 import { checkJiraDeadline, countJiraRequest } from "./jira-budget";
+
+type CurrentUser =
+  operations["getCurrentUser"]["responses"][200]["content"]["application/json"];
+type MyPermissions =
+  operations["getMyPermissions"]["responses"][200]["content"]["application/json"];
+type UncheckedFields<T, K extends keyof T> = { [Field in K]?: unknown };
+type Permission = NonNullable<MyPermissions["permissions"]>[string];
+type PermissionResponse<K extends string> = {
+  [Field in keyof Pick<MyPermissions, "permissions">]?: Partial<
+    Record<K, UncheckedFields<Permission, "havePermission">>
+  >;
+};
 
 export type Installation = { cloudId: string; apiBase: string };
 export type JiraReader = (
@@ -86,11 +99,10 @@ export async function authenticate(
   if (response.status === 401) return { kind: "unauthorized" as const };
   if (response.status === 403) return { kind: "forbidden" as const };
   if (!response.ok) return { kind: "unavailable" as const };
-  const user = (await response.json()) as {
-    accountId?: unknown;
-    active?: unknown;
-    accountType?: unknown;
-  };
+  const user = (await response.json()) as UncheckedFields<
+    CurrentUser,
+    "accountId" | "active" | "accountType"
+  >;
   if (
     typeof user.accountId !== "string" ||
     !user.accountId ||
@@ -116,9 +128,7 @@ export async function authenticateAdmin(
     "mypermissions?permissions=ADMINISTER",
   );
   if (!permissions.ok) return { kind: "unavailable" as const };
-  const data = (await permissions.json()) as {
-    permissions?: { ADMINISTER?: { havePermission?: unknown } };
-  };
+  const data = (await permissions.json()) as PermissionResponse<"ADMINISTER">;
   const allowed = data.permissions?.ADMINISTER?.havePermission;
   if (typeof allowed !== "boolean") return { kind: "unavailable" as const };
   if (!allowed) return { kind: "forbidden" as const };
@@ -137,9 +147,8 @@ export async function isProjectAdmin(
       `mypermissions?permissions=ADMINISTER_PROJECTS&${/^\d+$/.test(issue) ? "issueId" : "issueKey"}=${encodeURIComponent(issue)}`,
     );
     if (!response.ok) return false;
-    const data = (await response.json()) as {
-      permissions?: { ADMINISTER_PROJECTS?: { havePermission?: unknown } };
-    };
+    const data =
+      (await response.json()) as PermissionResponse<"ADMINISTER_PROJECTS">;
     return data.permissions?.ADMINISTER_PROJECTS?.havePermission === true;
   } catch {
     return false;
