@@ -8,6 +8,7 @@ import { withOperationalLogs } from "./logging";
 import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import { retryPeerRevocation } from "./peer-handshake";
 import { exchange } from "./rpc";
+import { consumeWithdrawal } from "./withdrawal";
 
 export const onRetry = (
   event: AsyncEvent,
@@ -24,6 +25,8 @@ async function handleRetry(
   const site = installation(context);
   if (!site) return;
   const body = event.body;
+  if (body?.["kind"] === "withdrawal")
+    return consumeWithdrawal(body["connectionId"]);
   if (body?.["kind"] === "peer-revocation")
     return retryPeerRevocation(body, context);
   if (

@@ -1,8 +1,121 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Filter, FilterConditions, kvs } from "@forge/kvs";
 import type { ExchangeStore, RetainedDocument } from "./exchange";
+import { graphExternalId } from "./publication";
 
 export type DeliveryFence = { connection: string; revision: string };
+
+type InventoryItem = {
+  next: string | null;
+  externalId: string;
+  graph?: Record<string, number>;
+};
+const headKey = (connection: string) => `withdrawal-head:${connection}`;
+const itemKey = (base: string) => `withdrawal-item:${base}`;
+export const withdrawalHead = async (connection: string) =>
+  ((await entity().get(headKey(connection)))?.payload as string | undefined) ??
+  null;
+export const withdrawalItem = async (base: string) =>
+  (await entity().get(itemKey(base)))?.payload as InventoryItem | undefined;
+
+// Journal a write before dispatch. Only a positive acknowledgment resolves it.
+// Completion can run after revocation, but never changes the lifecycle or content.
+export async function recordGraphWrite(
+  key: string,
+  connector: string,
+  fence?: DeliveryFence,
+) {
+  const base = baseKey(key);
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const stored = await entity().get(itemKey(base));
+    if (!stored) throw { kind: "unknown" };
+    const item = stored.payload as InventoryItem;
+    const count = Object.hasOwn(item.graph ?? {}, connector)
+      ? (item.graph?.[connector] ?? 0)
+      : 0;
+    const revision = randomUUID();
+    const tx = kvs.transact();
+    if (fence) fenceTransaction(tx, fence);
+    try {
+      await tx
+        .set<Stored>(
+          itemKey(base),
+          {
+            version: revision,
+            payload: {
+              ...item,
+              graph: {
+                ...item.graph,
+                [connector]: fence ? count + 1 : Math.max(0, count - 1),
+              },
+            },
+          },
+          {
+            entityName,
+            conditions: new Filter<Stored>().and(
+              "version",
+              FilterConditions.equalTo(stored.version),
+            ),
+          },
+        )
+        .execute();
+      return;
+    } catch (error) {
+      const latest = await entity().get(itemKey(base));
+      if (latest?.version === revision) return;
+      // Never replay an ambiguous decrement: that could resolve another write.
+      if (!fence || latest?.version === stored.version || attempt === 2)
+        throw error;
+    }
+  }
+}
+
+export async function removeRetainedDestination(base: string) {
+  const transaction = kvs.transact().delete(base, { entityName });
+  for (let i = 0; i < 4; i++)
+    transaction.delete(`${base}:${i}`, { entityName });
+  await transaction.execute();
+}
+
+async function addToWithdrawalInventory(
+  transaction: ReturnType<typeof kvs.transact>,
+  connection: string,
+  base: string,
+  document: string,
+) {
+  if (await withdrawalItem(base)) return;
+  const head = await entity().get(headKey(connection));
+  transaction.set<Stored>(
+    itemKey(base),
+    {
+      version: "1",
+      payload: {
+        next: head?.payload ?? null,
+        externalId: graphExternalId(connection, document),
+      },
+    },
+    {
+      entityName,
+      conditions: new Filter<Stored>().and(
+        "version",
+        FilterConditions.notExists(),
+      ),
+    },
+  );
+  transaction.set<Stored>(
+    headKey(connection),
+    { version: base, payload: base },
+    {
+      entityName,
+      conditions: new Filter<Stored>().and(
+        "version",
+        head
+          ? FilterConditions.equalTo(head.version)
+          : FilterConditions.notExists(),
+      ),
+    },
+  );
+}
 export type PeerDeliveryReceipt = {
   digest: string;
   sequence: number;
@@ -51,13 +164,12 @@ export async function saveDeliveryReceipt(
   receipt: PeerDeliveryReceipt,
   key: string,
   revision: string,
+  document: string,
 ) {
-  await addReceipt(
-    fenceTransaction(kvs.transact(), fence),
-    fence,
-    operation,
-    receipt,
-  )
+  const tx = fenceTransaction(kvs.transact(), fence);
+  const base = baseKey(key);
+  await addToWithdrawalInventory(tx, fence.connection, base, document);
+  await addReceipt(tx, fence, operation, receipt)
     .check(baseKey(key), {
       entityName,
       conditions: new Filter<Stored>().and(
@@ -231,8 +343,15 @@ export const exchangeStore: ExchangeStore = {
     );
     if (peer) {
       fenceTransaction(transaction, peer.fence);
-      if (peer.operationId && peer.receipt)
+      if (peer.operationId && peer.receipt) {
         addReceipt(transaction, peer.fence, peer.operationId, peer.receipt);
+        await addToWithdrawalInventory(
+          transaction,
+          peer.fence.connection,
+          base,
+          value.document,
+        );
+      }
     }
     const bytes = Buffer.from(value.workdown, "utf8");
     if (bytes.length > 262144)

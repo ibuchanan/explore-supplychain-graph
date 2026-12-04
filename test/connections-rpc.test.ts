@@ -36,6 +36,7 @@ vi.mock("@forge/events", async (original) => ({
 const forge = vi.hoisted(() => ({
   audit: vi.fn(),
   setObjects: vi.fn(),
+  deleteObjects: vi.fn(),
   setSecret: vi.fn(),
   getSecret: vi.fn(),
   set: vi.fn(),
@@ -80,7 +81,10 @@ vi.mock("@forge/api", async (original) => ({
 }));
 vi.mock("@forge/teamwork-graph", async (original) => ({
   ...(await original<typeof import("@forge/teamwork-graph")>()),
-  graph: { setObjects: forge.setObjects },
+  graph: {
+    setObjects: forge.setObjects,
+    deleteObjectsByExternalId: forge.deleteObjects,
+  },
 }));
 vi.mock("@forge/kvs", async (original) => ({
   ...(await original<typeof import("@forge/kvs")>()),
@@ -758,6 +762,35 @@ it("lists expired pending Connections without disclosing endpoints or credential
   expect(JSON.stringify(result)).not.toContain(endpoint);
 });
 
+it("reports unknown withdrawal for a legacy revoked Destination Connection", async () => {
+  jiraAdmin();
+  const value = {
+    connectionId: "77777777-7777-4777-8777-777777777777",
+    direction: "incoming",
+    state: "revoked",
+    peer: {
+      cloudId: destination.cloudId,
+      environmentId: destination.environmentId,
+    },
+    invitationExpiresAt: "2026-01-01T00:00:00.000Z",
+  };
+  forge.query.mockReturnValue({
+    where: () => ({
+      limit: () => ({
+        getMany: async () => ({
+          results: [{ key: `peer-connection:v1:${value.connectionId}`, value }],
+        }),
+      }),
+    }),
+  });
+  const { result } = JSON.parse((await rpc("connections.list", {})).body);
+  const unknown = { state: "unknown", lastFailure: null, nextAttemptAt: null };
+  expect(result.connections[0]).toMatchObject({
+    state: "revoked",
+    withdrawal: { storage: unknown, twg: unknown },
+  });
+});
+
 it("binds continuations to the installation and original page size", async () => {
   jiraAdmin();
   forge.getSecret.mockResolvedValue(Buffer.alloc(32, 3).toString("base64"));
@@ -856,6 +889,9 @@ it.each([
   "revoke-unconfirmed-acceptance",
   "revoke-blocks-readiness",
   "deliver",
+  "withdraw-published",
+  "withdraw-uncertain",
+  "withdraw-racing",
 ])("handles peer handshake scenario: %s", async (lost) => {
   forge.enqueue.mockResolvedValue({ jobId: "synthetic-job" });
   let dropped = false;
@@ -914,16 +950,47 @@ it.each([
   );
   forge.transact.mockImplementation(() => {
     const writes = new Map<string, unknown>();
+    const removals = new Set<string>();
+    type Options = {
+      entityName: string;
+      conditions?: {
+        filters(): { property: string; condition: string; values: unknown[] }[];
+      };
+    };
+    const storedKey = (key: string, options?: Options) =>
+      options?.entityName === "peer-lifecycle" ? `lifecycle:${key}` : key;
+    const conditions: Array<[string, NonNullable<Options["conditions"]>]> = [];
+    const check = (key: string, options?: Options) => {
+      if (options?.conditions)
+        conditions.push([storedKey(key, options), options.conditions]);
+      return tx;
+    };
     const tx = {
-      check: () => tx,
-      set: (key: string, value: unknown, options?: { entityName: string }) => {
-        writes.set(
-          options?.entityName === "peer-lifecycle" ? `lifecycle:${key}` : key,
-          value,
-        );
+      check,
+      delete: (key: string) => {
+        removals.add(key);
         return tx;
       },
+      set: (key: string, value: unknown, options?: Options) => {
+        writes.set(storedKey(key, options), value);
+        return check(key, options);
+      },
       execute: async () => {
+        for (const [key, condition] of conditions) {
+          const current = localStore().get(key) as
+            | Record<string, unknown>
+            | undefined;
+          for (const filter of condition.filters()) {
+            const actual = current?.[filter.property];
+            if (
+              filter.condition === "NOT_EXISTS"
+                ? actual !== undefined
+                : actual !== filter.values[0]
+            )
+              throw Error("Transaction condition failed");
+          }
+        }
+        for (const key of removals) localStore().delete(key);
         for (const [key, value] of writes) localStore().set(key, value);
       },
     };
@@ -966,6 +1033,7 @@ it.each([
       if (
         !dropped &&
         (operation === lost ||
+          (lost.startsWith("withdraw-") && operation === "deliver") ||
           (lost === "revoke-unconfirmed-acceptance" &&
             operation === "accept") ||
           (lost === "revoke-lost-receipt" && operation === "revoke"))
@@ -1056,7 +1124,7 @@ it.each([
     );
     expect(await accept()).toMatchObject({ error: { code: -32016 } });
   }
-  if (lost === "deliver") {
+  if (lost === "deliver" || lost.startsWith("withdraw-")) {
     forge.query.mockImplementation(() => ({
       where: () => ({
         limit: () => ({
@@ -1211,15 +1279,145 @@ it.each([
       updateSequenceNumber: 2,
       workdown: expect.stringContaining(summary),
     });
+    const withdrawing = lost.startsWith("withdraw-");
+    const externalId = `workdown:v1:${createHash("sha256")
+      .update(JSON.stringify([connection, transferDocument]))
+      .digest("hex")}`;
+    if (withdrawing) {
+      localStore().set(
+        `workdown-graph:${localCloud}:development-loopback`,
+        "original-connector",
+      );
+      const accepted = {
+        success: true,
+        results: {
+          accepted: [
+            { entityType: "atlassian:document", entityId: { id: externalId } },
+          ],
+        },
+      };
+      if (lost === "withdraw-racing") {
+        forge.setObjects.mockImplementationOnce(async () => {
+          jiraAdmin();
+          localCloud = sourceCloud;
+          const { result } = JSON.parse(
+            (await rpc("connections.revoke", { connectionId: connection }))
+              .body,
+          );
+          expect(result).toMatchObject({
+            state: "revoked",
+            revocationNotification: "acknowledged",
+          });
+          expect(result).not.toHaveProperty("withdrawal");
+          localCloud = destination.cloudId;
+          await onRetry(
+            {
+              body: { kind: "withdrawal", connectionId: connection },
+              queueName: "workdown-retries",
+              jobId: "race",
+              eventId: "race",
+            },
+            { installContext: `ari:cloud:jira::site/${localCloud}` },
+          );
+          return accepted;
+        });
+      } else
+        forge.setObjects.mockResolvedValue(
+          lost === "withdraw-uncertain" ? { success: false } : accepted,
+        );
+      forge.deleteObjects.mockResolvedValue({ success: true });
+      const ingestion = forge.enqueue.mock.calls
+        .map(([job]) => job.body)
+        .filter((body) => body.stage === "ingestion")
+        .at(-1);
+      await onRetry(
+        {
+          body: ingestion,
+          queueName: "workdown-retries",
+          jobId: "ingest",
+          eventId: "ingest",
+        },
+        { installContext: `ari:cloud:jira::site/${localCloud}` },
+      );
+      expect(forge.setObjects).toHaveBeenCalled();
+      localStore().set(
+        `workdown-graph:${localCloud}:development-loopback`,
+        "replacement-connector",
+      );
+    }
     jiraAdmin();
     expect(
       JSON.parse(
         (await rpc("connections.revoke", { connectionId: connection })).body,
       ).result,
-    ).toMatchObject({ state: "revoked" });
+    ).toMatchObject({
+      state: "revoked",
+      withdrawal:
+        lost === "withdraw-racing"
+          ? { storage: { state: "succeeded" }, twg: { state: "retrying" } }
+          : { storage: { state: "pending" }, twg: { state: "pending" } },
+    });
+    expect(forge.enqueue).toHaveBeenCalledWith(
+      expect.objectContaining({
+        body: { kind: "withdrawal", connectionId: connection },
+      }),
+    );
     expect(
       JSON.parse((await rpc("document.get", read)).body).error,
     ).toMatchObject({ code: -32010 });
+    const cleanup = () =>
+      onRetry(
+        {
+          body: { kind: "withdrawal", connectionId: connection },
+          queueName: "workdown-retries",
+          jobId: "synthetic-job",
+          eventId: "withdrawal",
+        },
+        { installContext: `ari:cloud:jira::site/${localCloud}` },
+      );
+    const inspect = async () =>
+      JSON.parse(
+        (await rpc("connections.revoke", { connectionId: connection })).body,
+      ).result.withdrawal;
+    if (lost === "withdraw-racing") {
+      const { twg } = await inspect();
+      vi.spyOn(Date, "now").mockReturnValue(Date.parse(twg.nextAttemptAt));
+      try {
+        await cleanup();
+      } finally {
+        vi.mocked(Date.now).mockRestore();
+      }
+      expect(forge.deleteObjects).toHaveBeenCalledTimes(2);
+    } else await cleanup();
+    if (withdrawing)
+      expect(forge.deleteObjects).toHaveBeenCalledWith({
+        connectionId: "original-connector",
+        objectType: "atlassian:document",
+        externalIds: [externalId],
+      });
+    if (lost === "withdraw-uncertain") {
+      for (let attempt = 1; attempt < 4; attempt++) {
+        const { twg } = await inspect();
+        expect(twg).toMatchObject({
+          state: "retrying",
+          lastFailure: "unknown",
+        });
+        vi.spyOn(Date, "now").mockReturnValue(Date.parse(twg.nextAttemptAt));
+        try {
+          await cleanup();
+        } finally {
+          vi.mocked(Date.now).mockRestore();
+        }
+      }
+      expect(forge.deleteObjects).toHaveBeenCalledTimes(4);
+    }
+    expect(await inspect()).toMatchObject({
+      storage: { state: "succeeded" },
+      twg:
+        lost === "withdraw-uncertain"
+          ? { state: "exhausted", lastFailure: "unknown" }
+          : { state: withdrawing ? "succeeded" : "not-required" },
+    });
     return;
   }
   if (lost.startsWith("revoke-")) {
@@ -1262,7 +1460,9 @@ it.each([
     if (lost === "revoke-unreachable") {
       expect(revoked.revocationNotification).toBe("pending");
       for (let i = 0; i < 3; i++) {
-        const scheduled = forge.enqueue.mock.calls[i]?.[0];
+        const scheduled = forge.enqueue.mock.calls.filter(
+          ([job]) => job.body.kind === "peer-revocation",
+        )[i]?.[0];
         expect(scheduled?.delayInSeconds).toBeGreaterThanOrEqual(
           [5, 15, 45][i] ?? 0,
         );
@@ -1304,7 +1504,10 @@ it.each([
     }
     if (lost === "revoke-lost-receipt") {
       expect(revoked.revocationNotification).toBe("pending");
-      const [scheduled] = forge.enqueue.mock.calls[0] ?? [];
+      const [scheduled] =
+        forge.enqueue.mock.calls.find(
+          ([job]) => job.body.kind === "peer-revocation",
+        ) ?? [];
       expect(scheduled).toBeDefined();
       await onRetry(
         {

@@ -4,7 +4,11 @@ import { graph } from "@forge/teamwork-graph";
 import { createForgeLogger } from "@forge-ahead/logging";
 import { notifyAutomation } from "./automation-webhook";
 import { type Binding, exchangeDocumentKey } from "./exchange";
-import { exchangeStore } from "./exchange-storage";
+import {
+  type DeliveryFence,
+  exchangeStore,
+  recordGraphWrite,
+} from "./exchange-storage";
 import { installation } from "./jira";
 import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import {
@@ -180,17 +184,44 @@ const publisherDependencies: Parameters<typeof createGraphPublisher>[0] = {
 export async function ingestWorkdown(
   record: Parameters<ReturnType<typeof createGraphPublisher>>[0],
   binding: Binding,
+  fence?: DeliveryFence,
 ) {
   let failure: IngestionFailure | undefined;
+  let dispatchedConnector: string | undefined;
+  const key = exchangeDocumentKey("destination", binding, record.document);
   const accepted = await createGraphPublisher({
     ...publisherDependencies,
+    setObjects: async (request) => {
+      if (fence) {
+        await recordGraphWrite(key, request.connectionId, fence);
+        dispatchedConnector = request.connectionId;
+      }
+      return graph.setObjects(request);
+    },
     failure: (value) => {
       failure = value;
     },
   })(record, binding);
   if (!accepted) throw failure ?? { kind: "unknown" };
+  if (dispatchedConnector) {
+    // Keep an ambiguous journal entry conservative without retrying an upsert
+    // the provider already acknowledged.
+    await recordGraphWrite(key, dispatchedConnector).catch(() => undefined);
+  }
   return true;
 }
+export async function removeWorkdownObject(
+  connector: string,
+  externalId: string,
+) {
+  const result = await graph.deleteObjectsByExternalId({
+    objectType: "atlassian:document",
+    connectionId: connector,
+    externalIds: [externalId],
+  });
+  if (!result.success) throw result.originalError ?? { kind: "unknown" };
+}
+
 // Destination-local application handlers attach here; no HTTP receiver or
 // Forge App Event is implied. External notification belongs to its own adapter.
 export const dispatchPublication = createPublicationDispatcher([

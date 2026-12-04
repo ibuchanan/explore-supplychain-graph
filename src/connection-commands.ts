@@ -62,6 +62,12 @@ export async function authorized(context: CommandContext): Promise<boolean> {
   }
 }
 
+const unknownWithdrawalStage = {
+  state: "unknown",
+  lastFailure: null,
+  nextAttemptAt: null,
+} as const;
+
 function summary(
   record: ConnectionRecord,
 ): Commands["connections.import"]["result"] {
@@ -96,6 +102,14 @@ function summary(
       ? { acceptanceProgress }
       : {}),
     ...(state === "active" && readiness ? { readiness } : {}),
+    ...(state === "revoked" && direction === "incoming"
+      ? {
+          withdrawal: record.withdrawal ?? {
+            storage: unknownWithdrawalStage,
+            twg: unknownWithdrawalStage,
+          },
+        }
+      : {}),
     ...(state === "revoked" && revocationNotification
       ? { revocationNotification }
       : {}),
@@ -244,6 +258,7 @@ export const connectionCommands = {
       },
       invitationExpiresAt: expiresAt,
       peerEndpoint: source.peerEndpoint,
+      withdrawalTracked: true,
     } satisfies ConnectionRecord;
     try {
       return (await insertConnection(record, bootstrapSecret))

@@ -66,7 +66,11 @@ type PublicationDependencies = {
   now?: () => number;
   random?: () => number;
   notificationEnabled?: boolean;
-  ingest?: (record: RetainedDocument, binding: Binding) => Promise<boolean>;
+  ingest?: (
+    record: RetainedDocument,
+    binding: Binding,
+    fence?: { connection: string; revision: string },
+  ) => Promise<boolean>;
   notify?: (
     notification: PublicationNotification,
   ) => Promise<void> | Promise<boolean>;
@@ -364,7 +368,7 @@ async function runDestination(
     let status: StageStatus;
     try {
       if (stage === "ingestion") {
-        if (!deps.ingest || !(await deps.ingest(record, binding)))
+        if (!deps.ingest || !(await deps.ingest(record, binding, peerFence)))
           throw { kind: "unknown" };
       } else {
         const delivered =

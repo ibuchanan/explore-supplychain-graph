@@ -34,6 +34,7 @@ import {
 import { installation } from "./jira";
 import { runtimeIdentity } from "./log-events";
 import { realPeerDeliveryEnabled } from "./peer-delivery-config";
+import { scheduleWithdrawal } from "./withdrawal";
 import {
   type Descriptor,
   decodeHeaders,
@@ -354,10 +355,18 @@ async function tombstone(
       status = "failed";
     }
   }
+  const pending = {
+    state: "pending",
+    lastFailure: null,
+    nextAttemptAt: null,
+  } as const;
   const next = await writeLifecycle(before, {
     record: {
       ...record,
       state: "revoked",
+      ...(record.direction === "incoming" && {
+        withdrawal: { storage: pending, twg: pending },
+      }),
       revocationNotification: status,
       ...(credentialGeneration && { credentialGeneration }),
     },
@@ -367,11 +376,15 @@ async function tombstone(
       : {}),
     ...(receipt && { revocationReceipt: receipt }),
   });
-  await Promise.allSettled(
-    ["bootstrap", "receipt-keys", "operational"].map((key) =>
+  // Use the existing queue; the durable tombstone is authoritative if enqueue fails.
+  await Promise.allSettled([
+    ...["bootstrap", "receipt-keys", "operational"].map((key) =>
       deletePeerSecret(id, key),
     ),
-  );
+    ...(record.direction === "incoming" && receipt
+      ? [scheduleWithdrawal(id)]
+      : []),
+  ]);
   return next;
 }
 
@@ -402,6 +415,10 @@ export async function revokePeer(before: Lifecycle, binding: Binding) {
   if (current.payload.revocation) {
     // Once the tombstone is durable, a transport failure cannot fail the Command.
     await sendRevocation(current, binding).catch(() => undefined);
+  }
+  if (record.direction === "incoming")
+    await scheduleWithdrawal(record.connectionId).catch(() => undefined);
+  if (current.payload.revocation) {
     return (
       (await readLifecycle(record.connectionId).catch(() => undefined))?.payload
         .record ?? current.payload.record
@@ -899,6 +916,7 @@ async function receiveDelivery(
             receipt,
             storageKey,
             current.revision,
+            candidate.document,
           );
         } else {
           if (

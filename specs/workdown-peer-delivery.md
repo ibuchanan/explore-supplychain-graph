@@ -5,7 +5,7 @@ Destination using the pinned Forge peer trigger and the operational credential
 for that Peer Connection. The public Command shapes are unchanged. Destination
 readers use local Jira authentication and never contact the Source. A local
 revocation blocks reads immediately; removal from app storage and TWG is
-separate withdrawal work.
+separate [withdrawal work](workdown-withdrawal.md).
 
 ## Retention and Publication
 

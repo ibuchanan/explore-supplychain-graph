@@ -1284,7 +1284,7 @@
     {
       "name": "connections.list",
       "summary": "Inspect a page of installation-local Peer Connections without credentials or endpoints.",
-      "description": "Return pending, active and revoked records for the executing installation only. Exclude the development loopback. Direction is relative to that installation. An expired invitation remains pending and is marked expired at read time. State is local, not a statement of peer readiness or identity attestation. Order by ascending Connection ID. A continuation is local to the same installation, retains the original limit and resumes strictly after the prior page; omit nextCursor at exhaustion. Recheck authority on every page. This is not a snapshot of concurrent changes.",
+      "description": "Return pending, active and revoked records for the executing installation only. Exclude the development loopback. Direction is relative to that installation. An expired invitation remains pending and is marked expired at read time. State is local, not a statement of peer readiness or identity attestation. Order by ascending Connection ID. A continuation is local to the same installation, retains the original limit and resumes strictly after the prior page; omit nextCursor at exhaustion. Recheck authority on every page. This is not a snapshot of concurrent changes. A revoked incoming Connection includes the last recorded Destination-local withdrawal status; listing does not initiate cleanup or query the peer.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1464,7 +1464,7 @@
     {
       "name": "connections.revoke",
       "summary": "Revoke a local Peer Connection without the other Site Admin's approval.",
-      "description": "Require a JSON-RPC response ID, a verified human with current local Jira global ADMINISTER authority, and durable critical audit attempt acknowledgment before mutation. Resolve the Connection only in the trusted local Forge installation. Either the Source or Destination may revoke its recorded pending or active Connection, including expired invitations and unconfirmed acceptance. Atomically persist a terminal local tombstone and any applicable notification work before reporting success. An already revoked Connection returns its current summary without restarting notification or extending credential retention. Never revoke the fixed development loopback or authorize subsequent sharing or reactivation. Peer acknowledgment is not required for local success. Notification and bounded credential retention follow ADR 0003. This Command does not withdraw already-shared content.",
+      "description": "Require a JSON-RPC response ID, a verified human with current local Jira global ADMINISTER authority, and durable critical audit attempt acknowledgment before mutation. Resolve the Connection only in the trusted local Forge installation. Either the Source or Destination may revoke its recorded pending or active Connection, including expired invitations and unconfirmed acceptance. Atomically persist a terminal local tombstone and any applicable notification work before reporting success. An already revoked Connection returns its current summary without restarting notification or extending credential retention. Never revoke the fixed development loopback or authorize subsequent sharing or reactivation. Peer acknowledgment is not required for local success. Notification and bounded credential retention follow ADR 0003. On the Destination, atomically record the withdrawal obligation with new local revocation, including revocation initiated by an authenticated peer. Repeated revocation reports recorded progress without resetting the retry policy or reopening trust. Cleanup failures after local revocation are reported as withdrawal stage status, not as rollback or a peer-notification failure.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1486,7 +1486,7 @@
       ],
       "result": {
         "name": "connection",
-        "description": "The secret-free installation-local ConnectionSummary, also visible through connections.list. On success state is revoked and revocationNotification is present. Success confirms local revocation only, even when notification failed or no authenticated peer was bound. Active-only readiness and pending-only invitation status are omitted.",
+        "description": "The secret-free installation-local ConnectionSummary, also visible through connections.list. On success state is revoked and revocationNotification is present. Success confirms local revocation only, even when notification failed or no authenticated peer was bound. Active-only readiness and pending-only invitation status are omitted. A revoked incoming Connection includes Destination-local withdrawal status. A revoked outgoing Connection never reports remote withdrawal progress.",
         "schema": {
           "$ref": "#/components/schemas/ConnectionSummary"
         }
@@ -1897,6 +1897,51 @@
           }
         }
       },
+      "ConnectionWithdrawalStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Present only on revoked incoming Connections. Destination-local, Connection-wide progress; does not report remote state, Search visibility, recall of exports, or reversal of Automation actions. Succeeded requires positive evidence for every affected target, including acknowledged and uncertain ingestion attempts; not-required requires evidence there was no work for the stage. A legacy revoked Connection lacking withdrawal evidence reports unknown, not succeeded or not-required.",
+        "required": ["storage", "twg"],
+        "properties": {
+          "storage": { "$ref": "#/components/schemas/WithdrawalStageStatus" },
+          "twg": { "$ref": "#/components/schemas/WithdrawalStageStatus" }
+        }
+      },
+      "WithdrawalStageStatus": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Last durably recorded local status, not proof of a running job. A successful storage stage means retained Workdown content has been removed. A successful TWG stage means TWG acknowledged deletion and no in-flight ingestion can still recreate an object after that acknowledgment. Retry ceilings and stop conditions follow specs/workdown-retries.md. No raw diagnostics, document identifiers, or Publication sequences.",
+        "required": ["state", "lastFailure", "nextAttemptAt"],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "running",
+              "retrying",
+              "succeeded",
+              "failed",
+              "exhausted",
+              "retry-delay-unsupported",
+              "not-required",
+              "unknown"
+            ]
+          },
+          "lastFailure": {
+            "oneOf": [
+              { "$ref": "#/components/schemas/RetryFailureKind" },
+              { "type": "null" }
+            ]
+          },
+          "nextAttemptAt": {
+            "description": "Earliest planned retry time when known and retrying, otherwise null; not an execution guarantee.",
+            "oneOf": [
+              { "$ref": "#/components/schemas/ConnectionTimestamp" },
+              { "type": "null" }
+            ]
+          }
+        }
+      },
       "ConnectionSummary": {
         "type": "object",
         "additionalProperties": false,
@@ -1958,6 +2003,9 @@
             "type": "string",
             "enum": ["unconfirmed", "confirmed"],
             "description": "Present only on active Peer Connections. On the Source, confirmed means the operational readiness proof required by ADR 0003 was verified for the current credential generation. On the Destination, confirmed means it verified that the Source acknowledged readiness for that generation. An unconfirmed Destination may already be locally active. Acceptance alone never authorizes document delivery."
+          },
+          "withdrawal": {
+            "$ref": "#/components/schemas/ConnectionWithdrawalStatus"
           },
           "revocationNotification": {
             "type": "string",

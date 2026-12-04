@@ -5,6 +5,7 @@ import type { Commands } from "./generated/contract";
 type Summary = Commands["connections.import"]["result"];
 export type ConnectionRecord = Omit<Summary, "invitationExpired"> & {
   peerEndpoint?: string;
+  withdrawalTracked?: boolean;
 };
 
 const connectionPrefix = "peer-connection:v1:";
@@ -29,6 +30,18 @@ export type Lifecycle = {
     revokedAt?: number;
     revocation?: Pick<Phase, "operationId" | "sends">;
     revocationReceipt?: Receipt;
+    withdrawalProgress?: Partial<
+      Record<
+        "storage" | "twg",
+        {
+          cursor?: string | null;
+          connectorIndex?: number;
+          attempts: number;
+          didWork?: boolean;
+          failure?: NonNullable<Summary["withdrawal"]>["twg"];
+        }
+      >
+    >;
   };
 };
 const lifecycle = () => kvs.entity<Lifecycle>("peer-lifecycle");
