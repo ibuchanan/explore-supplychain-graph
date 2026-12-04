@@ -5,6 +5,9 @@ import {
   type OpenRpcDocument,
   type WebOptions,
 } from "@forge-ahead/rpc";
+import type { CommandContext } from "../adapters/jira/jira";
+import { isProjectAdmin } from "../adapters/jira/jira";
+import { dispatchPublication, ingestWorkdown } from "../adapters/twg/graph";
 import { webhookCommands } from "../automation-webhook";
 import { connectionCommands } from "../connection-commands";
 import { readLifecycle } from "../connection-storage";
@@ -12,9 +15,6 @@ import { commandErrors } from "../errors/command-errors";
 import { createExchangeCommands } from "../exchange";
 import { rememberExchange } from "../exchange-registry";
 import { exchangeStore } from "../exchange-storage";
-import { dispatchPublication, ingestWorkdown } from "../graph";
-import type { CommandContext } from "../jira";
-import { isProjectAdmin } from "../jira";
 import { logger } from "../logging/logging";
 import { listLogs } from "../logging/logs";
 import { realPeerDeliveryEnabled } from "../peer-delivery-config";

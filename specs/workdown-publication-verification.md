@@ -380,7 +380,7 @@ caller authentication to the existing RPC boundary.
        interval: fiveMinute
    function:
      - key: workdown-deletion-probe
-       handler: graph.onDeletionProbe
+       handler: adapters/twg/graph.onDeletionProbe
    ```
 
    The handler requires the matching Jira development installation, an exact

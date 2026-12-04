@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { parse } from "yaml";
-import type { CommandContext } from "./jira";
+import type { CommandContext } from "./adapters/jira/jira";
 import type { NotificationResult } from "./publication";
 import {
   classifyFailure,

@@ -1,4 +1,4 @@
-import type { RetainedDocument } from "./exchange";
+import type { RetainedDocument } from "../../exchange";
 
 type Fixture = Pick<
   RetainedDocument,

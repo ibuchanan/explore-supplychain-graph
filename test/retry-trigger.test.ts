@@ -24,7 +24,7 @@ vi.mock("../src/exchange-registry", () => ({
         ]
       : [],
 }));
-vi.mock("../src/jira-event-adapter", () => ({
+vi.mock("../src/adapters/jira/jira-event-adapter", () => ({
   eventPrincipal: (accountId: string) => ({
     accountId,
     authorization: "trusted-reader",

@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { createDeletionProbe } from "../src/twg-deletion-probe";
+import { createDeletionProbe } from "../../../src/adapters/twg/twg-deletion-probe";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const document = `ari:cloud:jira:${cloudId}:issue/12345`;

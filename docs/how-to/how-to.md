@@ -80,7 +80,8 @@ developer.
 ## What this action does
 
 The platform invokes `graph.onGraphConnectionChange`, declared in the manifest
-and implemented in [src/graph.ts](../../src/graph.ts). On creation or update,
+and implemented in [the TWG adapter](../../src/adapters/twg/graph.ts).
+On creation or update,
 the development handler saves the platform-issued connection ID for the local
 site and internal `development-loopback` binding. It does not ingest documents
 at this point, and there is no scheduled task runner in the current manifest.

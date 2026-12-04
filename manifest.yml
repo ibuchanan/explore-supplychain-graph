@@ -58,9 +58,9 @@ modules:
     - key: retry
       handler: retry-trigger.onRetry
     - key: jira-change
-      handler: jira-trigger.onJiraChange
+      handler: adapters/jira/jira-trigger.onJiraChange
     - key: graph-connection
-      handler: graph.onGraphConnectionChange
+      handler: adapters/twg/graph.onGraphConnectionChange
     - key: peer-handshake
       handler: index.onPeer
     - key: sync

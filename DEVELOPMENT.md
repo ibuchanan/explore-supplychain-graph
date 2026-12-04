@@ -165,7 +165,7 @@ credential or tenant selector into JSON-RPC parameters.
 | `exchange.start`                     | Active authenticated identity plus `ADMINISTER_PROJECTS` for the source issue; source reads use the caller's credential |
 | `document.get`, `publication.status` | Active authenticated destination reader; reads tenant-local retained state without rechecking source Jira visibility    |
 
-`src/index.ts` selects admission, `src/jira.ts` verifies identity/permissions
+`src/index.ts` selects admission, `src/adapters/jira/jira.ts` verifies identity/permissions
 and the trusted Jira site `installContext`, and `src/rpc/index.ts` composes the
 Commands. Missing or invalid installation binding fails closed. Headers and
 request parameters do not select an installation. Denied caller reads never
@@ -372,12 +372,12 @@ checks. Do not introduce an authentication bypass or test-only public Command.
 
 ## Find implementation and historical evidence
 
-- `src/workdown*.ts`, `src/jira.ts`: Jira export, eligibility, description,
-  children, and caller-bound source access.
+- `src/workdown*.ts`: Jira export, eligibility, description, and children.
+- `src/adapters/jira/`: caller-bound Jira access and the Jira event trigger.
 - `src/exchange.ts`, `src/exchange-storage.ts`: loopback retention, version
   allocation, conditional publication acknowledgment, and destination reads.
-- `src/publication.ts`, `src/graph.ts`: graph projection, connector lifecycle,
-  and internal notification dispatch.
+- `src/adapters/twg/`: graph ingestion, connector lifecycle, and deletion probe.
+- `src/publication.ts`: graph projection and internal notification dispatch.
 - `src/rpc/openrpc.json`, `scripts/`, `src/rpc/generated/`: RPC contract source, generation,
   and generated runtime artifacts.
 - `test/`: local tests, opt-in deployed checks, and public example scenarios.

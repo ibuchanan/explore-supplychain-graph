@@ -1,10 +1,10 @@
 import { fetch } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { err, ok } from "@forge-ahead/errors";
+import type { CommandContext } from "./adapters/jira/jira";
 import { authorized } from "./connection-commands";
 import { readLifecycle } from "./connection-storage";
 import type { PublicationNotification } from "./exchange";
-import type { CommandContext } from "./jira";
 import { uuid } from "./peer-wire";
 import type { NotificationResult } from "./publication";
 import { classifyFailure } from "./retry";

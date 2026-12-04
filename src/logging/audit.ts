@@ -1,7 +1,11 @@
 import { randomUUID } from "node:crypto";
 import type { DispatchAudit } from "@forge-ahead/rpc";
 import type { WebtriggerOptions } from "@forge-ahead/rpc/webtrigger";
-import type { CommandContext, Installation, Principal } from "../jira";
+import type {
+  CommandContext,
+  Installation,
+  Principal,
+} from "../adapters/jira/jira";
 import { webPolicy } from "../rpc/generated/policy";
 import { persistEvent, runtimeIdentity } from "./log-events";
 

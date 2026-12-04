@@ -1,9 +1,9 @@
 import { getAppContext } from "@forge/api";
 import type { AsyncEvent } from "@forge/events";
+import { installation } from "./adapters/jira/jira";
+import { withJiraBudget } from "./adapters/jira/jira-budget";
+import { eventPrincipal } from "./adapters/jira/jira-event-adapter";
 import { registeredExchanges } from "./exchange-registry";
-import { installation } from "./jira";
-import { withJiraBudget } from "./jira-budget";
-import { eventPrincipal } from "./jira-event-adapter";
 import { withOperationalLogs } from "./logging/logging";
 import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import { retryPeerRevocation } from "./peer-handshake";

@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { getAppContext, webTrigger } from "@forge/api";
 import { err, ok } from "@forge-ahead/errors";
+import { authenticateAdmin, type CommandContext } from "./adapters/jira/jira";
 import {
   openConnectionCursor,
   sealConnectionCursor,
@@ -12,7 +13,6 @@ import {
   pageConnections,
   readLifecycle,
 } from "./connection-storage";
-import { authenticateAdmin, type CommandContext } from "./jira";
 import {
   acceptPeer,
   isForgeEndpoint,

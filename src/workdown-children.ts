@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
-import { type CommandContext, jiraGet } from "./jira";
+import { type CommandContext, jiraGet } from "./adapters/jira/jira";
 
 export const escapeMarkdown = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/[\\`*_{}[\]<>()#+!|~>-]/g, "\\$&");

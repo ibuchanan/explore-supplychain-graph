@@ -1,7 +1,7 @@
 import { createCipheriv, createDecipheriv, randomBytes } from "node:crypto";
 import { kvs, MetadataField, Sort, WhereConditions } from "@forge/kvs";
 import { err, ok, type Result } from "@forge-ahead/errors";
-import { authenticateAdmin, type CommandContext } from "../jira";
+import { authenticateAdmin, type CommandContext } from "../adapters/jira/jira";
 import type { Commands } from "../rpc/generated/contract";
 import {
   inputValidators,

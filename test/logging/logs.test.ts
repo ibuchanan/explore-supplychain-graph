@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { Principal } from "../../src/jira";
+import type { Principal } from "../../src/adapters/jira/jira";
 
 type Stored = {
   key: string;

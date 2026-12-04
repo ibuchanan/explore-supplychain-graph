@@ -8,6 +8,7 @@ import {
 } from "@forge/api";
 import { Queue } from "@forge/events";
 import { err, ok } from "@forge-ahead/errors";
+import { installation } from "./adapters/jira/jira";
 import {
   claimPeerNonce,
   deletePeerSecret,
@@ -30,7 +31,6 @@ import {
   readDeliveryReceipt,
   saveDeliveryReceipt,
 } from "./exchange-storage";
-import { installation } from "./jira";
 import { audit } from "./logging/audit";
 import { runtimeIdentity } from "./logging/log-events";
 import { realPeerDeliveryEnabled } from "./peer-delivery-config";

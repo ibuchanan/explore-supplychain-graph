@@ -17,7 +17,7 @@ vi.mock("@forge-ahead/logging", () => ({
     info: (...args: unknown[]) => state.log.push(args),
   }),
 }));
-vi.mock("../src/exchange-registry", () => ({
+vi.mock("../../../src/exchange-registry", () => ({
   registeredExchanges: async (site: string) => {
     state.scopes.push(site);
     return [
@@ -30,7 +30,7 @@ vi.mock("../src/exchange-registry", () => ({
     ];
   },
 }));
-vi.mock("../src/jira-event-adapter", () => ({
+vi.mock("../../../src/adapters/jira/jira-event-adapter", () => ({
   eventPrincipal: (accountId: string) => {
     state.principals.push(accountId);
     return {
@@ -41,7 +41,7 @@ vi.mock("../src/jira-event-adapter", () => ({
     };
   },
 }));
-vi.mock("../src/rpc", () => ({
+vi.mock("../../../src/rpc", () => ({
   exchange: {
     start: async (...args: unknown[]) => {
       if (state.deny) throw new Error("private access detail");
@@ -51,7 +51,7 @@ vi.mock("../src/rpc", () => ({
   },
 }));
 
-import { onJiraChange } from "../src/jira-trigger";
+import { onJiraChange } from "../../../src/adapters/jira/jira-trigger";
 
 const context = { installContext: `ari:cloud:jira::site/${cloudId}` };
 beforeEach(() => {

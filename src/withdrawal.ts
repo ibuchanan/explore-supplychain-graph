@@ -1,12 +1,12 @@
 import { Queue } from "@forge/events";
 import { err, ok, type Result } from "@forge-ahead/errors";
+import { removeWorkdownObject } from "./adapters/twg/graph";
 import { readLifecycle, writeLifecycle } from "./connection-storage";
 import {
   removeRetainedDestination,
   withdrawalHead,
   withdrawalItem,
 } from "./exchange-storage";
-import { removeWorkdownObject } from "./graph";
 import { uuid } from "./peer-wire";
 import { classifyFailure, failureStatus, type IngestionFailure } from "./retry";
 import type { Commands } from "./rpc/generated/contract";

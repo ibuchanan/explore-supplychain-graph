@@ -123,7 +123,7 @@ it("fails closed before a critical handler when durable audit is unavailable or 
   const { createWebtrigger } = await import("@forge-ahead/rpc/webtrigger");
   const { ok } = await import("@forge-ahead/errors");
   const { options } = await import("../../src/rpc");
-  const { installation } = await import("../../src/jira");
+  const { installation } = await import("../../src/adapters/jira/jira");
   const handler = vi.fn(async () => {
     expect(
       [...state.records.values()].map(

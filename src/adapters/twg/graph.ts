@@ -3,21 +3,21 @@ import { kvs } from "@forge/kvs";
 import { graph } from "@forge/teamwork-graph";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { createForgeLogger } from "@forge-ahead/logging";
-import { notifyAutomation } from "./automation-webhook";
-import { type Binding, exchangeDocumentKey } from "./exchange";
+import { notifyAutomation } from "../../automation-webhook";
+import { type Binding, exchangeDocumentKey } from "../../exchange";
 import {
   type DeliveryFence,
   exchangeStore,
   recordGraphWrite,
-} from "./exchange-storage";
-import { installation } from "./jira";
-import { realPeerDeliveryEnabled } from "./peer-delivery-config";
+} from "../../exchange-storage";
+import { realPeerDeliveryEnabled } from "../../peer-delivery-config";
 import {
   createGraphPublisher,
   createPublicationDispatcher,
   type IngestionFailure,
-} from "./publication";
-import { classifyFailure } from "./retry";
+} from "../../publication";
+import { classifyFailure } from "../../retry";
+import { installation } from "../jira/jira";
 import { createDeletionProbe } from "./twg-deletion-probe";
 
 async function claimDeletion(document: string) {

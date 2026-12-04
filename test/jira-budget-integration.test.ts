@@ -59,7 +59,7 @@ vi.mock("../src/exchange-registry", () => ({
     ];
   },
 }));
-vi.mock("../src/graph", () => ({
+vi.mock("../src/adapters/twg/graph", () => ({
   ingestWorkdown: async () => {
     state.ingestions++;
     return ok(undefined);
@@ -69,7 +69,7 @@ vi.mock("../src/graph", () => ({
 
 import type { AsyncEvent } from "@forge/events";
 import { runSync } from "../src/index";
-import { onJiraChange } from "../src/jira-trigger";
+import { onJiraChange } from "../src/adapters/jira/jira-trigger";
 import { onRetry } from "../src/retry-trigger";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";

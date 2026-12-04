@@ -7,8 +7,12 @@ import {
   createWebtrigger,
   type WebtriggerResponse,
 } from "@forge-ahead/rpc/webtrigger";
-import { authenticate, authenticateAdmin, installation } from "./jira";
-import { withJiraBudget } from "./jira-budget";
+import {
+  authenticate,
+  authenticateAdmin,
+  installation,
+} from "./adapters/jira/jira";
+import { withJiraBudget } from "./adapters/jira/jira-budget";
 import { audit } from "./logging/audit";
 import { logger, withOperationalLogs } from "./logging/logging";
 import { completeDiscovery, options } from "./rpc";

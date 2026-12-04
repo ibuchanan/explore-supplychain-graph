@@ -30,8 +30,8 @@ vi.mock("@forge/api", () => ({
   assumeTrustedRoute: (path: string) => path,
 }));
 
-import { jiraGet } from "../src/jira";
-import { eventPrincipal } from "../src/jira-event-adapter";
+import { jiraGet } from "../../../src/adapters/jira/jira";
+import { eventPrincipal } from "../../../src/adapters/jira/jira-event-adapter";
 
 beforeEach(() => {
   state.accountIds.length = 0;

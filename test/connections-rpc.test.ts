@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
+import { onJiraChange } from "../src/adapters/jira/jira-trigger";
 import { onPeer, runSync } from "../src/index";
-import { onJiraChange } from "../src/jira-trigger";
 import { onRetry } from "../src/retry-trigger";
 
-vi.mock("../src/jira-event-adapter", () => ({
+vi.mock("../src/adapters/jira/jira-event-adapter", () => ({
   eventPrincipal: (accountId: string) => ({
     accountId,
     authorization: async (path: string) =>

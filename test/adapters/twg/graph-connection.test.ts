@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { createGraphConnectionHandler } from "../src/graph";
+import { createGraphConnectionHandler } from "../../../src/adapters/twg/graph";
 
 it("binds the platform-issued connector identity only from a trusted development lifecycle and clears it on deletion", async () => {
   const records = new Map<string, string>();
