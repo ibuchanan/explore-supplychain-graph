@@ -4,8 +4,11 @@ import { parse } from "yaml";
 import type { Commands } from "./generated/contract";
 import { outputValidators } from "./generated/validators.js";
 import type { CommandContext } from "./jira";
+import type { NotificationResult } from "./publication";
 import {
+  classifyFailure,
   failureStatus,
+  type IngestionFailure,
   nativeRetry,
   type RetryBody,
   type RetryEvent,
@@ -70,10 +73,10 @@ type PublicationDependencies = {
     record: RetainedDocument,
     binding: Binding,
     fence?: { connection: string; revision: string },
-  ) => Promise<boolean>;
+  ) => Promise<Result<void, IngestionFailure>>;
   notify?: (
     notification: PublicationNotification,
-  ) => Promise<void> | Promise<boolean>;
+  ) => Promise<NotificationResult>;
   reportPublication?: (
     stage:
       | "ingestion"
@@ -365,16 +368,17 @@ async function runDestination(
         return false;
       record = current;
     }
-    let status: StageStatus;
+    let outcome: Result<void | "delivered" | "disabled", IngestionFailure>;
     try {
       if (stage === "ingestion") {
-        if (!deps.ingest || !(await deps.ingest(record, binding, peerFence)))
-          throw { kind: "unknown" };
+        outcome = deps.ingest
+          ? await deps.ingest(record, binding, peerFence)
+          : err({ kind: "unknown" });
       } else {
-        const delivered =
-          deps.notificationEnabled === false
-            ? false
-            : await deps.notify?.({
+        outcome =
+          deps.notificationEnabled === false || !deps.notify
+            ? ok("disabled")
+            : await deps.notify({
                 jsonrpc: "2.0",
                 method: "publication.published",
                 params: {
@@ -384,7 +388,7 @@ async function runDestination(
                   updateSequenceNumber: sequence,
                 },
               });
-        if (!deps.notify || delivered === false) {
+        if ("value" in outcome && outcome.value === "disabled") {
           const next = {
             ...record,
             notification: stageStatus(
@@ -401,17 +405,20 @@ async function runDestination(
           return true;
         }
       }
-      status = stageStatus("succeeded", sequence, sequence, attempts);
     } catch (error) {
-      status = failureStatus(
-        error,
-        sequence,
-        prior,
-        attempts,
-        now(),
-        deps.random?.() ?? Math.random(),
-      );
+      outcome = err(classifyFailure(error));
     }
+    const status =
+      "error" in outcome
+        ? failureStatus(
+            outcome.error,
+            sequence,
+            prior,
+            attempts,
+            now(),
+            deps.random?.() ?? Math.random(),
+          )
+        : stageStatus("succeeded", sequence, sequence, attempts);
     const succeeded = status.state === "succeeded";
     const next: RetainedDocument = {
       ...record,

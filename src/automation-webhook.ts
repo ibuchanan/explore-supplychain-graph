@@ -8,6 +8,7 @@ import type { Commands } from "./generated/contract";
 import { inputValidators } from "./generated/validators.js";
 import type { CommandContext } from "./jira";
 import { uuid } from "./peer-wire";
+import type { NotificationResult } from "./publication";
 import { classifyFailure } from "./retry";
 
 type Configuration = NonNullable<
@@ -27,12 +28,12 @@ const eligible = async (connection: string) => {
 
 export async function notifyAutomation({
   params: { connection, loopback, document, updateSequenceNumber },
-}: PublicationNotification): Promise<boolean> {
-  if (loopback || !(await eligible(connection))) return false;
+}: PublicationNotification): Promise<NotificationResult> {
+  if (loopback || !(await eligible(connection))) return ok("disabled");
   const configuration = await kvs.getSecret<Configuration>(key(connection));
-  if (configuration == null) return false;
+  if (configuration == null) return ok("disabled");
   if (!inputValidators["webhooks.set"]({ connection, configuration }))
-    throw { kind: "validation" };
+    return err({ kind: "validation" });
   let response: Awaited<ReturnType<typeof fetch>>;
   try {
     response = await fetch(configuration.url, {
@@ -47,13 +48,15 @@ export async function notifyAutomation({
     });
   } catch (error) {
     // Never propagate transport errors that may include request credentials.
-    throw { kind: classifyFailure(error).kind };
+    return err({ kind: classifyFailure(error).kind });
   }
   if (!response.ok) {
     const classified = classifyFailure(response);
-    throw classified.kind === "unknown" ? { kind: "validation" } : classified;
+    return err(
+      classified.kind === "unknown" ? { kind: "validation" } : classified,
+    );
   }
-  return true;
+  return ok("delivered");
 }
 
 export const webhookCommands = {

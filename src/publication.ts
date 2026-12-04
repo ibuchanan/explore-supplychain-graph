@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import type { types } from "@forge/teamwork-graph";
+import { ok, type Result } from "@forge-ahead/errors";
 import { parse } from "yaml";
 import type {
   Binding,
@@ -11,19 +12,26 @@ import { validatePublicationNotification } from "./generated/validators.js";
 import { classifyFailure, type IngestionFailure } from "./retry";
 
 export type { IngestionFailure } from "./retry";
+export type NotificationResult = Result<
+  "disabled" | "delivered",
+  IngestionFailure
+>;
+
 export function createPublicationDispatcher(
   handlers: Array<
-    (notification: PublicationNotification) => Promise<void> | Promise<boolean>
+    (notification: PublicationNotification) => Promise<NotificationResult>
   >,
 ) {
-  return async (notification: unknown): Promise<boolean> => {
+  return async (notification: unknown): Promise<NotificationResult> => {
     if (!validatePublicationNotification(notification))
       throw new Error("Invalid Publication notification");
     let delivered = false;
-    for (const handler of handlers)
-      if ((await handler(notification as PublicationNotification)) !== false)
-        delivered = true;
-    return delivered;
+    for (const handler of handlers) {
+      const outcome = await handler(notification as PublicationNotification);
+      if ("error" in outcome) return outcome;
+      if (outcome.value === "delivered") delivered = true;
+    }
+    return ok(delivered ? "delivered" : "disabled");
   };
 }
 

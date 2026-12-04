@@ -1,6 +1,7 @@
 import { getAppContext } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { graph } from "@forge/teamwork-graph";
+import { err, ok, type Result } from "@forge-ahead/errors";
 import { createForgeLogger } from "@forge-ahead/logging";
 import { notifyAutomation } from "./automation-webhook";
 import { type Binding, exchangeDocumentKey } from "./exchange";
@@ -185,7 +186,7 @@ export async function ingestWorkdown(
   record: Parameters<ReturnType<typeof createGraphPublisher>>[0],
   binding: Binding,
   fence?: DeliveryFence,
-) {
+): Promise<Result<void, IngestionFailure>> {
   let failure: IngestionFailure | undefined;
   let dispatchedConnector: string | undefined;
   const key = exchangeDocumentKey("destination", binding, record.document);
@@ -202,13 +203,13 @@ export async function ingestWorkdown(
       failure = value;
     },
   })(record, binding);
-  if (!accepted) throw failure ?? { kind: "unknown" };
+  if (!accepted) return err(failure ?? { kind: "unknown" });
   if (dispatchedConnector) {
     // Keep an ambiguous journal entry conservative without retrying an upsert
     // the provider already acknowledged.
     await recordGraphWrite(key, dispatchedConnector).catch(() => undefined);
   }
-  return true;
+  return ok(undefined);
 }
 export async function removeWorkdownObject(
   connector: string,

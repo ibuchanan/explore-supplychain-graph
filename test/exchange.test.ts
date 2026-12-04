@@ -142,7 +142,7 @@ describe("Exchange business Commands", () => {
           return store.compareAndSet(key, previous, value, publication);
         },
       },
-      ingest: async () => true,
+      ingest: async () => ok(undefined),
       reportPublication: (stage, outcome) => {
         outcomes.push({ stage, outcome });
       },
@@ -162,9 +162,10 @@ describe("Exchange business Commands", () => {
     const notifications: unknown[] = [];
     const commands = createExchangeCommands({
       ...defaults(),
-      ingest: async () => true,
+      ingest: async () => ok(undefined),
       notify: async (notification) => {
         notifications.push(notification);
+        return ok("delivered" as const);
       },
     });
     await commands.start(params, context);
@@ -192,7 +193,7 @@ describe("Exchange business Commands", () => {
     const summaries: unknown[] = [];
     const commands = createExchangeCommands({
       ...defaults(),
-      ingest: async () => true,
+      ingest: async () => ok(undefined),
       notificationEnabled: false,
       reportPublicationSummary: (stage, outcome) =>
         summaries.push({ stage, outcome }),
@@ -205,6 +206,11 @@ describe("Exchange business Commands", () => {
       value: { document, updateSequenceNumber: 1 },
     });
 
+    expect(await commands.status(read, context)).toMatchObject({
+      value: {
+        notification: { state: "disabled", sequence: null, attempts: 0 },
+      },
+    });
     expect(summaries).toEqual([{ stage: "ingestion", outcome: "succeeded" }]);
   });
   it("does not publish a superseded acknowledgment or regress the latest retained sequence", async () => {
@@ -226,10 +232,11 @@ describe("Exchange business Commands", () => {
           entered();
           await gate;
         }
-        return true;
+        return ok(undefined);
       },
       notify: async (event) => {
         notifications.push(event);
+        return ok("delivered" as const);
       },
     });
     const first = commands.start(params, context);
@@ -262,11 +269,12 @@ describe("Exchange business Commands", () => {
       now: () => clock,
       ingest: async () => {
         ingestions++;
-        return acknowledged;
+        return acknowledged ? ok(undefined) : err({ kind: "unknown" as const });
       },
       notify: async (event) => {
-        if (notifyFails) throw new Error("consumer offline");
+        if (notifyFails) return err({ kind: "unknown" as const });
         delivered.push(event.params.updateSequenceNumber);
+        return ok("delivered" as const);
       },
     });
     await commands.start(params, context);
@@ -319,10 +327,11 @@ describe("Exchange business Commands", () => {
       ...defaults(),
       generate: async () => ok(bytes),
       now: () => clock,
-      ingest: async () => true,
+      ingest: async () => ok(undefined),
       notify: async (event) => {
         if (fail) throw new Error("offline");
         sequences.push(event.params.updateSequenceNumber);
+        return ok("delivered" as const);
       },
     });
     await commands.start(params, context);

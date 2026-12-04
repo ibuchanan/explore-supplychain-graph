@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { err, ok } from "@forge-ahead/errors";
 import { expect, it } from "vitest";
 import {
   createGraphPublisher,
@@ -169,6 +170,7 @@ it("dispatches only valid identity-only JSON-RPC notifications to local handlers
   const dispatch = createPublicationDispatcher([
     async (event) => {
       seen.push(event);
+      return ok("delivered");
     },
   ]);
   const notification = {
@@ -181,8 +183,15 @@ it("dispatches only valid identity-only JSON-RPC notifications to local handlers
       updateSequenceNumber: 7,
     },
   };
-  await dispatch(notification);
+  await expect(dispatch(notification)).resolves.toEqual(ok("delivered"));
   expect(seen).toEqual([notification]);
+  await expect(
+    createPublicationDispatcher([async () => ok("disabled")])(notification),
+  ).resolves.toEqual(ok("disabled"));
+  const failure = err({ kind: "rate-limited" as const, retryAfter: "60" });
+  await expect(
+    createPublicationDispatcher([async () => failure])(notification),
+  ).resolves.toEqual(failure);
   await expect(dispatch({ ...notification, id: 1 })).rejects.toThrow();
   await expect(
     dispatch({ ...notification, params: { ...notification.params, workdown } }),

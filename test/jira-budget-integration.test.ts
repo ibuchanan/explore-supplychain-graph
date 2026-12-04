@@ -1,3 +1,4 @@
+import { ok } from "@forge-ahead/errors";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -61,8 +62,9 @@ vi.mock("../src/exchange-registry", () => ({
 vi.mock("../src/graph", () => ({
   ingestWorkdown: async () => {
     state.ingestions++;
+    return ok(undefined);
   },
-  dispatchPublication: async () => {},
+  dispatchPublication: async () => ok("disabled"),
 }));
 
 import type { AsyncEvent } from "@forge/events";

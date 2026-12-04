@@ -1,11 +1,12 @@
 import { readFileSync } from "node:fs";
-import { ok } from "@forge-ahead/errors";
+import { err, ok } from "@forge-ahead/errors";
 import { expect, it } from "vitest";
 import {
   createExchangeCommands,
   type ExchangeStore,
   type RetainedDocument,
 } from "../src/exchange";
+import type { IngestionFailure } from "../src/retry";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const document = `ari:cloud:jira:${cloudId}:issue/10042`;
@@ -29,7 +30,9 @@ const workdown = readFileSync(
   ),
   "utf8",
 );
-function fixture(failure: unknown = { status: 429, retryAfter: "5" }) {
+function fixture(
+  failure: IngestionFailure = { kind: "rate-limited", retryAfter: "5" },
+) {
   const records = new Map<string, RetainedDocument>();
   const queued: Array<{ body: unknown; delay: number }> = [];
   const store: ExchangeStore = {
@@ -56,7 +59,7 @@ function fixture(failure: unknown = { status: 429, retryAfter: "5" }) {
     },
     ingest: async () => {
       calls++;
-      throw failure;
+      return err(failure);
     },
   });
   return {
@@ -116,15 +119,15 @@ it("requests native retries at 5, 15 and 45 seconds then records exhaustion with
 });
 
 it.each([
-  [{ status: 403 }, "failed", "authorization"],
-  [{ status: 422 }, "failed", "validation"],
+  [{ kind: "authorization" }, "failed", "authorization"],
+  [{ kind: "validation" }, "failed", "validation"],
   [
-    { status: 429, retryAfter: "901" },
+    { kind: "rate-limited", retryAfter: "901" },
     "retry-delay-unsupported",
     "rate-limited",
   ],
   [
-    { status: 429, retryAfter: "Fri, 20 Nov 2026 14:16:00 GMT" },
+    { kind: "rate-limited", retryAfter: "Fri, 20 Nov 2026 14:16:00 GMT" },
     "retry-delay-unsupported",
     "rate-limited",
   ],
@@ -168,7 +171,7 @@ it("does not perform an external call on an early or cross-installation retry", 
   expect(f.calls()).toBe(1);
 });
 it("honors a supported provider delay without clamping to the nominal backoff", async () => {
-  const f = fixture({ status: 429, retryAfter: "900" });
+  const f = fixture({ kind: "rate-limited", retryAfter: "900" });
   await f.commands.start(params, context);
   expect(f.queued[0]?.delay).toBe(900);
   f.advance(899000);

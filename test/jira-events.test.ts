@@ -147,9 +147,9 @@ describe("Jira product event intake", () => {
       isProjectAdmin: async () => true,
       ingest: async () => {
         publications++;
-        return true;
+        return ok(undefined);
       },
-      notify: async () => {},
+      notify: async () => ok("delivered"),
     });
     await commands.start(params, context);
     const handler = createJiraEventHandler({
