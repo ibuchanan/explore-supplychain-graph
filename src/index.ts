@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { getAppContext } from "@forge/api";
 import {
   defineLogObjectSummaryPolicy,
   withLogContext,
@@ -36,7 +37,21 @@ const adminHandle = createWebtrigger({
   authenticate: authenticateAdmin,
   context: (installation, principal) => ({ installation, principal }),
 });
+function isDevelopment(): boolean {
+  try {
+    return getAppContext().environmentType === "DEVELOPMENT";
+  } catch {
+    return false;
+  }
+}
+
 const handle: typeof adminHandle = async (request, context) => {
+  if (!isDevelopment())
+    return {
+      statusCode: 403,
+      headers: { "Content-Type": ["application/json"] },
+      body: JSON.stringify({ error: "Forbidden" }),
+    };
   let method: unknown;
   try {
     method = JSON.parse(request.body ?? "").method;

@@ -1,4 +1,5 @@
 import "./logging/audit-runtime";
+import * as forge from "@forge/api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import document from "../src/rpc/openrpc.json";
 
@@ -11,6 +12,41 @@ const context = {
 };
 
 describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
+  it.each(["STAGING", "PRODUCTION", undefined] as const)(
+    "rejects Basic auth without contacting Jira in %s",
+    async (environmentType) => {
+      const runtime = forge.getAppContext();
+      const lookup = vi.spyOn(forge, "getAppContext").mockImplementation(() => {
+        if (environmentType === undefined)
+          throw new Error("Context unavailable");
+        return { ...runtime, environmentType };
+      });
+      const fetch = vi.fn();
+      vi.stubGlobal("fetch", fetch);
+      try {
+        const response = await handler(
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": ["application/json"],
+              Authorization: ["Basic dGVzdDpmYWtl"],
+            },
+            body: JSON.stringify({
+              jsonrpc: "2.0",
+              id: 1,
+              method: "rpc.discover",
+            }),
+          },
+          context,
+        );
+        expect(response.statusCode).toBe(403);
+        expect(fetch).not.toHaveBeenCalled();
+      } finally {
+        lookup.mockRestore();
+      }
+    },
+  );
+
   it.each(["document.get", "publication.status"])(
     "admits an authenticated destination reader for %s without Jira admin permission",
     async (method) => {

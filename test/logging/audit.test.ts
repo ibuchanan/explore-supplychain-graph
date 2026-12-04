@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
 }));
 vi.mock("@forge/api", () => ({
   getAppContext: () => ({
+    environmentType: "DEVELOPMENT",
     installationAri: { installationId: "installation-1" },
     environmentAri: { environmentId: "environment-1" },
   }),

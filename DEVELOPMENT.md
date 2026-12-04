@@ -152,8 +152,11 @@ verification needs those edits.
 Both manifest webtriggers dispatch the same current handler. The async module
 is an alias, not a queued implementation or an artificial delay. Forge routes
 the URL to an installation; the app authenticates callers itself.
+The sync and async JSON-RPC endpoints are enabled only in Forge Development.
+They return HTTP 403 before authenticating in other environments. This does
+not change the separate peer webtrigger or the UI Kit resolvers.
 
-Every request needs `Authorization: Basic BASE64`, encoding `email:api-token`.
+In Development, every request needs `Authorization: Basic BASE64`, encoding `email:api-token`.
 The caller supplies a scoped Jira API token. Requests use the verified
 credential against `https://api.atlassian.com/ex/jira/<trusted-cloud-id>/`;
 this is credential forwarding, not Forge `asUser(accountId)`. Never put a
