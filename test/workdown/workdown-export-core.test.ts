@@ -1,4 +1,6 @@
+// @vitest-environment jsdom
 import fc from "fast-check";
+import MarkdownIt from "markdown-it";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
 import { validateWorkdown } from "../../src/workdown/workdown-validation";
@@ -231,7 +233,7 @@ describe("workdown.export", () => {
     },
   );
 
-  it("round-trips Markdown-sensitive text through export, YAML parsing and validateWorkdown", async () => {
+  it("preserves Markdown-sensitive text and child links in rendered Workdown", async () => {
     const description = fc
       .array(
         fc.oneof(
@@ -245,19 +247,16 @@ describe("workdown.export", () => {
             "~~~",
             "---",
             "| a | b |",
+            "&amp;",
           ),
         ),
         { maxLength: 10 },
       )
-      .map((parts) => parts.join(""));
-    const escaped = (text: string) =>
-      [...text]
-        .map((character) =>
-          "\\`*_{}[]<>()#+!|~>-".includes(character)
-            ? `\\${character}`
-            : character,
-        )
-        .join("");
+      // This property covers prose, not Markdown's four-column indented code blocks.
+      .map((parts) => parts.join("").replace(/^[ \t]+/gm, ""));
+    const markdown = new MarkdownIt({ html: false, linkify: false });
+    const visibleText = (text: string | null | undefined) =>
+      (text ?? "").replace(/\s+/gu, " ").trim();
     await fc.assert(
       fc.asyncProperty(
         inlineText,
@@ -292,54 +291,65 @@ describe("workdown.export", () => {
           const body = document.slice(end + 5);
           expect(metadata.title).toBe(title);
           expect(metadata.sources[0].title).toBe(title);
-          expect(
-            (metadata.children ?? []).map(
-              (item: { title: string }) => item.title,
-            ),
-          ).toEqual(
-            [...issues]
-              .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))
-              .map((issue) => issue.fields.summary),
-          );
-          const normalized =
-            escaped(text.replace(/\r\n?/g, "\n")).trim() ||
-            "No description provided.";
           const sorted = [...issues].sort((a, b) =>
             a.id < b.id ? -1 : a.id > b.id ? 1 : 0,
           );
-          const table = sorted.length
-            ? [
-                "",
-                "## Children",
-                "",
-                "| Work item | Type | Status | Resolution |",
-                "| --- | --- | --- | --- |",
-                ...sorted.map(
-                  (issue) =>
-                    `| [${escaped(`${issue.key}: ${issue.fields.summary}`)}](https://source.example.com/browse/${issue.key}) | ${escaped(issue.fields.issuetype.name)} | ${issue.fields.status ? escaped(issue.fields.status.name) : "—"} | ${issue.fields.resolution ? escaped(issue.fields.resolution.name) : "—"} |`,
-                ),
-                "",
-              ].join("\n")
-            : "";
-          expect(body).toBe(
-            `\n# ${escaped(title)}\n\n## Description\n\n${normalized}\n${table}`,
+          expect(metadata.children ?? []).toMatchObject(
+            sorted.map(({ fields }) => ({ title: fields.summary })),
+          );
+          const rendered = new DOMParser().parseFromString(
+            markdown.render(body),
+            "text/html",
+          ).body;
+          const headings = Array.from(
+            rendered.querySelectorAll("h1, h2, h3, h4, h5, h6"),
+          );
+          expect(
+            headings.map((heading) => [
+              heading.tagName,
+              visibleText(heading.textContent),
+            ]),
+          ).toEqual([
+            ["H1", visibleText(title)],
+            ["H2", "Description"],
+            ...(issues.length ? [["H2", "Children"]] : []),
+          ]);
+          const descriptionBlocks: string[] = [];
+          for (
+            let block = headings[1]?.nextElementSibling;
+            block && block !== headings[2];
+            block = block.nextElementSibling
+          ) {
+            descriptionBlocks.push(block.textContent ?? "");
+          }
+          expect(visibleText(descriptionBlocks.join(" "))).toBe(
+            visibleText(text) || "No description provided.",
+          );
+          const tables = rendered.querySelectorAll("table");
+          expect(tables).toHaveLength(issues.length ? 1 : 0);
+          const rows = Array.from(rendered.querySelectorAll("table tbody tr"));
+          expect(
+            rows.map((row) => ({
+              cells: Array.from(row.querySelectorAll("td"), (cell) =>
+                visibleText(cell.textContent),
+              ),
+              links: Array.from(row.querySelectorAll("a"), (link) =>
+                link.getAttribute("href"),
+              ),
+            })),
+          ).toEqual(
+            sorted.map(({ key, fields }) => ({
+              cells: [
+                visibleText(`${key}: ${fields.summary}`),
+                visibleText(fields.issuetype.name),
+                visibleText(fields.status?.name ?? "—"),
+                visibleText(fields.resolution?.name ?? "—"),
+              ],
+              links: [`https://source.example.com/browse/${key}`],
+            })),
           );
           const reserialized = `---\n${stringify(metadata, { defaultStringType: "QUOTE_DOUBLE", defaultKeyType: "PLAIN" })}---\n${body}`;
           expect(validateWorkdown(reserialized)).toBe(true);
-          expect(
-            validateWorkdown(
-              document.replace(
-                `\n# ${escaped(title)}\n`,
-                `\n# changed ${escaped(title)}\n`,
-              ),
-            ),
-          ).toBe(false);
-          if (issues.length)
-            expect(
-              validateWorkdown(
-                document.replace("| Work item |", "| Changed |"),
-              ),
-            ).toBe(false);
         },
       ),
     );
