@@ -53,6 +53,11 @@ function binding(context: CommandContext) {
   }
 }
 
+async function authorizedBinding(context: CommandContext) {
+  if (!(await isSameSiteAdmin(context))) return err("forbidden");
+  return binding(context);
+}
+
 const unknownWithdrawalStage = {
   state: "unknown",
   lastFailure: null,
@@ -112,8 +117,7 @@ export const connectionCommands = {
     { connectionId }: Commands["connections.revoke"]["params"],
     context: CommandContext,
   ) {
-    if (!(await isSameSiteAdmin(context))) return err("forbidden");
-    const identity = binding(context);
+    const identity = await authorizedBinding(context);
     if ("error" in identity) return err(identity.error);
     const local = identity.value;
     if (connectionId === "development-loopback")
@@ -131,8 +135,7 @@ export const connectionCommands = {
     { connectionId }: Commands["connections.accept"]["params"],
     context: CommandContext,
   ) {
-    if (!(await isSameSiteAdmin(context))) return err("forbidden");
-    const identity = binding(context);
+    const identity = await authorizedBinding(context);
     if ("error" in identity) return err(identity.error);
     const local = identity.value;
     try {
@@ -163,8 +166,7 @@ export const connectionCommands = {
     params: Commands["connections.list"]["params"],
     context: CommandContext,
   ) {
-    if (!(await isSameSiteAdmin(context))) return err("forbidden");
-    const identity = binding(context);
+    const identity = await authorizedBinding(context);
     if ("error" in identity) return err(identity.error);
     const local = JSON.stringify(identity.value);
     try {
@@ -198,8 +200,7 @@ export const connectionCommands = {
     { invitation }: Commands["connections.import"]["params"],
     context: CommandContext,
   ) {
-    if (!(await isSameSiteAdmin(context))) return err("forbidden");
-    const identity = binding(context);
+    const identity = await authorizedBinding(context);
     if ("error" in identity) return err(identity.error);
     const local = identity.value;
     const {

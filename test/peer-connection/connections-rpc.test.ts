@@ -129,18 +129,28 @@ it("does not mint or store an invitation if the durable attempt audit fails", as
   expect(forge.set).not.toHaveBeenCalled();
 });
 
-it("rejects conflicting installation identity before accessing connection state", async () => {
+it("checks admin authority before rejecting a conflicting installation identity", async () => {
   jiraAdmin();
+  forge.getUrl.mockResolvedValue(endpoint);
+  const { result: invitation } = JSON.parse(
+    (await rpc("connections.invite", { destination })).body,
+  );
+  vi.clearAllMocks();
   peerState.installationCloudOverride = destination.cloudId;
 
   for (const [method, params] of [
     ["connections.invite", { destination }],
+    ["connections.import", { invitation }],
     ["connections.list", {}],
     ["connections.accept", { connectionId: webhookConnection }],
     ["connections.revoke", { connectionId: webhookConnection }],
   ] as const) {
-    const response = await rpc(method, params);
-    expect(JSON.parse(response.body)).toMatchObject({
+    jiraAdmin(false);
+    expect(JSON.parse((await rpc(method, params)).body)).toMatchObject({
+      error: { code: -32001 },
+    });
+    jiraAdmin();
+    expect(JSON.parse((await rpc(method, params)).body)).toMatchObject({
       error: { code: -32015 },
     });
   }
