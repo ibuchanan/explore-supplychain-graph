@@ -455,3 +455,56 @@ it.each([false, true])(
     }
   },
 );
+
+it.each(["claim rejected", "claim superseded"] as const)(
+  "does not ingest a peer publication when its %s",
+  async (scenario) => {
+    const connection = "peer-connection";
+    const binding = { connection, cloudId };
+    const storageKey = exchangeDocumentKey("destination", binding, document);
+    let record: RetainedDocument = {
+      document,
+      workdown,
+      updateSequenceNumber: 1,
+      ingestion: stageStatus("pending", 1, null, 0),
+    };
+    const fences: unknown[] = [];
+    const ingested: unknown[] = [];
+    const commands = createExchangeCommands({
+      store: {
+        read: async (key) =>
+          key === storageKey ? structuredClone(record) : undefined,
+        async compareAndSet(key, previous, next, _publication, peer) {
+          expect(key).toBe(storageKey);
+          expect(previous).toBe(record.updateSequenceNumber);
+          expect(next.ingestion?.state).toBe("running");
+          fences.push(peer);
+          if (scenario === "claim rejected") return false;
+          record = {
+            ...next,
+            updateSequenceNumber: 2,
+            ingestion: stageStatus("pending", 2, null, 0),
+          };
+          return true;
+        },
+      },
+      environment: () => "PRODUCTION",
+      generate: async () => ok(workdown),
+      isProjectAdmin: async () => true,
+      incomingRevision: async () => "revision",
+      ingest: async (value) => {
+        ingested.push(value);
+        return ok(undefined);
+      },
+    });
+    expect(
+      await commands.consumePeerPublication(
+        { body: { ...binding, document, sequence: 1, stage: "ingestion" } },
+        cloudId,
+      ),
+    ).toBeUndefined();
+    expect(fences).toEqual([{ fence: { connection, revision: "revision" } }]);
+    expect(ingested).toEqual([]);
+    expect(record.publishedSequence).toBeUndefined();
+  },
+);

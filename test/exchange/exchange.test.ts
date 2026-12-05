@@ -214,6 +214,88 @@ describe("Exchange business Commands", () => {
     });
     expect(summaries).toEqual([{ stage: "ingestion", outcome: "succeeded" }]);
   });
+  it.each(["conflict", "exception"] as const)(
+    "preserves the published sequence when disabling notification encounters a storage %s",
+    async (failure) => {
+      const store = memory();
+      const schedule = vi.fn(async () => {});
+      const reportPublication = vi.fn();
+      const reportPublicationSummary = vi.fn();
+      const commands = createExchangeCommands({
+        ...defaults(),
+        store: {
+          ...store,
+          async compareAndSet(...args) {
+            if (args[2].notification?.state === "disabled") {
+              if (failure === "exception")
+                throw { status: 429, retryAfter: "20" };
+              return false;
+            }
+            return store.compareAndSet(...args);
+          },
+        },
+        ingest: async () => ok(undefined),
+        notify: async () => ok("disabled"),
+        schedule,
+        reportPublication,
+        reportPublicationSummary,
+      });
+      expect(await commands.start(params, context)).toHaveProperty("value");
+      const status = await commands.status(read, context);
+      expect(status).toMatchObject({
+        value: { publishedSequence: 1, ingestion: { state: "succeeded" } },
+      });
+      expect(reportPublication).not.toHaveBeenCalled();
+      if (failure === "conflict") {
+        expect(status).toMatchObject({
+          value: { notification: { state: "unknown" } },
+        });
+        expect(reportPublicationSummary.mock.calls).toEqual([
+          ["ingestion", "succeeded"],
+        ]);
+        expect(schedule).not.toHaveBeenCalled();
+      } else {
+        expect(status).toMatchObject({
+          value: {
+            notification: { state: "retrying", lastFailure: "rate-limited" },
+          },
+        });
+        expect(reportPublicationSummary.mock.calls).toEqual([
+          ["ingestion", "succeeded"],
+          ["notification", "failed"],
+        ]);
+        expect(schedule).toHaveBeenCalledWith(
+          { ...read, stage: "notification", sequence: 1 },
+          20,
+        );
+      }
+    },
+  );
+  it.each([
+    [403, "failed", "authorization"],
+    [503, "retrying", "unavailable"],
+  ] as const)(
+    "classifies thrown notification status %s without undoing ingestion",
+    async (status, state, lastFailure) => {
+      const schedule = vi.fn(async () => {});
+      const commands = createExchangeCommands({
+        ...defaults(),
+        ingest: async () => ok(undefined),
+        notify: async () => {
+          throw { status };
+        },
+        schedule,
+      });
+      expect(await commands.start(params, context)).toHaveProperty("value");
+      expect(await commands.status(read, context)).toMatchObject({
+        value: {
+          publishedSequence: 1,
+          notification: { state, lastFailure, attempts: 1 },
+        },
+      });
+      expect(schedule).toHaveBeenCalledTimes(state === "retrying" ? 1 : 0);
+    },
+  );
   it("does not publish a superseded acknowledgment or regress the latest retained sequence", async () => {
     let release = () => {};
     const gate = new Promise<void>((resolve) => {

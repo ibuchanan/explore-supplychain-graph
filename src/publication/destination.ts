@@ -53,6 +53,86 @@ export type PublicationDependencies = {
     outcome: "succeeded" | "failed",
   ) => void;
 };
+type StageOutcome = Result<void | "delivered" | "disabled", IngestionFailure>;
+
+function destinationPolicies(
+  deps: PublicationDependencies,
+  binding: Binding,
+  peerFence?: PeerFence,
+) {
+  return {
+    ingestion: {
+      execute: (record: RetainedDocument): Promise<StageOutcome> =>
+        deps.ingest
+          ? deps.ingest(record, binding, peerFence)
+          : Promise.resolve(err({ kind: "unknown" })),
+      onSuccess: (sequence: number) => ({
+        publishedSequence: sequence,
+        notificationPending: true,
+      }),
+    },
+    notification: {
+      execute: (
+        record: RetainedDocument,
+        sequence: number,
+      ): Promise<StageOutcome> =>
+        deps.notificationEnabled === false || !deps.notify
+          ? Promise.resolve(ok("disabled"))
+          : deps.notify({
+              jsonrpc: "2.0",
+              method: "publication.published",
+              params: {
+                connection: binding.connection,
+                loopback: binding.connection === "development-loopback",
+                document: record.document,
+                updateSequenceNumber: sequence,
+              },
+            }),
+      onSuccess: () => ({ notificationPending: false }),
+    },
+  } satisfies Record<
+    DestinationStage,
+    {
+      execute: (
+        record: RetainedDocument,
+        sequence: number,
+      ) => Promise<StageOutcome>;
+      onSuccess: (sequence: number) => Partial<RetainedDocument>;
+    }
+  >;
+}
+
+type AttemptPlan =
+  | { kind: "settled"; succeeded: boolean }
+  | { kind: "ready"; attempts: number; running: StageStatus };
+
+function planAttempt(
+  sequence: number,
+  prior: StageStatus | undefined,
+  retryCount: number | undefined,
+  now: () => number,
+): AttemptPlan {
+  const previous = prior?.sequence === sequence ? prior : undefined;
+  if (previous?.state === "succeeded")
+    return { kind: "settled", succeeded: true };
+  if (previous && (stopped(previous) || notDue(previous, now)))
+    return { kind: "settled", succeeded: false };
+  const attempts = Math.min(
+    4,
+    Math.max((previous?.attempts ?? 0) + 1, (retryCount ?? 0) + 1),
+  );
+  return {
+    kind: "ready",
+    attempts,
+    running: stageStatus(
+      "running",
+      sequence,
+      previous?.lastSuccessfulSequence ?? null,
+      attempts - 1,
+    ),
+  };
+}
+
 async function runDestination(
   store: ExchangeStore,
   deps: PublicationDependencies,
@@ -65,104 +145,101 @@ async function runDestination(
 ) {
   let record = original;
   const now = () => deps.now?.() ?? Date.now();
+  const policies = destinationPolicies(deps, binding, peerFence);
+  async function claim(
+    record: RetainedDocument,
+    stage: DestinationStage,
+    status: StageStatus,
+  ) {
+    if (!peerFence) return record;
+    if (
+      !(await saveStage(
+        store,
+        storageKey,
+        record,
+        { ...record, [stage]: status },
+        peerFence,
+      ))
+    )
+      return undefined;
+    const current = await store.read(storageKey);
+    return current?.updateSequenceNumber === record.updateSequenceNumber
+      ? current
+      : undefined;
+  }
+
+  async function execute(
+    stage: DestinationStage,
+    sequence: number,
+    record: RetainedDocument,
+    prior: StageStatus | undefined,
+  ): Promise<
+    { outcome: StageOutcome } | { disabled: RetainedDocument | undefined }
+  > {
+    try {
+      const outcome = await policies[stage].execute(record, sequence);
+      if (
+        stage !== "notification" ||
+        "error" in outcome ||
+        outcome.value !== "disabled"
+      )
+        return { outcome };
+      // A disabling write's exception is classified like a notification error.
+      const next = {
+        ...record,
+        notification: stageStatus(
+          "disabled",
+          null,
+          prior?.lastSuccessfulSequence ?? null,
+          0,
+        ),
+        notificationPending: false,
+      };
+      if (!(await saveStage(store, storageKey, record, next, peerFence)))
+        return { disabled: undefined };
+      return { disabled: (await store.read(storageKey)) ?? next };
+    } catch (error) {
+      return { outcome: err(classifyFailure(error)) };
+    }
+  }
+
   async function perform(
     stage: DestinationStage,
     sequence: number,
   ): Promise<boolean> {
     const prior = record[stage];
-    if (prior?.sequence === sequence) {
-      if (prior.state === "succeeded") return true;
-      if (stopped(prior) || notDue(prior, now)) return false;
-    }
-    const previous = prior?.sequence === sequence ? prior : undefined;
-    const attempts = Math.min(
-      4,
-      Math.max(
-        (previous?.attempts ?? 0) + 1,
-        retryCount === undefined || only !== stage ? 1 : retryCount + 1,
-      ),
+    const plan = planAttempt(
+      sequence,
+      prior,
+      only === stage ? retryCount : undefined,
+      now,
     );
-    if (peerFence) {
-      const claimed = {
-        ...record,
-        [stage]: stageStatus(
-          "running",
-          sequence,
-          previous?.lastSuccessfulSequence ?? null,
-          attempts - 1,
-        ),
-      };
-      if (!(await saveStage(store, storageKey, record, claimed, peerFence)))
-        return false;
-      const current = await store.read(storageKey);
-      if (
-        !current ||
-        current.updateSequenceNumber !== record.updateSequenceNumber
-      )
-        return false;
-      record = current;
+    if (plan.kind === "settled") return plan.succeeded;
+    const claimed = await claim(record, stage, plan.running);
+    if (!claimed) return false;
+    record = claimed;
+    const execution = await execute(stage, sequence, record, prior);
+    if ("disabled" in execution) {
+      record = execution.disabled ?? record;
+      return execution.disabled !== undefined;
     }
-    let outcome: Result<void | "delivered" | "disabled", IngestionFailure>;
-    try {
-      if (stage === "ingestion") {
-        outcome = deps.ingest
-          ? await deps.ingest(record, binding, peerFence)
-          : err({ kind: "unknown" });
-      } else {
-        outcome =
-          deps.notificationEnabled === false || !deps.notify
-            ? ok("disabled")
-            : await deps.notify({
-                jsonrpc: "2.0",
-                method: "publication.published",
-                params: {
-                  connection: binding.connection,
-                  loopback: binding.connection === "development-loopback",
-                  document: record.document,
-                  updateSequenceNumber: sequence,
-                },
-              });
-        if ("value" in outcome && outcome.value === "disabled") {
-          const next = {
-            ...record,
-            notification: stageStatus(
-              "disabled",
-              null,
-              prior?.lastSuccessfulSequence ?? null,
-              0,
-            ),
-            notificationPending: false,
-          };
-          if (!(await saveStage(store, storageKey, record, next, peerFence)))
-            return false;
-          record = (await store.read(storageKey)) ?? next;
-          return true;
-        }
-      }
-    } catch (error) {
-      outcome = err(classifyFailure(error));
-    }
+    const { outcome } = execution;
     const status =
       "error" in outcome
         ? failureStatus(
             outcome.error,
             sequence,
             prior,
-            attempts,
+            plan.attempts,
             now(),
             deps.random?.() ?? Math.random(),
           )
-        : stageStatus("succeeded", sequence, sequence, attempts);
+        : stageStatus("succeeded", sequence, sequence, plan.attempts);
     const succeeded = status.state === "succeeded";
     const next: RetainedDocument = {
       ...record,
       [stage]: status,
-      ...(stage === "ingestion" && succeeded
-        ? { publishedSequence: sequence, notificationPending: true }
-        : {}),
-      ...(stage === "notification" && succeeded
-        ? { notificationPending: false }
-        : {}),
+      ...(succeeded ? policies[stage].onSuccess(sequence) : {}),
     };
     if (!(await saveStage(store, storageKey, record, next, peerFence))) {
       deps.reportPublication?.("acknowledgment-storage", "conflict");
