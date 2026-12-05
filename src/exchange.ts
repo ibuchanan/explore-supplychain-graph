@@ -110,6 +110,9 @@ const identity = (workdown: string): string =>
 
 export { valid as validRetainedDocument };
 
+const exportableWorkdown = (workdown: string) =>
+  validateWorkdown(workdown) && Buffer.byteLength(workdown, "utf8") <= 262144;
+
 function valid(record: RetainedDocument): boolean {
   return (
     typeof record === "object" &&
@@ -143,8 +146,7 @@ function valid(record: RetainedDocument): boolean {
     (record.notificationPending === undefined ||
       typeof record.notificationPending === "boolean") &&
     (!record.notificationPending || record.publishedSequence !== undefined) &&
-    validateWorkdown(record.workdown) &&
-    Buffer.byteLength(record.workdown, "utf8") <= 262144 &&
+    exportableWorkdown(record.workdown) &&
     identity(record.workdown) === record.document
   );
 }
@@ -395,6 +397,74 @@ export function createExchangeCommands(deps: Dependencies) {
       (await deps.outgoingRevision?.(binding)));
   const authenticated = (context: CommandContext) =>
     !!context.principal.accountId && !!context.principal.authorization;
+  type SourceFence = { connection: string; revision: string };
+
+  async function admitSource(
+    binding: Binding,
+  ): Promise<Result<SourceFence | undefined, string>> {
+    try {
+      const admission = await outgoing(binding);
+      if (!admission) return err("connection-unavailable");
+      return ok(
+        typeof admission === "string"
+          ? { connection: binding.connection, revision: admission }
+          : undefined,
+      );
+    } catch {
+      return err("storage-unavailable");
+    }
+  }
+
+  async function retainCandidate(
+    storageKey: string,
+    draft: { document: string; workdown: string },
+    loopback: boolean,
+    peer?: { fence: SourceFence },
+  ): Promise<Result<RetainedDocument, string>> {
+    const transportFields = loopback
+      ? () => ({})
+      : () => ({
+          peerDelivery: {
+            operationId: randomUUID(),
+            startedAt: deps.now?.() ?? Date.now(),
+          },
+        });
+    try {
+      for (let attempt = 0; attempt < 3; attempt++) {
+        const current = await deps.store.read(storageKey);
+        if (current && !valid(current)) return err("internal-error");
+        if (current?.workdown === draft.workdown) return ok(current);
+        const sequence = current?.updateSequenceNumber ?? 0;
+        if (sequence >= Number.MAX_SAFE_INTEGER)
+          return err("storage-unavailable");
+        const next: RetainedDocument = {
+          ...draft,
+          updateSequenceNumber: sequence + 1,
+          ...transportFields(),
+          delivery: stageStatus(
+            "pending",
+            sequence + 1,
+            current?.delivery?.lastSuccessfulSequence ?? null,
+            0,
+          ),
+        };
+        if (
+          await deps.store.compareAndSet(
+            storageKey,
+            sequence,
+            next,
+            undefined,
+            peer,
+          )
+        )
+          return ok(next);
+      }
+      return err("delivery-unconfirmed");
+    } catch {
+      return err("storage-unavailable");
+    }
+  }
+
   async function retrySourceDelivery(
     record: RetainedDocument,
     binding: Binding,
@@ -472,24 +542,12 @@ export function createExchangeCommands(deps: Dependencies) {
         cloudId: context.installation.cloudId,
         connection: params.connection,
       };
-      let admission: string | boolean | undefined;
-      try {
-        admission = await outgoing(binding);
-      } catch {
-        return err("storage-unavailable");
-      }
-      if (!admission) return err("connection-unavailable");
-      const fence =
-        typeof admission === "string"
-          ? { connection: binding.connection, revision: admission }
-          : undefined;
+      const admission = await admitSource(binding);
+      if ("error" in admission) return admission;
+      const fence = admission.value;
       const generated = await deps.generate(params, context);
       if ("error" in generated) return generated;
-      if (
-        !validateWorkdown(generated.value) ||
-        Buffer.byteLength(generated.value, "utf8") > 262144
-      )
-        return err("internal-error");
+      if (!exportableWorkdown(generated.value)) return err("internal-error");
       const document = identity(generated.value);
       if (
         !new RegExp(
@@ -510,57 +568,16 @@ export function createExchangeCommands(deps: Dependencies) {
         return err("storage-unavailable");
       }
       const storageKey = key("source", binding, document);
-      let candidate: RetainedDocument | undefined;
-      try {
-        for (let attempt = 0; attempt < 3; attempt++) {
-          const current = await deps.store.read(storageKey);
-          if (current && !valid(current)) return err("internal-error");
-          if (current?.workdown === generated.value) {
-            candidate = current;
-            break;
-          }
-          const sequence = current?.updateSequenceNumber ?? 0;
-          if (sequence >= Number.MAX_SAFE_INTEGER)
-            return err("storage-unavailable");
-          const next: RetainedDocument = {
-            document,
-            updateSequenceNumber: sequence + 1,
-            workdown: generated.value,
-            ...(loopback
-              ? {}
-              : {
-                  peerDelivery: {
-                    operationId: randomUUID(),
-                    startedAt: deps.now?.() ?? Date.now(),
-                  },
-                }),
-            delivery: stageStatus(
-              "pending",
-              sequence + 1,
-              current?.delivery?.lastSuccessfulSequence ?? null,
-              0,
-            ),
-          };
-          if (
-            await deps.store.compareAndSet(
-              storageKey,
-              sequence,
-              next,
-              undefined,
-              fence ? { fence } : undefined,
-            )
-          ) {
-            candidate = next;
-            break;
-          }
-        }
-      } catch {
-        return err("storage-unavailable");
-      }
-      if (!candidate) return err("delivery-unconfirmed");
+      const retained = await retainCandidate(
+        storageKey,
+        { document, workdown: generated.value },
+        loopback,
+        fence ? { fence } : undefined,
+      );
+      if ("error" in retained) return retained;
       let delivered: Result<number, string>;
       try {
-        candidate = (await deps.store.read(storageKey)) ?? candidate;
+        const candidate = (await deps.store.read(storageKey)) ?? retained.value;
         delivered = await deliverCandidate(
           deps,
           receive,

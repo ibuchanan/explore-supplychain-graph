@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createExchangeCommands,
   createLoopbackReceiver,
+  exchangeDocumentKey,
   type ExchangeStore,
   type RetainedDocument,
 } from "../../src/exchange";
@@ -701,6 +702,147 @@ describe("Exchange business Commands", () => {
       }),
     ).toEqual({
       value: { ...read, loopback: true, updateSequenceNumber: 1, workdown },
+    });
+  });
+  describe("source candidate preparation", () => {
+    it.each([undefined, "new-revision"])(
+      "does not retain or send when the connection changes after generation (%j)",
+      async (current) => {
+        const outgoingRevision = vi
+          .fn<() => Promise<string | undefined>>()
+          .mockResolvedValueOnce("original-revision")
+          .mockResolvedValue(current);
+        const generate = vi.fn(defaults().generate);
+        const remember = vi.fn(async () => {});
+        const compareAndSet = vi.fn(async () => true);
+        const sendPeer = vi.fn(async () => ok(1));
+        const commands = createExchangeCommands({
+          ...defaults(),
+          outgoingRevision,
+          generate,
+          remember,
+          sendPeer,
+          store: { ...memory(), compareAndSet },
+        });
+        expect(
+          await commands.start(
+            { ...params, connection: "peer-connection" },
+            context,
+          ),
+        ).toEqual({ error: "connection-unavailable" });
+        expect(generate).toHaveBeenCalledOnce();
+        expect(remember).not.toHaveBeenCalled();
+        expect(compareAndSet).not.toHaveBeenCalled();
+        expect(sendPeer).not.toHaveBeenCalled();
+      },
+    );
+
+    it.each([
+      [
+        "corrupt retained bytes",
+        { document, workdown: "invalid", updateSequenceNumber: 1 },
+        "internal-error",
+      ],
+      [
+        "exhausted sequence",
+        {
+          document,
+          workdown: workdown.replace(
+            "No description provided.",
+            "Older content.",
+          ),
+          updateSequenceNumber: Number.MAX_SAFE_INTEGER,
+        },
+        "storage-unavailable",
+      ],
+    ] as const)("does not overwrite %s", async (_label, record, error) => {
+      const compareAndSet = vi.fn(async () => true);
+      const deliver = vi.fn(async () => ok(1));
+      const commands = createExchangeCommands({
+        ...defaults(),
+        deliver,
+        store: { read: async () => record, compareAndSet },
+      });
+      expect(await commands.start(params, context)).toEqual({ error });
+      expect(compareAndSet).not.toHaveBeenCalled();
+      expect(deliver).not.toHaveBeenCalled();
+    });
+
+    it("bounds candidate write contention without sending an unretained candidate", async () => {
+      const compareAndSet = vi.fn(async () => false);
+      const deliver = vi.fn(async () => ok(1));
+      const commands = createExchangeCommands({
+        ...defaults(),
+        deliver,
+        store: { ...memory(), compareAndSet },
+      });
+      expect(await commands.start(params, context)).toEqual({
+        error: "delivery-unconfirmed",
+      });
+      expect(compareAndSet).toHaveBeenCalledTimes(3);
+      expect(deliver).not.toHaveBeenCalled();
+    });
+
+    it("sends the newer durable candidate when it supersedes preparation", async () => {
+      const newer = {
+        document,
+        updateSequenceNumber: 2,
+        workdown: workdown.replace(
+          "No description provided.",
+          "Concurrent content.",
+        ),
+      };
+      const store = memory();
+      const deliver = vi.fn(async (record: RetainedDocument) =>
+        ok(record.updateSequenceNumber),
+      );
+      const commands = createExchangeCommands({
+        ...defaults(),
+        deliver,
+        store: {
+          ...store,
+          async compareAndSet(...args) {
+            if (!(await store.compareAndSet(...args))) return false;
+            if (args[1] === 0) await store.compareAndSet(args[0], 1, newer);
+            return true;
+          },
+        },
+      });
+      expect(await commands.start(params, context)).toMatchObject({
+        value: { updateSequenceNumber: 2 },
+      });
+      expect(deliver).toHaveBeenCalledOnce();
+      expect(deliver).toHaveBeenCalledWith(newer, {
+        cloudId: context.installation.cloudId,
+        connection: params.connection,
+      });
+    });
+
+    it("does not rewrite an unchanged durable candidate", async () => {
+      const retained = { document, updateSequenceNumber: 2, workdown };
+      const store = memory();
+      const compareAndSet = vi.fn(store.compareAndSet);
+      const storageKey = exchangeDocumentKey(
+        "source",
+        {
+          cloudId: context.installation.cloudId,
+          connection: params.connection,
+        },
+        document,
+      );
+      await store.compareAndSet(storageKey, 0, retained);
+      const commands = createExchangeCommands({
+        ...defaults(),
+        store: { ...store, compareAndSet },
+        deliver: async () => ok(2),
+      });
+      expect(await commands.start(params, context)).toMatchObject({
+        value: { updateSequenceNumber: 2 },
+      });
+      expect(compareAndSet).toHaveBeenCalledOnce();
+      expect(compareAndSet.mock.calls[0]?.[2].delivery?.state).toBe(
+        "succeeded",
+      );
     });
   });
   it("reuses unchanged sequences and advances changed bytes under concurrent starts", async () => {
