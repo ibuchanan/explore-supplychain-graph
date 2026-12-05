@@ -1,6 +1,7 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { stringify } from "yaml";
+import { parse, stringify } from "yaml";
+import { validateFrontmatter } from "../../src/generated/frontmatter.js";
 import { validateWorkdown } from "../../src/workdown/workdown-validation";
 
 const source = {
@@ -55,6 +56,14 @@ function document({
   );
   return `---\n${frontmatter}---\n\n# ${source.title}\n\n## Description\n\n${description}\n${trailing}`;
 }
+
+it("validates parsed frontmatter and guarantees a primary source", () => {
+  const data: unknown = parse(document().split("---\n")[1] ?? "");
+  if (!validateFrontmatter(data)) throw Error("Expected valid frontmatter");
+  const primaryId: string = data.sources[0].id;
+  expect(primaryId).toBe(source.id);
+  expect(validateFrontmatter({ ...data, sources: [] })).toBe(false);
+});
 
 describe("validateWorkdown", () => {
   it.each([

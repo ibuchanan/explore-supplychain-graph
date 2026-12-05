@@ -1,23 +1,9 @@
 import { isAlias, isMap, isScalar, parseDocument, visit } from "yaml";
-import { validateFrontmatter } from "../generated/frontmatter.js";
+import {
+  type Frontmatter,
+  validateFrontmatter,
+} from "../generated/frontmatter.js";
 import { type Child, childrenTable, escapeMarkdown } from "./workdown-children";
-
-type Source = {
-  id: string;
-  resource: string;
-  title: string;
-  last_modified?: string;
-};
-type Frontmatter = Pick<Child, "source_id" | "resource" | "title"> & {
-  created_at?: string;
-  updated_at?: string;
-  start_date?: string;
-  due_date?: string;
-  tags?: string[];
-  sources: [Source, ...Source[]];
-  children?: Child[];
-  parent?: Child;
-};
 
 function splitDocument(text: unknown) {
   if (typeof text !== "string" || !text.startsWith("---\n")) return;
@@ -54,7 +40,7 @@ function readFrontmatter(yaml: string): Frontmatter | undefined {
   if (doc.errors.length || doc.warnings.length || !isMap(doc.contents)) return;
   if (!hasSupportedYamlNodes(doc)) return;
   const data: unknown = doc.toJS({ maxAliasCount: 0 });
-  return validateFrontmatter(data) ? (data as Frontmatter) : undefined;
+  return validateFrontmatter(data) ? data : undefined;
 }
 
 const dateFields = [
@@ -86,7 +72,7 @@ function datesMatch(data: Frontmatter): boolean {
 
 function matchesSource(
   item: Pick<Child, "source_id" | "resource" | "title">,
-  source: Source,
+  source: Frontmatter["sources"][number],
 ): boolean {
   return (
     item.source_id === source.id &&

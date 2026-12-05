@@ -1,42 +1,51 @@
 import Ajv from "ajv";
 import standaloneCode from "ajv/dist/standalone/index.js";
 
+export function schemaType(schema, references, prefix) {
+  const type = (value) => schemaType(value, references, prefix);
+  if (schema.$ref) {
+    const name = schema.$ref.slice(prefix.length);
+    if (!schema.$ref.startsWith(prefix) || !Object.hasOwn(references, name))
+      throw new Error(`Unknown schema: ${schema.$ref}`);
+    return type(references[name]);
+  }
+  if (Object.hasOwn(schema, "const")) return JSON.stringify(schema.const);
+  if (schema.oneOf) return schema.oneOf.map(type).join(" | ");
+  if (schema.type === "null") return "null";
+  if (schema.enum) return schema.enum.map((v) => JSON.stringify(v)).join(" | ");
+  switch (schema.type) {
+    case "string":
+      return "string";
+    case "integer":
+    case "number":
+      return "number";
+    case "boolean":
+      return "boolean";
+    case "array": {
+      const item = type(schema.items);
+      const array = `Array<${item}>`;
+      return schema.minItems
+        ? `[${Array(schema.minItems).fill(item).join(", ")}, ...${array}]`
+        : array;
+    }
+    case "object":
+      return `{ ${Object.entries(schema.properties ?? {})
+        .map(
+          ([key, value]) =>
+            `${JSON.stringify(key)}${schema.required?.includes(key) ? "" : "?"}: ${type(value)}`,
+        )
+        .join("; ")} }`;
+    default:
+      throw new Error(`Unsupported schema type: ${schema.type}`);
+  }
+}
+
 // App-local draft-07 generation preserves the approved numeric sequence schema.
 export function generateContract(document, source) {
   const header = `// Generated from ${source}; do not edit.\n`;
   const ajv = new Ajv({ code: { source: true, esm: true }, strict: true });
   const schemas = document.components?.schemas ?? {};
-  function type(schema) {
-    if (schema.$ref) {
-      const name = schema.$ref.replace("#/components/schemas/", "");
-      if (!schemas[name]) throw new Error(`Unknown schema: ${schema.$ref}`);
-      return type(schemas[name]);
-    }
-    if (schema.oneOf) return schema.oneOf.map(type).join(" | ");
-    if (schema.type === "null") return "null";
-    if (schema.enum)
-      return schema.enum.map((v) => JSON.stringify(v)).join(" | ");
-    switch (schema.type) {
-      case "string":
-        return "string";
-      case "integer":
-      case "number":
-        return "number";
-      case "boolean":
-        return "boolean";
-      case "array":
-        return `Array<${type(schema.items)}>`;
-      case "object":
-        return `{ ${Object.entries(schema.properties ?? {})
-          .map(
-            ([key, value]) =>
-              `${JSON.stringify(key)}${schema.required?.includes(key) ? "" : "?"}: ${type(value)}`,
-          )
-          .join("; ")} }`;
-      default:
-        throw new Error(`Unsupported schema type: ${schema.type}`);
-    }
-  }
+  const type = (schema) => schemaType(schema, schemas, "#/components/schemas/");
   // Local component references become draft-07 definitions for Ajv standalone.
   const resolve = (value) => {
     if (Array.isArray(value)) return value.map(resolve);
