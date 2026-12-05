@@ -318,6 +318,19 @@ export function retainedCandidate(
   };
 }
 
+const earlyRetryPolicy = {
+  peer: (status: StageStatus, now: () => number) =>
+    notDue(status, now)
+      ? { directive: retryDirective(status, now()) }
+      : undefined,
+  loopback: (status: StageStatus, now: () => number) => {
+    const checkedAt = now();
+    return notDue(status, () => checkedAt)
+      ? { directive: retryDirective(status, checkedAt) }
+      : undefined;
+  },
+};
+
 // Entry points have already validated the record and resolved their own authority.
 export async function retryDestination(
   store: ExchangeStore,
@@ -353,15 +366,12 @@ export async function retryDestination(
     return;
   }
   const now = () => deps.now?.() ?? Date.now();
-  // Loopback samples the clock once for the early-retry decision.
+  // Loopback reuses its clock sample; peer retries compute the remaining delay afresh.
   const peer = "fence" in access ? access : undefined;
-  if (peer) {
-    if (notDue(status, now)) return retryDirective(status, now());
-  } else {
-    const checkedAt = now();
-    if (notDue(status, () => checkedAt))
-      return retryDirective(status, checkedAt);
-  }
+  const early = earlyRetryPolicy[peer ? "peer" : "loopback"](status, now);
+  if (early) return early.directive;
+
+  let failure: { error: unknown } | undefined;
   try {
     await runDestination(
       store,
@@ -374,10 +384,10 @@ export async function retryDestination(
       peer?.fence,
     );
   } catch (error) {
-    if (peer && !(await peer.stillCurrent())) return;
-    throw error;
+    failure = { error };
   }
   if (peer && !(await peer.stillCurrent())) return;
+  if (failure) throw failure.error;
   const latest = currentStage(await store.read(storageKey));
   return latest ? retryDirective(latest, now()) : undefined;
 }

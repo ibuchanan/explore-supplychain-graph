@@ -508,3 +508,128 @@ it.each(["claim rejected", "claim superseded"] as const)(
     expect(record.publishedSequence).toBeUndefined();
   },
 );
+
+it.each([
+  ["current", false],
+  ["current", true],
+  ["replaced", false],
+  ["replaced", true],
+] as const)(
+  "checks a %s peer revision after destination work (write threw: %s)",
+  async (revisionState, throws) => {
+    const connection = "peer-connection";
+    const storageKey = exchangeDocumentKey(
+      "destination",
+      { connection, cloudId },
+      document,
+    );
+    let revision = "original";
+    let record: RetainedDocument = {
+      document,
+      workdown,
+      updateSequenceNumber: 1,
+      ingestion: stageStatus("pending", 1, null, 0),
+    };
+    let reads = 0;
+    const failure = new Error("local storage simulation");
+    const commands = createExchangeCommands({
+      store: {
+        async read(key) {
+          expect(key).toBe(storageKey);
+          reads++;
+          return structuredClone(record);
+        },
+        async compareAndSet(_key, _previous, next) {
+          if (next.ingestion?.state === "retrying" && throws) throw failure;
+          record = next;
+          return true;
+        },
+      },
+      environment: () => "PRODUCTION",
+      generate: async () => ok(workdown),
+      isProjectAdmin: async () => true,
+      incomingRevision: async () => revision,
+      now: () => deliveryTime,
+      random: () => 0.5,
+      ingest: async () => {
+        if (revisionState === "replaced") revision = "replacement";
+        return err({ kind: "rate-limited" });
+      },
+    });
+    const result = commands.consumePeerPublication(
+      { body: { connection, document, sequence: 1, stage: "ingestion" } },
+      cloudId,
+    );
+    if (revisionState === "replaced") {
+      await expect(result).resolves.toBeUndefined();
+    } else if (throws) {
+      await expect(result).rejects.toBe(failure);
+    } else {
+      await expect(result).resolves.toMatchObject({
+        retryOptions: { retryAfter: 5 },
+      });
+    }
+    expect(reads).toBe(throws ? 2 : revisionState === "replaced" ? 3 : 4);
+  },
+);
+
+it.each([
+  ["loopback", "retrying"],
+  ["peer", "retrying"],
+  ["loopback", "pending"],
+  ["peer", "pending"],
+] as const)(
+  "uses the existing clock sampling for an early %s destination retry in state %s",
+  async (mode, state) => {
+    const connection = mode === "peer" ? "peer-connection" : params.connection;
+    const expectedKey = exchangeDocumentKey(
+      "destination",
+      { connection, cloudId },
+      document,
+    );
+    let samples = 0;
+    const commands = createExchangeCommands({
+      store: {
+        async read(key) {
+          expect(key).toBe(expectedKey);
+          return {
+            document,
+            workdown,
+            updateSequenceNumber: 1,
+            ingestion: stageStatus(
+              state,
+              1,
+              null,
+              1,
+              "rate-limited",
+              new Date(deliveryTime + 5000).toISOString(),
+            ),
+          };
+        },
+        async compareAndSet() {
+          throw new Error("Unexpected write");
+        },
+      },
+      environment: () => "DEVELOPMENT",
+      generate: async () => ok(workdown),
+      isProjectAdmin: async () => true,
+      incomingRevision: async () => "original",
+      now: () => deliveryTime + 1000 * samples++,
+      ingest: async () => {
+        throw new Error("Unexpected ingestion");
+      },
+    });
+    const event = {
+      body: { connection, document, sequence: 1, stage: "ingestion" },
+    };
+    const result = await (mode === "peer"
+      ? commands.consumePeerPublication(event, cloudId)
+      : commands.consume(event, context));
+    if (state === "pending") expect(result).toBeUndefined();
+    else
+      expect(result).toMatchObject({
+        retryOptions: { retryAfter: mode === "peer" ? 4 : 5 },
+      });
+    expect(samples).toBe(mode === "peer" ? 2 : 1);
+  },
+);
