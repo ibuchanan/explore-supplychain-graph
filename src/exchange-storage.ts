@@ -183,7 +183,7 @@ async function addToWithdrawalInventory(
     },
   );
 }
-export type PeerDeliveryReceipt = {
+type PeerDeliveryReceipt = {
   digest: string;
   sequence: number;
   expiresAt: number;

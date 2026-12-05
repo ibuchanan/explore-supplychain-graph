@@ -26,7 +26,7 @@ type LogPage = Commands["logs.list"]["result"];
 
 type LogViewerError = "forbidden" | "invalid-params" | "logs-unavailable";
 
-export type LogViewerResponse =
+type LogViewerResponse =
   | { ok: true; page: LogPage }
   | { ok: false; error: LogViewerError };
 

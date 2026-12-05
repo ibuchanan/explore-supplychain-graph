@@ -14,7 +14,7 @@ type PermissionResponse<K extends string> = {
 };
 
 export type Installation = { cloudId: string; apiBase: string };
-export type JiraReader = (
+type JiraReader = (
   path: string,
   signal: AbortSignal,
 ) => Promise<Pick<Response, "status" | "ok" | "json">>;

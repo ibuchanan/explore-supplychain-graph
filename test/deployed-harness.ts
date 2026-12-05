@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import Ajv from "ajv";
 
-export interface DeployedScenarios {
+interface DeployedScenarios {
   issues: Record<
     string,
     {
