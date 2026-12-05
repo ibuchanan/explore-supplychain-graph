@@ -3,7 +3,6 @@ import { kvs } from "@forge/kvs";
 import { graph } from "@forge/teamwork-graph";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { createForgeLogger } from "@forge-ahead/logging";
-import { notifyAutomation } from "../../publication/automation-webhook";
 import { type Binding, exchangeDocumentKey } from "../../exchange";
 import {
   type DeliveryFence,
@@ -11,6 +10,7 @@ import {
   recordGraphWrite,
 } from "../../exchange-storage";
 import { realPeerDeliveryEnabled } from "../../peer-delivery-config";
+import { notifyAutomation } from "../../publication/automation-webhook";
 import {
   createGraphPublisher,
   createPublicationDispatcher,

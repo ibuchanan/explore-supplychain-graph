@@ -3,8 +3,8 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createExchangeCommands,
   createLoopbackReceiver,
-  exchangeDocumentKey,
   type ExchangeStore,
+  exchangeDocumentKey,
 } from "../../src/exchange";
 import {
   context,

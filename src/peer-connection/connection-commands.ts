@@ -3,6 +3,13 @@ import { getAppContext, webTrigger } from "@forge/api";
 import { err, ok } from "@forge-ahead/errors";
 import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
 import {
+  acceptPeer,
+  isForgeEndpoint,
+  localDescriptor,
+  revokePeer,
+} from "../peer-handshake";
+import type { Commands } from "../rpc/generated/contract";
+import {
   openConnectionCursor,
   sealConnectionCursor,
 } from "./connection-cursor";
@@ -13,13 +20,6 @@ import {
   pageConnections,
   readLifecycle,
 } from "./connection-storage";
-import {
-  acceptPeer,
-  isForgeEndpoint,
-  localDescriptor,
-  revokePeer,
-} from "../peer-handshake";
-import type { Commands } from "../rpc/generated/contract";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invitationLifetime = 86_400_000;
