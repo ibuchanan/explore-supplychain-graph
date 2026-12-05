@@ -252,6 +252,78 @@ const entityName = "exchange-document";
 const baseKey = (key: string) => createHash("sha256").update(key).digest("hex");
 const entity = () => kvs.entity<Stored>(entityName);
 
+const snapshotFields = ["version", "publication", "revision"] as const;
+const optionalMetadata = [
+  "publishedSequence",
+  "notificationPending",
+  "delivery",
+  "ingestion",
+  "notification",
+  "peerDelivery",
+] as const;
+
+function decodeChunks(
+  chunks: (Stored | undefined)[],
+  version: string,
+): Buffer[] {
+  return chunks.map((chunk) => {
+    if (
+      !chunk ||
+      chunk.version !== version ||
+      typeof chunk.payload !== "string"
+    )
+      throw new Error("Inconsistent retained document");
+    return Buffer.from(chunk.payload, "base64");
+  });
+}
+
+function retainedMetadata(row: Stored): Omit<RetainedDocument, "workdown"> {
+  const updateSequenceNumber = Number(row.version);
+  const { payload } = row;
+  if (
+    !Number.isSafeInteger(updateSequenceNumber) ||
+    updateSequenceNumber < 1 ||
+    !payload ||
+    typeof payload !== "object" ||
+    !("document" in payload) ||
+    typeof payload.document !== "string"
+  )
+    throw new Error("Invalid retained metadata");
+  const fields = payload as Record<string, unknown>;
+  const { publishedSequence, notificationPending } = fields;
+  const validSequence =
+    publishedSequence === undefined ||
+    (typeof publishedSequence === "number" &&
+      Number.isSafeInteger(publishedSequence) &&
+      publishedSequence >= 1 &&
+      publishedSequence <= updateSequenceNumber);
+  const validPending =
+    notificationPending === undefined ||
+    typeof notificationPending === "boolean";
+  if (
+    !validSequence ||
+    !validPending ||
+    (notificationPending === true && publishedSequence === undefined)
+  )
+    throw new Error("Invalid publication metadata");
+  const expectedPublication =
+    publishedSequence === undefined && notificationPending === undefined
+      ? undefined
+      : publicationVersion(publishedSequence, notificationPending);
+  if (row.publication !== expectedPublication)
+    throw new Error("Invalid publication metadata");
+  return {
+    document: payload.document,
+    updateSequenceNumber,
+    ...(row.revision ? { revision: row.revision } : {}),
+    ...Object.fromEntries(
+      optionalMetadata
+        .filter((name) => name in payload)
+        .map((name) => [name, fields[name]]),
+    ),
+  };
+}
+
 // One conditional transaction commits the version and all four bounded chunks.
 // Re-read the version to fence chunk reads against a concurrent replacement.
 export const exchangeStore: ExchangeStore = {
@@ -264,83 +336,12 @@ export const exchangeStore: ExchangeStore = {
         [0, 1, 2, 3].map((i) => entity().get(`${base}:${i}`)),
       );
       const after = await entity().get(base);
-      if (
-        after?.version !== before.version ||
-        after?.publication !== before.publication ||
-        after?.revision !== before.revision
-      )
+      if (!snapshotFields.every((name) => after?.[name] === before[name]))
         continue;
-      if (
-        chunks.some(
-          (chunk) =>
-            !chunk ||
-            chunk.version !== before.version ||
-            typeof chunk.payload !== "string",
-        )
-      )
-        throw new Error("Inconsistent retained document");
-      const updateSequenceNumber = Number(before.version);
-      if (
-        !Number.isSafeInteger(updateSequenceNumber) ||
-        updateSequenceNumber < 1 ||
-        !before.payload ||
-        typeof before.payload !== "object" ||
-        !("document" in before.payload) ||
-        typeof before.payload.document !== "string"
-      )
-        throw new Error("Invalid retained metadata");
-      const publishedSequence =
-        "publishedSequence" in before.payload
-          ? before.payload.publishedSequence
-          : undefined;
-      const notificationPending =
-        "notificationPending" in before.payload
-          ? before.payload.notificationPending
-          : undefined;
-      if (
-        (publishedSequence !== undefined &&
-          (typeof publishedSequence !== "number" ||
-            !Number.isSafeInteger(publishedSequence) ||
-            publishedSequence < 1 ||
-            publishedSequence > updateSequenceNumber)) ||
-        (notificationPending !== undefined &&
-          typeof notificationPending !== "boolean") ||
-        (notificationPending === true && publishedSequence === undefined) ||
-        before.publication !==
-          (publishedSequence === undefined && notificationPending === undefined
-            ? undefined
-            : publicationVersion(
-                publishedSequence as number | undefined,
-                notificationPending as boolean | undefined,
-              ))
-      )
-        throw new Error("Invalid publication metadata");
+      const bytes = decodeChunks(chunks, before.version);
       return {
-        document: before.payload.document,
-        updateSequenceNumber,
-        ...("publishedSequence" in before.payload
-          ? { publishedSequence: before.payload.publishedSequence as number }
-          : {}),
-        ...("notificationPending" in before.payload
-          ? {
-              notificationPending: before.payload
-                .notificationPending as boolean,
-            }
-          : {}),
-        ...(before.revision ? { revision: before.revision } : {}),
-        ...Object.fromEntries(
-          ["delivery", "ingestion", "notification", "peerDelivery"]
-            .filter((name) => name in (before.payload as object))
-            .map((name) => [
-              name,
-              (before.payload as Record<string, unknown>)[name],
-            ]),
-        ),
-        workdown: Buffer.concat(
-          chunks.map((chunk) =>
-            Buffer.from(chunk?.payload as string, "base64"),
-          ),
-        ).toString("utf8"),
+        ...retainedMetadata(before),
+        workdown: Buffer.concat(bytes).toString("utf8"),
       };
     }
     throw new Error("Concurrent read unavailable");

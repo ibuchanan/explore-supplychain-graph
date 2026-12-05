@@ -1,8 +1,19 @@
+import { createHash } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { RetainedDocument } from "../../src/exchange";
 
+type Row = {
+  version: string;
+  publication?: string;
+  revision?: string;
+  payload: unknown;
+};
+
 const state = vi.hoisted(() => ({
-  records: new Map<string, { version: string; payload: unknown }>(),
+  records: new Map<string, Row>(),
+  onRead: undefined as
+    | ((key: string, value: Row | undefined) => Row | undefined)
+    | undefined,
   fail: false,
   afterCommit: false,
 }));
@@ -11,7 +22,12 @@ vi.mock("@forge/kvs", async (original) => {
   return {
     ...actual,
     kvs: {
-      entity: () => ({ get: async (key: string) => state.records.get(key) }),
+      entity: () => ({
+        get: async (key: string) => {
+          const value = state.records.get(key);
+          return state.onRead ? state.onRead(key, value) : value;
+        },
+      }),
       transact: () => {
         const writes: Array<{
           key: string;
@@ -76,6 +92,7 @@ import { exchangeStore } from "../../src/exchange-storage";
 
 beforeEach(() => {
   state.records.clear();
+  state.onRead = undefined;
   state.fail = false;
   state.afterCommit = false;
 });
@@ -177,3 +194,101 @@ it("confirms an uncertain atomic write by readback and propagates a failed write
   );
   expect(await exchangeStore.read("other")).toBeUndefined();
 });
+
+const readKey = "read-snapshot";
+const metadataKey = createHash("sha256").update(readKey).digest("hex");
+const chunkKey = `${metadataKey}:0`;
+const snapshot = {
+  ...record,
+  workdown: "retained text 😀",
+  publishedSequence: 1,
+  notificationPending: false,
+};
+
+it("returns undefined for a missing snapshot without reading chunks", async () => {
+  const reads: string[] = [];
+  state.onRead = (key, value) => {
+    reads.push(key);
+    return value;
+  };
+  await expect(exchangeStore.read(readKey)).resolves.toBeUndefined();
+  expect(reads).toEqual([metadataKey]);
+});
+
+it.each(["version", "publication", "revision"] as const)(
+  "retries mixed chunks when the snapshot %s changes",
+  async (field) => {
+    await exchangeStore.compareAndSet(readKey, 0, snapshot);
+    let metadataReads = 0;
+    state.onRead = (key, value) => {
+      if (key === metadataKey && ++metadataReads === 2 && value)
+        return { ...value, [field]: `changed-${field}` };
+      if (key === chunkKey && metadataReads === 1) return undefined;
+      return value;
+    };
+    await expect(exchangeStore.read(readKey)).resolves.toMatchObject(snapshot);
+    expect(metadataReads).toBe(4);
+  },
+);
+
+it("bounds retries when the metadata snapshot keeps changing", async () => {
+  await exchangeStore.compareAndSet(readKey, 0, snapshot);
+  let metadataReads = 0;
+  state.onRead = (key, value) =>
+    key === metadataKey && value
+      ? { ...value, revision: String(++metadataReads) }
+      : value;
+  await expect(exchangeStore.read(readKey)).rejects.toThrow(
+    "Concurrent read unavailable",
+  );
+  expect(metadataReads).toBe(6);
+});
+
+it.each([
+  undefined,
+  { version: "2", payload: "" },
+  { version: "1", payload: null },
+])(
+  "rejects a stable snapshot with a missing or inconsistent chunk (%j)",
+  async (chunk) => {
+    await exchangeStore.compareAndSet(readKey, 0, snapshot);
+    state.onRead = (key, value) => (key === chunkKey ? chunk : value);
+    await expect(exchangeStore.read(readKey)).rejects.toThrow(
+      "Inconsistent retained document",
+    );
+  },
+);
+
+it.each([
+  ["Invalid retained metadata", { version: "0" }],
+  ["Invalid retained metadata", { version: "1.5" }],
+  ["Invalid retained metadata", { payload: null }],
+  ["Invalid retained metadata", { payload: {} }],
+  ["Invalid retained metadata", { payload: { document: 1 } }],
+  [
+    "Invalid publication metadata",
+    { payload: { document: record.document, notificationPending: true } },
+  ],
+  [
+    "Invalid publication metadata",
+    { payload: { document: record.document, notificationPending: "false" } },
+  ],
+  ["Invalid publication metadata", { publication: "[1,true]" }],
+] as const)(
+  "rejects corrupt stable metadata as %s (%j)",
+  async (message, patch) => {
+    await exchangeStore.compareAndSet(readKey, 0, snapshot);
+    for (const [key, value] of state.records) {
+      state.records.set(
+        key,
+        key === metadataKey
+          ? { ...value, ...patch }
+          : {
+              ...value,
+              version: "version" in patch ? patch.version : value.version,
+            },
+      );
+    }
+    await expect(exchangeStore.read(readKey)).rejects.toThrow(message);
+  },
+);
