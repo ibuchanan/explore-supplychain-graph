@@ -53,7 +53,9 @@ export type PublicationDependencies = {
     outcome: "succeeded" | "failed",
   ) => void;
 };
-type StageOutcome = Result<void | "delivered" | "disabled", IngestionFailure>;
+type StageOutcome =
+  | Result<void, IngestionFailure>
+  | Result<"delivered" | "disabled", IngestionFailure>;
 
 function destinationPolicies(
   deps: PublicationDependencies,
@@ -65,7 +67,7 @@ function destinationPolicies(
       execute: (record: RetainedDocument): Promise<StageOutcome> =>
         deps.ingest
           ? deps.ingest(record, binding, peerFence)
-          : Promise.resolve(err({ kind: "unknown" })),
+          : Promise.resolve(err<void, IngestionFailure>({ kind: "unknown" })),
       onSuccess: (sequence: number) => ({
         publishedSequence: sequence,
         notificationPending: true,
@@ -199,7 +201,7 @@ async function runDestination(
         return { disabled: undefined };
       return { disabled: (await store.read(storageKey)) ?? next };
     } catch (error) {
-      return { outcome: err(classifyFailure(error)) };
+      return { outcome: err<void, IngestionFailure>(classifyFailure(error)) };
     }
   }
 

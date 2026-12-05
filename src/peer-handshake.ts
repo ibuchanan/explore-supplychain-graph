@@ -10,6 +10,20 @@ import { Queue } from "@forge/events";
 import { err, ok } from "@forge-ahead/errors";
 import { installation } from "./adapters/jira/jira";
 import {
+  exchangeDocumentKey,
+  type RetainedDocument,
+  validRetainedDocument,
+} from "./exchange";
+import { scheduleWithdrawal } from "./exchange/withdrawal";
+import {
+  type DeliveryFence,
+  exchangeStore,
+  readDeliveryReceipt,
+  saveDeliveryReceipt,
+} from "./exchange-storage";
+import { audit } from "./logging/audit";
+import { runtimeIdentity } from "./logging/log-events";
+import {
   claimPeerNonce,
   deletePeerSecret,
   inspectedRecord,
@@ -20,19 +34,6 @@ import {
   storePeerSecret,
   writeLifecycle,
 } from "./peer-connection/connection-storage";
-import {
-  exchangeDocumentKey,
-  type RetainedDocument,
-  validRetainedDocument,
-} from "./exchange";
-import {
-  exchangeStore,
-  readDeliveryReceipt,
-  saveDeliveryReceipt,
-} from "./exchange-storage";
-import { audit } from "./logging/audit";
-import { runtimeIdentity } from "./logging/log-events";
-import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import {
   type Descriptor,
   decodeHeaders,
@@ -45,8 +46,8 @@ import {
   uuid,
   validKey,
 } from "./peer-connection/peer-wire";
+import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import { retainedCandidate } from "./publication/destination";
-import { scheduleWithdrawal } from "./exchange/withdrawal";
 
 const windowMs = 600_000;
 const accepted = '{"outcome":"accepted","credentialGeneration":1}';
@@ -838,7 +839,39 @@ async function receiveDelivery(
   } catch {
     return notFound;
   }
-  let candidate: RetainedDocument;
+  const candidate = readDeliveryCandidate(body, source.cloudId);
+  if (!candidate) return refusal();
+  const storageKey = exchangeDocumentKey(
+    "destination",
+    { connection, cloudId: local.cloudId },
+    candidate.document,
+  );
+  const fence = { connection, revision: before.revision };
+  const bodyDigest = digest(body);
+  try {
+    const outcome = await retainDelivery({
+      candidate,
+      fence,
+      operationId,
+      storageKey,
+      bodyDigest,
+    });
+    if (outcome === "rejected") return refusal();
+    if (outcome === "unconfirmed") return unconfirmed();
+    return reply(
+      200,
+      JSON.stringify({
+        outcome: "accepted",
+        document: candidate.document,
+        updateSequenceNumber: outcome.sequence,
+      }),
+    );
+  } catch {
+    return unconfirmed();
+  }
+}
+
+function readDeliveryCandidate(body: string, cloudId: string) {
   try {
     const value = JSON.parse(body);
     if (
@@ -847,118 +880,128 @@ async function receiveDelivery(
       !uniqueMembers(body) ||
       typeof value.document !== "string" ||
       typeof value.workdown !== "string" ||
-      !value.document.startsWith(`ari:cloud:jira:${source.cloudId}:issue/`)
+      !value.document.startsWith(`ari:cloud:jira:${cloudId}:issue/`)
     )
-      return refusal();
-    candidate = {
+      return;
+    const candidate: RetainedDocument = {
       document: value.document,
       workdown: value.workdown,
       updateSequenceNumber: value.updateSequenceNumber,
     };
-    if (!validRetainedDocument(candidate)) return refusal();
+    if (validRetainedDocument(candidate)) return candidate;
   } catch {
-    return refusal();
+    // Invalid signed bodies receive the same refusal as schema violations.
   }
-  const binding = { connection, cloudId: local.cloudId };
-  const storageKey = exchangeDocumentKey(
-    "destination",
-    binding,
-    candidate.document,
-  );
-  const fence = { connection, revision: before.revision };
-  const bodyDigest = digest(body);
-  const acceptedReply = (sequence: number) =>
-    reply(
-      200,
-      JSON.stringify({
-        outcome: "accepted",
-        document: candidate.document,
-        updateSequenceNumber: sequence,
-      }),
-    );
+  return undefined;
+}
+
+type DeliveryRetention = {
+  candidate: RetainedDocument;
+  fence: DeliveryFence;
+  operationId: string;
+  storageKey: string;
+  bodyDigest: string;
+};
+type RetentionOutcome = { sequence: number } | "rejected" | "unconfirmed";
+
+async function retainDelivery(
+  delivery: DeliveryRetention,
+): Promise<RetentionOutcome> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const outcome = await attemptRetention(delivery);
+    if (outcome !== "retry") return outcome;
+  }
+  return "unconfirmed";
+}
+
+async function attemptRetention({
+  candidate,
+  fence,
+  operationId,
+  storageKey,
+  bodyDigest,
+}: DeliveryRetention): Promise<RetentionOutcome | "retry"> {
+  const { connection, revision } = fence;
+  const { document, updateSequenceNumber } = candidate;
+  if ((await readLifecycle(connection))?.revision !== revision)
+    return "unconfirmed";
+  const existing = await readDeliveryReceipt(connection, operationId);
+  if (existing) return replayDeliveryReceipt(existing, bodyDigest, fence);
+
+  const current = await exchangeStore.read(storageKey);
+  if (current && !validRetainedDocument(current)) return "unconfirmed";
+  const {
+    updateSequenceNumber: previous = 0,
+    workdown,
+    publishedSequence: sequence,
+    notificationPending: pending,
+    revision: retainedRevision,
+  } = current ?? {};
+  if (previous === updateSequenceNumber && workdown !== candidate.workdown)
+    return "rejected";
+  const retainedSequence = Math.max(previous, updateSequenceNumber);
+  const receipt = {
+    digest: bodyDigest,
+    sequence: retainedSequence,
+    expiresAt: Date.now() + 87_000_000,
+  };
+
+  // Same or older delivery: acknowledge the retained sequence, not a new job.
   try {
-    for (let attempt = 0; attempt < 3; attempt++) {
-      if ((await readLifecycle(connection))?.revision !== fence.revision)
-        return unconfirmed();
-      const existing = await readDeliveryReceipt(connection, operationId);
-      if (existing) {
-        if (existing.digest !== bodyDigest || existing.expiresAt <= Date.now())
-          return refusal();
-        if ((await readLifecycle(connection))?.revision !== fence.revision)
-          return unconfirmed();
-        return acceptedReply(existing.sequence);
-      }
-      const current = await exchangeStore.read(storageKey);
-      if (current && !validRetainedDocument(current)) return unconfirmed();
-      if (
-        current?.updateSequenceNumber === candidate.updateSequenceNumber &&
-        current.workdown !== candidate.workdown
-      )
-        return refusal();
-      const sequence = Math.max(
-        current?.updateSequenceNumber ?? 0,
-        candidate.updateSequenceNumber,
+    if (previous >= updateSequenceNumber) {
+      if (!retainedRevision) return "unconfirmed";
+      await saveDeliveryReceipt(
+        fence,
+        operationId,
+        receipt,
+        storageKey,
+        retainedRevision,
+        document,
       );
-      const receipt = {
-        digest: bodyDigest,
-        sequence,
-        expiresAt: Date.now() + 87_000_000,
-      };
-      try {
-        if (
-          current &&
-          current.updateSequenceNumber >= candidate.updateSequenceNumber
-        ) {
-          if (!current.revision) return unconfirmed();
-          await saveDeliveryReceipt(
-            fence,
-            operationId,
-            receipt,
-            storageKey,
-            current.revision,
-            candidate.document,
-          );
-        } else {
-          if (
-            !(await exchangeStore.compareAndSet(
-              storageKey,
-              current?.updateSequenceNumber ?? 0,
-              retainedCandidate(candidate, current),
-              {
-                sequence: current?.publishedSequence,
-                pending: current?.notificationPending,
-                revision: current?.revision,
-              },
-              { fence, operationId, receipt },
-            ))
-          )
-            continue;
-          try {
-            await peerQueue.push({
-              body: {
-                connection,
-                document: candidate.document,
-                sequence,
-                stage: "ingestion",
-              },
-              concurrency: {
-                key: JSON.stringify([connection, candidate.document]),
-                limit: 1,
-              },
-            });
-          } catch {
-            // Durable retention is independent of enqueue; status remains pending.
-          }
-        }
-        return acceptedReply(sequence);
-      } catch {
-        // Observe an existing receipt on the next pass if commit was uncertain.
-      }
+      return { sequence: retainedSequence };
     }
+    const committed = await exchangeStore.compareAndSet(
+      storageKey,
+      previous,
+      retainedCandidate(candidate, current),
+      { sequence, pending, revision: retainedRevision },
+      { fence, operationId, receipt },
+    );
+    if (!committed) return "retry";
   } catch {
-    return unconfirmed();
+    // Observe an existing receipt on the next pass if commit was uncertain.
+    return "retry";
   }
-  return unconfirmed();
+
+  await enqueueRetainedDelivery(connection, document, retainedSequence);
+  return { sequence: retainedSequence };
+}
+
+async function replayDeliveryReceipt(
+  receipt: { digest: string; expiresAt: number; sequence: number },
+  bodyDigest: string,
+  { connection, revision }: DeliveryFence,
+): Promise<RetentionOutcome> {
+  if (receipt.digest !== bodyDigest || receipt.expiresAt <= Date.now())
+    return "rejected";
+  if ((await readLifecycle(connection))?.revision !== revision)
+    return "unconfirmed";
+  return { sequence: receipt.sequence };
+}
+
+async function enqueueRetainedDelivery(
+  connection: string,
+  document: string,
+  sequence: number,
+) {
+  try {
+    await peerQueue.push({
+      body: { connection, document, sequence, stage: "ingestion" },
+      concurrency: { key: JSON.stringify([connection, document]), limit: 1 },
+    });
+  } catch {
+    // Durable retention is independent of enqueue; status remains pending.
+  }
 }
 
 type PeerMessage = {

@@ -8,10 +8,10 @@ import {
   waitFor,
   within,
 } from "@testing-library/react";
-import type { ReactElement, ReactNode } from "react";
+import type { MouseEventHandler, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-type Cell = { key: string; content: ReactNode; width?: number };
+type Cell = { key?: string; content: ReactNode; width?: number };
 const invoke = vi.fn();
 
 vi.mock("@forge/bridge", () => ({ invoke }));
@@ -57,7 +57,7 @@ vi.mock("@forge/react", async () => {
         <tbody>
           {rows.map((row: { key: string; cells: Cell[] }) => (
             <tr key={row.key}>
-              {row.cells.map((cell: any, index: number) => (
+              {row.cells.map((cell, index) => (
                 <td key={cell.key ?? index}>{cell.content}</td>
               ))}
             </tr>
@@ -78,7 +78,15 @@ vi.mock("@forge/react", async () => {
     children: React.ReactNode;
     maxLines?: number;
   }) => <p data-max-lines={maxLines}>{children}</p>;
-  const Button = ({ children, onClick, isDisabled }: any) => (
+  const Button = ({
+    children,
+    onClick,
+    isDisabled,
+  }: {
+    children: ReactNode;
+    onClick?: MouseEventHandler<HTMLButtonElement>;
+    isDisabled?: boolean;
+  }) => (
     <button disabled={isDisabled} onClick={onClick} type="button">
       {children}
     </button>
@@ -86,20 +94,30 @@ vi.mock("@forge/react", async () => {
   const Spinner = ({ label }: { label?: string }) => (
     <div role="status">{label}</div>
   );
-  const Tabs = ({ children, selected, onChange }: any) => (
+  type TabChange = { onChange?: ((index: number) => void) | undefined };
+  type TabPosition = TabChange & { index?: number };
+  type ModalClose = { onClose?: (() => void) | undefined };
+  const Tabs = ({
+    children,
+    selected,
+    onChange,
+  }: TabChange & { children: ReactNode; selected: number }) => (
     <div data-selected-tab={selected}>
       {React.Children.map(children, (child: React.ReactNode) =>
-        React.isValidElement(child)
-          ? React.cloneElement(child as React.ReactElement<any>, { onChange })
+        React.isValidElement<TabChange>(child)
+          ? React.cloneElement(child, { onChange })
           : child,
       )}
     </div>
   );
-  const TabList = ({ children, onChange }: any) => (
+  const TabList = ({
+    children,
+    onChange,
+  }: TabChange & { children: ReactNode }) => (
     <div role="tablist">
       {React.Children.map(children, (child: React.ReactNode, index: number) =>
-        React.isValidElement(child)
-          ? React.cloneElement(child as React.ReactElement<any>, {
+        React.isValidElement<TabPosition>(child)
+          ? React.cloneElement(child, {
               index,
               onChange,
             })
@@ -107,8 +125,16 @@ vi.mock("@forge/react", async () => {
       )}
     </div>
   );
-  const Tab = ({ children, index, onChange }: any) => (
-    <button onClick={() => onChange?.(index)} role="tab" type="button">
+  const Tab = ({
+    children,
+    index,
+    onChange,
+  }: TabPosition & { children: ReactNode }) => (
+    <button
+      onClick={() => (index === undefined ? undefined : onChange?.(index))}
+      role="tab"
+      type="button"
+    >
       {children}
     </button>
   );
@@ -118,11 +144,14 @@ vi.mock("@forge/react", async () => {
   const ModalTransition = ({ children }: { children: React.ReactNode }) => (
     <>{children}</>
   );
-  const Modal = ({ children, onClose }: any) => (
+  const Modal = ({
+    children,
+    onClose,
+  }: ModalClose & { children: ReactNode }) => (
     <div aria-modal="true" role="dialog">
       {React.Children.map(children, (child) =>
-        React.isValidElement(child)
-          ? React.cloneElement(child as React.ReactElement<any>, { onClose })
+        React.isValidElement<ModalClose>(child)
+          ? React.cloneElement(child, { onClose })
           : child,
       )}
     </div>
@@ -337,12 +366,14 @@ describe("LogViewer", () => {
       { name: "Actions", width: "15%" },
     ]);
     const row = preview.closest("tr");
-    expect(row).not.toBeNull();
-    const cells = within(row!).getAllByRole("cell");
+    expect.assert(row !== null, "Expected the preview to be in a table row");
+    const cells = within(row).getAllByRole("cell");
     expect(cells).toHaveLength(3);
-    expect(within(cells[1]!).queryByRole("button")).toBeNull();
+    const [, eventCell, actionsCell] = cells;
+    expect.assert(eventCell && actionsCell, "Expected event and actions cells");
+    expect(within(eventCell).queryByRole("button")).toBeNull();
     fireEvent.click(
-      within(cells[2]!).getByRole("button", { name: "View details" }),
+      within(actionsCell).getByRole("button", { name: "View details" }),
     );
 
     const dialog = screen.getByRole("dialog");
