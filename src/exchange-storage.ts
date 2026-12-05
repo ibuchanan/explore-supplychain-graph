@@ -20,6 +20,22 @@ const withdrawalHead = async (connection: string) =>
 const withdrawalItem = async (base: string) =>
   (await entity().get(itemKey(base)))?.payload as InventoryItem | undefined;
 
+const graphWritePolicy = {
+  begin: { attempts: 3, adjust: (count: number) => count + 1 },
+  // Never replay an ambiguous decrement: that could resolve another write.
+  complete: { attempts: 1, adjust: (count: number) => Math.max(0, count - 1) },
+};
+
+function adjustGraphCount(
+  graph: InventoryItem["graph"],
+  connector: string,
+  adjust: (count: number) => number,
+): NonNullable<InventoryItem["graph"]> {
+  const counts = graph ?? {};
+  const count = Object.hasOwn(counts, connector) ? (counts[connector] ?? 0) : 0;
+  return { ...graph, [connector]: adjust(count) };
+}
+
 // Journal a write before dispatch. Only a positive acknowledgment resolves it.
 // Completion can run after revocation, but never changes the lifecycle or content.
 export async function recordGraphWrite(
@@ -27,30 +43,23 @@ export async function recordGraphWrite(
   connector: string,
   fence?: DeliveryFence,
 ) {
-  const base = baseKey(key);
-  for (let attempt = 0; attempt < 3; attempt++) {
-    const stored = await entity().get(itemKey(base));
+  const inventoryKey = itemKey(baseKey(key));
+  const policy = graphWritePolicy[fence ? "begin" : "complete"];
+  for (let remaining = policy.attempts; remaining > 0; remaining--) {
+    const stored = await entity().get(inventoryKey);
     if (!stored) throw { kind: "unknown" };
     const item = stored.payload as InventoryItem;
-    const count = Object.hasOwn(item.graph ?? {}, connector)
-      ? (item.graph?.[connector] ?? 0)
-      : 0;
+    const graph = adjustGraphCount(item.graph, connector, policy.adjust);
     const revision = randomUUID();
     const tx = kvs.transact();
     if (fence) fenceTransaction(tx, fence);
     try {
       await tx
         .set<Stored>(
-          itemKey(base),
+          inventoryKey,
           {
             version: revision,
-            payload: {
-              ...item,
-              graph: {
-                ...item.graph,
-                [connector]: fence ? count + 1 : Math.max(0, count - 1),
-              },
-            },
+            payload: { ...item, graph },
           },
           {
             entityName,
@@ -63,11 +72,9 @@ export async function recordGraphWrite(
         .execute();
       return;
     } catch (error) {
-      const latest = await entity().get(itemKey(base));
+      const latest = await entity().get(inventoryKey);
       if (latest?.version === revision) return;
-      // Never replay an ambiguous decrement: that could resolve another write.
-      if (!fence || latest?.version === stored.version || attempt === 2)
-        throw error;
+      if (remaining === 1 || latest?.version === stored.version) throw error;
     }
   }
 }
