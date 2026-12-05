@@ -10,7 +10,7 @@ import {
   retryDestination,
 } from "./publication/destination";
 import {
-  classifyFailure,
+  type IngestionFailure,
   failureStatus,
   nativeRetry,
   type RetryBody,
@@ -149,6 +149,81 @@ function valid(record: RetainedDocument): boolean {
   );
 }
 
+const receiptFailureKinds = new Map<string, IngestionFailure["kind"]>([
+  ["connection-unavailable", "authorization"],
+  ["invalid-params", "validation"],
+  ["delivery-expired", "validation"],
+]);
+
+type DeliveryOutcome =
+  | {
+      kind: "accepted";
+      receipt: Extract<Result<number, string>, { value: number }>;
+    }
+  | {
+      kind: "rejected";
+      receipt: Extract<Result<number, string>, { error: string }>;
+      failure: unknown;
+    };
+
+async function attemptDelivery(
+  send: () => Promise<Result<number, string>>,
+  sequence: number,
+): Promise<DeliveryOutcome> {
+  let receipt: Result<number, string>;
+  try {
+    receipt = await send();
+  } catch (failure) {
+    return {
+      kind: "rejected",
+      receipt: err("delivery-unconfirmed"),
+      failure: failure ?? { kind: "unknown" },
+    };
+  }
+  if (
+    "value" in receipt &&
+    Number.isSafeInteger(receipt.value) &&
+    receipt.value >= sequence
+  )
+    return { kind: "accepted", receipt };
+  if ("error" in receipt) {
+    const kind = receiptFailureKinds.get(receipt.error) ?? "unknown";
+    return {
+      kind: "rejected",
+      receipt:
+        receipt.error === "connection-unavailable"
+          ? receipt
+          : err("delivery-unconfirmed"),
+      failure: { kind },
+    };
+  }
+  return {
+    kind: "rejected",
+    receipt: err("delivery-unconfirmed"),
+    failure: { kind: "unknown" },
+  };
+}
+
+function retainedDelivery(
+  record: RetainedDocument,
+  now: () => number,
+): Result<number, string> | undefined {
+  const { delivery, peerDelivery, updateSequenceNumber } = record;
+  if (!delivery) return undefined;
+  if (delivery.state === "succeeded")
+    return ok(peerDelivery?.acceptedSequence ?? updateSequenceNumber);
+  if (
+    delivery.state === "failed" &&
+    delivery.lastFailure === "authorization" &&
+    peerDelivery
+  )
+    return err("connection-unavailable");
+  if (stopped(delivery)) return err("delivery-unconfirmed");
+  if (delivery.nextAttemptAt && Date.parse(delivery.nextAttemptAt) > now())
+    return err("delivery-unconfirmed");
+  return undefined;
+}
+
 async function deliverCandidate(
   deps: Dependencies,
   receive: Receipt,
@@ -157,105 +232,56 @@ async function deliverCandidate(
   storageKey: string,
   retryCount?: number,
 ): Promise<Result<number, string>> {
-  const revision = record.peerDelivery
-    ? await deps.outgoingRevision?.(binding)
-    : undefined;
-  if (record.peerDelivery && !revision) return err("connection-unavailable");
-  const fence = revision
-    ? { connection: binding.connection, revision }
-    : undefined;
-  const previous = record.delivery;
-  if (previous?.state === "succeeded")
-    return ok(
-      record.peerDelivery?.acceptedSequence ?? record.updateSequenceNumber,
-    );
-  if (
-    record.peerDelivery &&
-    previous?.state === "failed" &&
-    previous.lastFailure === "authorization"
-  )
-    return err("connection-unavailable");
-  if (
-    stopped(previous) ||
-    (previous?.nextAttemptAt &&
-      Date.parse(previous.nextAttemptAt) > (deps.now?.() ?? Date.now()))
-  )
-    return err("delivery-unconfirmed");
+  const {
+    peerDelivery,
+    delivery: previous,
+    updateSequenceNumber: sequence,
+  } = record;
+  let fence: { connection: string; revision: string } | undefined;
+  if (peerDelivery) {
+    const revision = await deps.outgoingRevision?.(binding);
+    if (!revision) return err("connection-unavailable");
+    fence = { connection: binding.connection, revision };
+  }
+  const now = () => deps.now?.() ?? Date.now();
+  const retained = retainedDelivery(record, now);
+  if (retained) return retained;
+
   const attempts = Math.min(
     4,
-    Math.max(
-      (previous?.attempts ?? 0) + 1,
-      retryCount === undefined ? 1 : retryCount + 2,
-    ),
+    Math.max((previous?.attempts ?? 0) + 1, (retryCount ?? -1) + 2),
   );
-  let accepted: Result<number, string>;
-  let deliveryError: unknown;
-  try {
-    accepted = await receive(record, binding);
-  } catch (error) {
-    deliveryError = error;
-    accepted = err("delivery-unconfirmed");
+  const outcome = await attemptDelivery(
+    () => receive(record, binding),
+    sequence,
+  );
+  const status =
+    outcome.kind === "accepted"
+      ? stageStatus("succeeded", sequence, sequence, attempts)
+      : failureStatus(
+          outcome.failure,
+          sequence,
+          previous,
+          attempts,
+          now(),
+          deps.random?.() ?? Math.random(),
+        );
+  const next = { ...record, delivery: status };
+  if (peerDelivery && outcome.kind === "accepted") {
+    next.peerDelivery = {
+      ...peerDelivery,
+      acceptedSequence: outcome.receipt.value,
+    };
   }
-  const succeeded =
-    "value" in accepted &&
-    Number.isSafeInteger(accepted.value) &&
-    accepted.value >= record.updateSequenceNumber;
-  const status = succeeded
-    ? stageStatus(
-        "succeeded",
-        record.updateSequenceNumber,
-        record.updateSequenceNumber,
-        attempts,
-      )
-    : failureStatus(
-        deliveryError ?? {
-          kind:
-            "error" in accepted && accepted.error === "connection-unavailable"
-              ? "authorization"
-              : "error" in accepted &&
-                  ["invalid-params", "delivery-expired"].includes(
-                    accepted.error,
-                  )
-                ? "validation"
-                : "unknown",
-        },
-        record.updateSequenceNumber,
-        previous,
-        attempts,
-        deps.now?.() ?? Date.now(),
-        deps.random?.() ?? Math.random(),
-      );
-  if (
-    !(await saveStage(
-      deps.store,
-      storageKey,
-      record,
-      {
-        ...record,
-        delivery: status,
-        ...(succeeded && "value" in accepted && record.peerDelivery
-          ? {
-              peerDelivery: {
-                ...record.peerDelivery,
-                acceptedSequence: accepted.value,
-              },
-            }
-          : {}),
-      },
-      fence,
-    ))
-  )
+  if (!(await saveStage(deps.store, storageKey, record, next, fence)))
     return err("delivery-unconfirmed");
   await scheduleStage(deps, status, {
     connection: binding.connection,
     document: record.document,
     stage: "delivery",
-    sequence: record.updateSequenceNumber,
+    sequence,
   });
-  return succeeded ||
-    ("error" in accepted && accepted.error === "connection-unavailable")
-    ? accepted
-    : err("delivery-unconfirmed");
+  return outcome.receipt;
 }
 // Internal receipt seam: binding is trusted adapter context, never a public RPC
 // parameter. Only the authenticated source Command can invoke loopback receipt.

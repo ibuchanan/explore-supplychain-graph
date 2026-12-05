@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
 import { createWebDispatcher } from "@forge-ahead/rpc";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   createExchangeCommands,
   createLoopbackReceiver,
@@ -481,6 +481,187 @@ describe("Exchange business Commands", () => {
     const source = createExchangeCommands({ ...defaults(), deliver: receive });
     expect(await source.start(params, context)).toMatchObject({
       value: { updateSequenceNumber: 2 },
+    });
+  });
+  describe("source delivery outcomes", () => {
+    it.each([
+      [
+        err("connection-unavailable"),
+        "connection-unavailable",
+        "failed",
+        "authorization",
+      ],
+      [err("invalid-params"), "delivery-unconfirmed", "failed", "validation"],
+      [err("delivery-expired"), "delivery-unconfirmed", "failed", "validation"],
+      [err("other"), "delivery-unconfirmed", "retrying", "unknown"],
+      [ok(0), "delivery-unconfirmed", "retrying", "unknown"],
+      [ok(1.5), "delivery-unconfirmed", "retrying", "unknown"],
+      [
+        ok(Number.MAX_SAFE_INTEGER + 1),
+        "delivery-unconfirmed",
+        "retrying",
+        "unknown",
+      ],
+    ] as const)(
+      "persists receipt %j and does not resend a blocked candidate",
+      async (receipt, error, state, lastFailure) => {
+        const deliver = vi.fn(async () => receipt);
+        const schedule = vi.fn(async () => {});
+        const commands = createExchangeCommands({
+          ...defaults(),
+          deliver,
+          schedule,
+        });
+        expect(await commands.start(params, context)).toEqual({ error });
+        expect(await commands.sourceStatus(read, context)).toMatchObject({
+          value: {
+            delivery: {
+              state,
+              lastFailure,
+              attempts: 1,
+              lastSuccessfulSequence: null,
+            },
+          },
+        });
+        expect(schedule).toHaveBeenCalledTimes(state === "retrying" ? 1 : 0);
+        expect(await commands.start(params, context)).toEqual({
+          error: "delivery-unconfirmed",
+        });
+        expect(deliver).toHaveBeenCalledTimes(1);
+      },
+    );
+
+    it("does not schedule a retry when its status could not be persisted", async () => {
+      const store = memory();
+      const schedule = vi.fn(async () => {});
+      const commands = createExchangeCommands({
+        ...defaults(),
+        store: {
+          ...store,
+          compareAndSet: (...args) =>
+            args[2].delivery?.state === "retrying"
+              ? Promise.resolve(false)
+              : store.compareAndSet(...args),
+        },
+        deliver: async () => {
+          throw { status: 429 };
+        },
+        schedule,
+      });
+      expect(await commands.start(params, context)).toEqual({
+        error: "delivery-unconfirmed",
+      });
+      expect(await commands.sourceStatus(read, context)).toMatchObject({
+        value: { delivery: { state: "pending", attempts: 0 } },
+      });
+      expect(schedule).not.toHaveBeenCalled();
+    });
+
+    it("persists a thrown provider retry delay and caps native retry attempts", async () => {
+      let now = 0;
+      const deliver = vi.fn(async () => {
+        throw { status: 429, retryAfter: "20" };
+      });
+      const schedule = vi.fn(async () => {});
+      const commands = createExchangeCommands({
+        ...defaults(),
+        deliver,
+        schedule,
+        now: () => now,
+      });
+      expect(await commands.start(params, context)).toEqual({
+        error: "delivery-unconfirmed",
+      });
+      const body = { ...read, stage: "delivery", sequence: 1 };
+      expect(schedule).toHaveBeenCalledWith(body, 20);
+      now = 20_000;
+      expect(
+        await commands.consume(
+          { body, retryContext: { retryCount: 3 } },
+          context,
+        ),
+      ).toBeUndefined();
+      expect(await commands.sourceStatus(read, context)).toMatchObject({
+        value: {
+          delivery: {
+            state: "exhausted",
+            lastFailure: "rate-limited",
+            attempts: 4,
+          },
+        },
+      });
+      expect(schedule).toHaveBeenCalledTimes(1);
+      expect(deliver).toHaveBeenCalledTimes(2);
+    });
+
+    it("reuses a persisted newer peer acknowledgment without resending", async () => {
+      const connection = "peer-connection";
+      const peerParams = { ...params, connection };
+      const sendPeer = vi.fn(async () => ok(3));
+      const commands = createExchangeCommands({
+        ...defaults(),
+        outgoingRevision: async () => "revision",
+        sendPeer,
+      });
+      const expected = {
+        value: {
+          connection,
+          document,
+          loopback: false,
+          updateSequenceNumber: 3,
+        },
+      };
+      expect(await commands.start(peerParams, context)).toEqual(expected);
+      expect(await commands.start(peerParams, context)).toEqual(expected);
+      expect(sendPeer).toHaveBeenCalledTimes(1);
+      expect(
+        await commands.sourceStatus({ connection, document }, context),
+      ).toMatchObject({
+        value: {
+          delivery: {
+            state: "succeeded",
+            sequence: 1,
+            lastSuccessfulSequence: 1,
+          },
+        },
+      });
+    });
+
+    it("preserves a peer authorization failure for a retained candidate", async () => {
+      const sendPeer = vi.fn(async () => err("connection-unavailable"));
+      const commands = createExchangeCommands({
+        ...defaults(),
+        outgoingRevision: async () => "revision",
+        sendPeer,
+      });
+      const peerParams = { ...params, connection: "peer-connection" };
+      for (let attempt = 0; attempt < 2; attempt++) {
+        expect(await commands.start(peerParams, context)).toEqual({
+          error: "connection-unavailable",
+        });
+      }
+      expect(sendPeer).toHaveBeenCalledTimes(1);
+    });
+
+    it("does not send a peer candidate after its revision becomes unavailable", async () => {
+      const outgoingRevision = vi
+        .fn<() => Promise<string | undefined>>()
+        .mockResolvedValueOnce("revision")
+        .mockResolvedValueOnce("revision")
+        .mockResolvedValue(undefined);
+      const sendPeer = vi.fn(async () => ok(1));
+      const commands = createExchangeCommands({
+        ...defaults(),
+        outgoingRevision,
+        sendPeer,
+      });
+      expect(
+        await commands.start(
+          { ...params, connection: "peer-connection" },
+          context,
+        ),
+      ).toEqual({ error: "connection-unavailable" });
+      expect(sendPeer).not.toHaveBeenCalled();
     });
   });
   it("reuses a durable candidate after an uncertain delivery", async () => {
