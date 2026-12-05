@@ -336,103 +336,125 @@ it.each(["unconfigured", "replace", "remove"])(
   signedPeerPublication,
 );
 
-it.each([
-  "deliver",
-  "withdraw-published",
-  "withdraw-rate-limited",
-  "withdraw-uncertain",
-  "withdraw-next-target",
-  "withdraw-racing",
-])(
-  "handles peer publication/delivery/withdrawal scenario: %s",
-  async (lost) => {
-    let dropped = false;
-    const { invitation, imported, accept, localStore, queryByPrefix } =
-      await invitePeer({
-        afterReceive(operation, status) {
-          if (operation === "deliver" && !dropped) {
-            expect(status).toBe(200);
-            dropped = true;
-            throw new Error("Synthetic lost acknowledgement");
-          }
+async function deliverRetainedUpdate() {
+  let dropped = false;
+  const { invitation, imported, accept, localStore, queryByPrefix } =
+    await invitePeer({
+      afterReceive(operation, status) {
+        if (operation === "deliver" && !dropped) {
+          expect(status).toBe(200);
+          dropped = true;
+          throw new Error("Synthetic lost acknowledgement");
+        }
+      },
+    });
+  expect(imported.result.state).toBe("pending");
+  const acceptance = await accept();
+  expect(acceptance.result).toMatchObject({
+    direction: "incoming",
+    state: "active",
+    readiness: "confirmed",
+    credentialGeneration: 1,
+  });
+  expect(JSON.stringify(acceptance.result)).not.toContain(
+    invitation.bootstrapSecret,
+  );
+  expect(JSON.stringify(acceptance.result)).not.toContain(
+    "webtrigger.atlassian.app",
+  );
+  expect(await accept()).toMatchObject({ error: { code: -32016 } });
+  queryByPrefix("exchange-registration:");
+  enableRealDelivery();
+  const connection = invitation.connectionId;
+  peerState.localCloud = sourceCloud;
+  let summary = "Shared subject";
+  vi.stubGlobal("fetch", async (url: string) => {
+    const path = new URL(url).pathname;
+    if (path.endsWith("/myself"))
+      return Response.json({
+        accountId: "admin",
+        active: true,
+        accountType: "atlassian",
+      });
+    if (path.endsWith("/mypermissions"))
+      return Response.json({
+        permissions: { ADMINISTER_PROJECTS: { havePermission: true } },
+      });
+    if (path.endsWith("/field/search"))
+      return Response.json({
+        startAt: 0,
+        total: 0,
+        isLast: true,
+        values: [],
+      });
+    if (path.endsWith("/serverInfo"))
+      return Response.json({ baseUrl: "https://source.example.com" });
+    if (path.endsWith("/search/jql"))
+      return Response.json({ isLast: true, issues: [] });
+    if (path.includes("/issue/"))
+      return Response.json({
+        id: "10042",
+        key: "DEMO-42",
+        fields: {
+          summary,
+          issuetype: { name: "Epic", hierarchyLevel: 1 },
+          updated: "2026-11-15T10:30:00.000Z",
+          description: null,
+          security: null,
+          project: { id: "10000", simplified: false },
+          status: null,
+          resolution: null,
+          priority: null,
+          labels: [],
+          created: null,
+          duedate: null,
         },
       });
-    expect(imported.result.state).toBe("pending");
-    const acceptance = await accept();
-    expect(acceptance.result).toMatchObject({
-      direction: "incoming",
-      state: "active",
-      readiness: "confirmed",
-      credentialGeneration: 1,
-    });
-    expect(JSON.stringify(acceptance.result)).not.toContain(
-      invitation.bootstrapSecret,
+    throw Error("Unexpected Jira request");
+  });
+  expect(
+    JSON.parse(
+      (
+        await rpc("exchange.start", {
+          connection,
+          profile: "jira-epic",
+          issue: "DEMO-42",
+        })
+      ).body,
+    ),
+  ).toMatchObject({ error: { code: -32011 } });
+  expect(dropped).toBe(true);
+  expect(
+    JSON.parse(
+      (
+        await rpc("exchange.status", {
+          connection,
+          document: transferDocument,
+        })
+      ).body,
+    ).result,
+  ).toMatchObject({ loopback: false, delivery: { state: "retrying" } });
+  const sends = () =>
+    forge.peerFetch.mock.calls
+      .map(([, request]) => request as RequestInit)
+      .filter(
+        (request) => JSON.parse(String(request.body)).operation === "deliver",
+      );
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10_000);
+  try {
+    const scheduled = forge.enqueue.mock.calls.find(
+      ([event]) => event.body.stage === "delivery",
+    )?.[0];
+    expect(scheduled).toBeDefined();
+    await onRetry(
+      {
+        queueName: "workdown-retries",
+        jobId: "synthetic-job",
+        eventId: "synthetic-delivery",
+        body: scheduled.body,
+      },
+      { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
     );
-    expect(JSON.stringify(acceptance.result)).not.toContain(
-      "webtrigger.atlassian.app",
-    );
-    expect(await accept()).toMatchObject({ error: { code: -32016 } });
-    queryByPrefix("exchange-registration:");
-    enableRealDelivery();
-    const connection = invitation.connectionId;
-    peerState.localCloud = sourceCloud;
-    let summary = "Shared subject";
-    vi.stubGlobal("fetch", async (url: string) => {
-      const path = new URL(url).pathname;
-      if (path.endsWith("/myself"))
-        return Response.json({
-          accountId: "admin",
-          active: true,
-          accountType: "atlassian",
-        });
-      if (path.endsWith("/mypermissions"))
-        return Response.json({
-          permissions: { ADMINISTER_PROJECTS: { havePermission: true } },
-        });
-      if (path.endsWith("/field/search"))
-        return Response.json({
-          startAt: 0,
-          total: 0,
-          isLast: true,
-          values: [],
-        });
-      if (path.endsWith("/serverInfo"))
-        return Response.json({ baseUrl: "https://source.example.com" });
-      if (path.endsWith("/search/jql"))
-        return Response.json({ isLast: true, issues: [] });
-      if (path.includes("/issue/"))
-        return Response.json({
-          id: "10042",
-          key: "DEMO-42",
-          fields: {
-            summary,
-            issuetype: { name: "Epic", hierarchyLevel: 1 },
-            updated: "2026-11-15T10:30:00.000Z",
-            description: null,
-            security: null,
-            project: { id: "10000", simplified: false },
-            status: null,
-            resolution: null,
-            priority: null,
-            labels: [],
-            created: null,
-            duedate: null,
-          },
-        });
-      throw Error("Unexpected Jira request");
-    });
-    expect(
-      JSON.parse(
-        (
-          await rpc("exchange.start", {
-            connection,
-            profile: "jira-epic",
-            issue: "DEMO-42",
-          })
-        ).body,
-      ),
-    ).toMatchObject({ error: { code: -32011 } });
-    expect(dropped).toBe(true);
     expect(
       JSON.parse(
         (
@@ -442,280 +464,263 @@ it.each([
           })
         ).body,
       ).result,
-    ).toMatchObject({ loopback: false, delivery: { state: "retrying" } });
-    const sends = () =>
-      forge.peerFetch.mock.calls
-        .map(([, request]) => request as RequestInit)
-        .filter(
-          (request) => JSON.parse(String(request.body)).operation === "deliver",
-        );
-    vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10_000);
-    try {
-      const scheduled = forge.enqueue.mock.calls.find(
-        ([event]) => event.body.stage === "delivery",
-      )?.[0];
-      expect(scheduled).toBeDefined();
-      await onRetry(
-        {
-          queueName: "workdown-retries",
-          jobId: "synthetic-job",
-          eventId: "synthetic-delivery",
-          body: scheduled.body,
-        },
-        { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
-      );
-      expect(
-        JSON.parse(
-          (
-            await rpc("exchange.status", {
-              connection,
-              document: transferDocument,
-            })
-          ).body,
-        ).result,
-      ).toMatchObject({
-        loopback: false,
-        delivery: {
-          state: "succeeded",
-          lastSuccessfulSequence: 1,
-          attempts: 2,
-        },
-      });
-    } finally {
-      vi.mocked(Date.now).mockRestore();
-    }
-    const [first, retry] = sends();
-    expect(sends()).toHaveLength(2);
-    expect(retry?.body).toBe(first?.body);
-    expect(new Headers(retry?.headers).get("workdown-operation-id")).toBe(
-      new Headers(first?.headers).get("workdown-operation-id"),
-    );
-    expect(new Headers(retry?.headers).get("workdown-nonce")).not.toBe(
-      new Headers(first?.headers).get("workdown-nonce"),
-    );
-    expect(
-      forge.enqueue.mock.calls.filter(
-        ([event]) => event.body.stage === "ingestion",
-      ),
-    ).toHaveLength(1);
-    peerState.localCloud = destination.cloudId;
-    const read = { connection, document: transferDocument };
-    expect(
-      JSON.parse((await rpc("document.get", read)).body).result,
-    ).toMatchObject({ loopback: false, updateSequenceNumber: 1 });
-    summary = "Updated shared subject";
-    peerState.localCloud = sourceCloud;
-    await onJiraChange(
-      { eventType: "avi:jira:updated:issue", issue: { id: "10042" } },
+    ).toMatchObject({
+      loopback: false,
+      delivery: {
+        state: "succeeded",
+        lastSuccessfulSequence: 1,
+        attempts: 2,
+      },
+    });
+  } finally {
+    vi.mocked(Date.now).mockRestore();
+  }
+  const [first, retry] = sends();
+  expect(sends()).toHaveLength(2);
+  expect(retry?.body).toBe(first?.body);
+  expect(new Headers(retry?.headers).get("workdown-operation-id")).toBe(
+    new Headers(first?.headers).get("workdown-operation-id"),
+  );
+  expect(new Headers(retry?.headers).get("workdown-nonce")).not.toBe(
+    new Headers(first?.headers).get("workdown-nonce"),
+  );
+  expect(
+    forge.enqueue.mock.calls.filter(
+      ([event]) => event.body.stage === "ingestion",
+    ),
+  ).toHaveLength(1);
+  peerState.localCloud = destination.cloudId;
+  const read = { connection, document: transferDocument };
+  expect(
+    JSON.parse((await rpc("document.get", read)).body).result,
+  ).toMatchObject({ loopback: false, updateSequenceNumber: 1 });
+  summary = "Updated shared subject";
+  peerState.localCloud = sourceCloud;
+  await onJiraChange(
+    { eventType: "avi:jira:updated:issue", issue: { id: "10042" } },
+    { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
+  );
+  peerState.localCloud = destination.cloudId;
+  expect(
+    JSON.parse((await rpc("document.get", read)).body).result,
+  ).toMatchObject({
+    updateSequenceNumber: 2,
+    workdown: expect.stringContaining(summary),
+  });
+  return { connection, read, localStore };
+}
+
+const originalConnector = "original-connector";
+const pendingWithdrawal = {
+  storage: { state: "pending" },
+  twg: { state: "pending" },
+};
+
+async function withdrawalFixture() {
+  const { connection, read, localStore } = await deliverRetainedUpdate();
+  const externalId = `workdown:v1:${createHash("sha256")
+    .update(JSON.stringify([connection, transferDocument]))
+    .digest("hex")}`;
+  const accepted = {
+    success: true,
+    results: {
+      accepted: [
+        { entityType: "atlassian:document", entityId: { id: externalId } },
+      ],
+    },
+  };
+  const body = { kind: "withdrawal", connectionId: connection };
+  const consume = (
+    body: Parameters<typeof onRetry>[0]["body"],
+    eventId: string,
+    jobId = eventId,
+  ) =>
+    onRetry(
+      { body, queueName: "workdown-retries", jobId, eventId },
       { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
     );
-    peerState.localCloud = destination.cloudId;
-    expect(
-      JSON.parse((await rpc("document.get", read)).body).result,
-    ).toMatchObject({
-      updateSequenceNumber: 2,
-      workdown: expect.stringContaining(summary),
-    });
-    const withdrawing = lost.startsWith("withdraw-");
-    const externalId = `workdown:v1:${createHash("sha256")
-      .update(JSON.stringify([connection, transferDocument]))
-      .digest("hex")}`;
-    if (withdrawing) {
-      localStore().set(
-        `workdown-graph:${peerState.localCloud}:development-loopback`,
-        "original-connector",
-      );
-      const accepted = {
-        success: true,
-        results: {
-          accepted: [
-            { entityType: "atlassian:document", entityId: { id: externalId } },
-          ],
-        },
-      };
-      if (lost === "withdraw-racing") {
-        forge.setObjects.mockImplementationOnce(async () => {
-          jiraAdmin();
-          peerState.localCloud = sourceCloud;
-          const { result } = JSON.parse(
-            (await rpc("connections.revoke", { connectionId: connection }))
-              .body,
-          );
-          expect(result).toMatchObject({
-            state: "revoked",
-            revocationNotification: "acknowledged",
-          });
-          expect(result).not.toHaveProperty("withdrawal");
-          peerState.localCloud = destination.cloudId;
-          await onRetry(
-            {
-              body: { kind: "withdrawal", connectionId: connection },
-              queueName: "workdown-retries",
-              jobId: "race",
-              eventId: "race",
-            },
-            { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
-          );
-          return accepted;
-        });
-      } else
-        forge.setObjects.mockResolvedValue(
-          lost === "withdraw-uncertain" ? { success: false } : accepted,
-        );
+  const cleanup = () => consume(body, "withdrawal", "synthetic-job");
+  const revoke = async () =>
+    JSON.parse(
+      (await rpc("connections.revoke", { connectionId: connection })).body,
+    ).result;
+  return {
+    accepted,
+    body,
+    cleanup,
+    consume,
+    revoke,
+    inspect: async () => (await revoke()).withdrawal,
+    deletion: (connectionId = originalConnector) => ({
+      connectionId,
+      objectType: "atlassian:document",
+      externalIds: [externalId],
+    }),
+    async ingest() {
+      const connectorKey = `workdown-graph:${peerState.localCloud}:development-loopback`;
+      localStore().set(connectorKey, originalConnector);
       forge.deleteObjects.mockResolvedValue({ success: true });
-      if (lost === "withdraw-rate-limited")
-        forge.deleteObjects.mockResolvedValueOnce({
-          success: false,
-          originalError: { status: 429, headers: { "Retry-After": "60" } },
-        });
       const ingestion = forge.enqueue.mock.calls
         .map(([job]) => job.body)
         .filter((body) => body.stage === "ingestion")
         .at(-1);
-      await onRetry(
-        {
-          body: ingestion,
-          queueName: "workdown-retries",
-          jobId: "ingest",
-          eventId: "ingest",
-        },
-        { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
-      );
+      await consume(ingestion, "ingest");
       expect(forge.setObjects).toHaveBeenCalled();
-      if (lost === "withdraw-next-target") {
-        // Model another previously published connector for this same Workdown.
-        const entry = [...localStore()].find(([key]) =>
-          key.startsWith("withdrawal-item:"),
-        );
-        if (!entry) throw new Error("Missing withdrawal inventory item");
-        const stored = entry[1] as {
-          payload: { graph: Record<string, number> };
-        };
-        stored.payload.graph["later-connector"] = 0;
-        forge.deleteObjects.mockResolvedValueOnce({
-          success: false,
-          originalError: { status: 403 },
-        });
-      }
-      localStore().set(
-        `workdown-graph:${peerState.localCloud}:development-loopback`,
-        "replacement-connector",
+      localStore().set(connectorKey, "replacement-connector");
+    },
+    async revokeDestination(withdrawal = pendingWithdrawal) {
+      jiraAdmin();
+      expect(await revoke()).toMatchObject({ state: "revoked", withdrawal });
+      expect(forge.enqueue).toHaveBeenCalledWith(
+        expect.objectContaining({ body }),
       );
-    }
+      expect(
+        JSON.parse((await rpc("document.get", read)).body).error,
+      ).toMatchObject({ code: -32010 });
+    },
+    addPublishedConnector(connector: string) {
+      const entry = [...localStore()].find(([key]) =>
+        key.startsWith("withdrawal-item:"),
+      );
+      if (!entry) throw new Error("Missing withdrawal inventory item");
+      const stored = entry[1] as { payload: { graph: Record<string, number> } };
+      stored.payload.graph[connector] = 0;
+    },
+  };
+}
+
+async function atWithdrawalRetry(
+  nextAttemptAt: string,
+  cleanup: () => Promise<unknown>,
+) {
+  vi.spyOn(Date, "now").mockReturnValue(Date.parse(nextAttemptAt));
+  try {
+    await cleanup();
+  } finally {
+    vi.mocked(Date.now).mockRestore();
+  }
+}
+
+it("recovers a lost delivery acknowledgment and withdraws without graph publication", async () => {
+  const peer = await withdrawalFixture();
+  await peer.revokeDestination();
+  await peer.cleanup();
+  expect(await peer.inspect()).toMatchObject({
+    storage: { state: "succeeded" },
+    twg: { state: "not-required" },
+  });
+  expect(forge.deleteObjects).not.toHaveBeenCalled();
+});
+
+it("withdraws a published document using its original connector", async () => {
+  const peer = await withdrawalFixture();
+  forge.setObjects.mockResolvedValue(peer.accepted);
+  await peer.ingest();
+  await peer.revokeDestination();
+  await peer.cleanup();
+  expect(forge.deleteObjects).toHaveBeenCalledWith(peer.deletion());
+  expect(await peer.inspect()).toMatchObject({
+    storage: { state: "succeeded" },
+    twg: { state: "succeeded" },
+  });
+});
+
+it("waits for Retry-After before retrying a rate-limited withdrawal", async () => {
+  const peer = await withdrawalFixture();
+  forge.setObjects.mockResolvedValue(peer.accepted);
+  forge.deleteObjects.mockResolvedValueOnce({
+    success: false,
+    originalError: { status: 429, headers: { "Retry-After": "60" } },
+  });
+  await peer.ingest();
+  await peer.revokeDestination();
+  await peer.cleanup();
+  expect(forge.deleteObjects).toHaveBeenCalledWith(peer.deletion());
+  const { storage, twg } = await peer.inspect();
+  expect(storage.state).toBe("succeeded");
+  expect(twg).toMatchObject({ state: "retrying", lastFailure: "rate-limited" });
+  expect(forge.enqueue).toHaveBeenLastCalledWith(
+    expect.objectContaining({ body: peer.body, delayInSeconds: 60 }),
+  );
+  await peer.cleanup();
+  expect(forge.deleteObjects).toHaveBeenCalledTimes(1);
+  await atWithdrawalRetry(twg.nextAttemptAt, peer.cleanup);
+  expect(forge.deleteObjects).toHaveBeenCalledTimes(2);
+  expect(await peer.inspect()).toMatchObject({
+    storage: { state: "succeeded" },
+    twg: { state: "succeeded" },
+  });
+});
+
+it("continues to the next withdrawal target after an authorization failure", async () => {
+  const peer = await withdrawalFixture();
+  forge.setObjects.mockResolvedValue(peer.accepted);
+  await peer.ingest();
+  peer.addPublishedConnector("later-connector");
+  forge.deleteObjects.mockResolvedValueOnce({
+    success: false,
+    originalError: { status: 403 },
+  });
+  await peer.revokeDestination();
+  await peer.cleanup();
+  expect(forge.deleteObjects).toHaveBeenNthCalledWith(
+    1,
+    peer.deletion("later-connector"),
+  );
+  expect((await peer.inspect()).twg).toMatchObject({ state: "pending" });
+  await peer.cleanup();
+  expect(forge.deleteObjects).toHaveBeenNthCalledWith(2, peer.deletion());
+  expect(await peer.inspect()).toMatchObject({
+    storage: { state: "succeeded" },
+    twg: { state: "failed", lastFailure: "authorization" },
+  });
+});
+
+it("exhausts the withdrawal retry budget after an uncertain publication", async () => {
+  const peer = await withdrawalFixture();
+  forge.setObjects.mockResolvedValue({ success: false });
+  await peer.ingest();
+  await peer.revokeDestination();
+  await peer.cleanup();
+  expect(forge.deleteObjects).toHaveBeenCalledWith(peer.deletion());
+  for (let attempt = 1; attempt < 4; attempt++) {
+    const { twg } = await peer.inspect();
+    expect(twg).toMatchObject({ state: "retrying", lastFailure: "unknown" });
+    await atWithdrawalRetry(twg.nextAttemptAt, peer.cleanup);
+  }
+  expect(forge.deleteObjects).toHaveBeenCalledTimes(4);
+  expect(await peer.inspect()).toMatchObject({
+    storage: { state: "succeeded" },
+    twg: { state: "exhausted", lastFailure: "unknown" },
+  });
+});
+
+it("retries withdrawal when ingestion races with revocation", async () => {
+  const peer = await withdrawalFixture();
+  forge.setObjects.mockImplementationOnce(async () => {
     jiraAdmin();
-    expect(
-      JSON.parse(
-        (await rpc("connections.revoke", { connectionId: connection })).body,
-      ).result,
-    ).toMatchObject({
+    peerState.localCloud = sourceCloud;
+    const result = await peer.revoke();
+    expect(result).toMatchObject({
       state: "revoked",
-      withdrawal:
-        lost === "withdraw-racing"
-          ? { storage: { state: "succeeded" }, twg: { state: "retrying" } }
-          : { storage: { state: "pending" }, twg: { state: "pending" } },
+      revocationNotification: "acknowledged",
     });
-    expect(forge.enqueue).toHaveBeenCalledWith(
-      expect.objectContaining({
-        body: { kind: "withdrawal", connectionId: connection },
-      }),
-    );
-    expect(
-      JSON.parse((await rpc("document.get", read)).body).error,
-    ).toMatchObject({ code: -32010 });
-    const cleanup = () =>
-      onRetry(
-        {
-          body: { kind: "withdrawal", connectionId: connection },
-          queueName: "workdown-retries",
-          jobId: "synthetic-job",
-          eventId: "withdrawal",
-        },
-        { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
-      );
-    const inspect = async () =>
-      JSON.parse(
-        (await rpc("connections.revoke", { connectionId: connection })).body,
-      ).result.withdrawal;
-    if (lost === "withdraw-racing") {
-      const { twg } = await inspect();
-      vi.spyOn(Date, "now").mockReturnValue(Date.parse(twg.nextAttemptAt));
-      try {
-        await cleanup();
-      } finally {
-        vi.mocked(Date.now).mockRestore();
-      }
-      expect(forge.deleteObjects).toHaveBeenCalledTimes(2);
-    } else await cleanup();
-    if (withdrawing && lost !== "withdraw-next-target")
-      expect(forge.deleteObjects).toHaveBeenCalledWith({
-        connectionId: "original-connector",
-        objectType: "atlassian:document",
-        externalIds: [externalId],
-      });
-    if (lost === "withdraw-rate-limited") {
-      const { storage, twg } = await inspect();
-      expect(storage.state).toBe("succeeded");
-      expect(twg).toMatchObject({
-        state: "retrying",
-        lastFailure: "rate-limited",
-      });
-      expect(forge.enqueue).toHaveBeenLastCalledWith(
-        expect.objectContaining({
-          body: { kind: "withdrawal", connectionId: connection },
-          delayInSeconds: 60,
-        }),
-      );
-      await cleanup();
-      expect(forge.deleteObjects).toHaveBeenCalledTimes(1);
-      vi.spyOn(Date, "now").mockReturnValue(Date.parse(twg.nextAttemptAt));
-      try {
-        await cleanup();
-      } finally {
-        vi.mocked(Date.now).mockRestore();
-      }
-      expect(forge.deleteObjects).toHaveBeenCalledTimes(2);
-    }
-    if (lost === "withdraw-next-target") {
-      expect(forge.deleteObjects).toHaveBeenNthCalledWith(1, {
-        connectionId: "later-connector",
-        objectType: "atlassian:document",
-        externalIds: [externalId],
-      });
-      expect((await inspect()).twg).toMatchObject({ state: "pending" });
-      await cleanup();
-      expect(forge.deleteObjects).toHaveBeenNthCalledWith(2, {
-        connectionId: "original-connector",
-        objectType: "atlassian:document",
-        externalIds: [externalId],
-      });
-      expect(await inspect()).toMatchObject({
-        storage: { state: "succeeded" },
-        twg: { state: "failed", lastFailure: "authorization" },
-      });
-      return;
-    }
-    if (lost === "withdraw-uncertain") {
-      for (let attempt = 1; attempt < 4; attempt++) {
-        const { twg } = await inspect();
-        expect(twg).toMatchObject({
-          state: "retrying",
-          lastFailure: "unknown",
-        });
-        vi.spyOn(Date, "now").mockReturnValue(Date.parse(twg.nextAttemptAt));
-        try {
-          await cleanup();
-        } finally {
-          vi.mocked(Date.now).mockRestore();
-        }
-      }
-      expect(forge.deleteObjects).toHaveBeenCalledTimes(4);
-    }
-    expect(await inspect()).toMatchObject({
-      storage: { state: "succeeded" },
-      twg:
-        lost === "withdraw-uncertain"
-          ? { state: "exhausted", lastFailure: "unknown" }
-          : { state: withdrawing ? "succeeded" : "not-required" },
-    });
-  },
-);
+    expect(result).not.toHaveProperty("withdrawal");
+    peerState.localCloud = destination.cloudId;
+    await peer.consume(peer.body, "race");
+    return peer.accepted;
+  });
+  await peer.ingest();
+  await peer.revokeDestination({
+    storage: { state: "succeeded" },
+    twg: { state: "retrying" },
+  });
+  const { twg } = await peer.inspect();
+  await atWithdrawalRetry(twg.nextAttemptAt, peer.cleanup);
+  expect(forge.deleteObjects).toHaveBeenCalledTimes(2);
+  expect(forge.deleteObjects).toHaveBeenCalledWith(peer.deletion());
+  expect(await peer.inspect()).toMatchObject({
+    storage: { state: "succeeded" },
+    twg: { state: "succeeded" },
+  });
+});

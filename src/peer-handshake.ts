@@ -116,9 +116,90 @@ async function removeBootstrap(id: string) {
   }
 }
 
+type OutboundRecord = Lifecycle["payload"]["record"];
+type OutboundReply = {
+  body: string;
+  record: Partial<
+    Pick<OutboundRecord, "state" | "credentialGeneration" | "readiness">
+  >;
+  refused?: true;
+};
+type OutboundPhase = {
+  name: "accept" | "ready";
+  uncertain: "acceptance-unconfirmed" | "readiness-unconfirmed";
+  secretName: "bootstrap" | "operational";
+  generation: "0" | "1";
+  canSend: (record: OutboundRecord, now: number) => boolean;
+  provision?: (id: string) => Promise<string>;
+  body: (destination: Descriptor, operational: string) => string;
+  markSending: (record: OutboundRecord) => OutboundRecord;
+  replies: ReadonlyMap<number, OutboundReply>;
+  cleanup?: (id: string) => Promise<void>;
+};
+
+const outboundPhases = {
+  accept: {
+    name: "accept",
+    uncertain: "acceptance-unconfirmed",
+    secretName: "bootstrap",
+    generation: "0",
+    canSend: fresh,
+    provision: (id) => storePeerSecret(id, "operational", newSecret()),
+    body: (destination, operationalSecret) =>
+      JSON.stringify({
+        operation: "accept",
+        destination: {
+          appId: destination.appId,
+          environmentId: destination.environmentId,
+          cloudId: destination.cloudId,
+          installationId: destination.installationId,
+          peerEndpoint: destination.peerEndpoint,
+        },
+        operationalSecret,
+      }),
+    markSending: (record) => ({ ...record, acceptanceProgress: "unconfirmed" }),
+    replies: new Map<number, OutboundReply>([
+      [
+        200,
+        {
+          body: accepted,
+          record: {
+            state: "active",
+            credentialGeneration: 1,
+            readiness: "unconfirmed",
+          },
+        },
+      ],
+      [409, { body: rejected, record: {}, refused: true }],
+    ]),
+    cleanup: removeBootstrap,
+  },
+  ready: {
+    name: "ready",
+    uncertain: "readiness-unconfirmed",
+    secretName: "operational",
+    generation: "1",
+    canSend: () => true,
+    body: () => '{"operation":"ready"}',
+    markSending: (record) => record,
+    replies: new Map<number, OutboundReply>([
+      [
+        200,
+        {
+          body: ready,
+          record: {
+            state: "active",
+            credentialGeneration: 1,
+            readiness: "confirmed",
+          },
+        },
+      ],
+    ]),
+  },
+} satisfies Record<OutboundPhase["name"], OutboundPhase>;
+
 export async function acceptPeer(before: Lifecycle, destination: Descriptor) {
   const record = before.payload.record;
-  const id = record.connectionId;
   const source = peerDescriptor(destination, record);
   if (
     !source ||
@@ -126,136 +207,158 @@ export async function acceptPeer(before: Lifecycle, destination: Descriptor) {
     source.cloudId === destination.cloudId
   )
     return { error: "connection-binding-unavailable" } as const;
+
+  // Once acceptance is durable, retry readiness without using bootstrap again.
+  const phases =
+    record.state === "active"
+      ? [outboundPhases.ready]
+      : [outboundPhases.accept, outboundPhases.ready];
   let current = before;
-  for (const phase of ["accept", "ready"] as const) {
-    if (phase === "accept" && current.payload.record.state === "active")
-      continue;
-    const uncertain =
-      phase === "accept" ? "acceptance-unconfirmed" : "readiness-unconfirmed";
-    const existing = current.payload[phase];
-    const now = Date.now();
-    if (current.payload.refused || (phase === "accept" && !fresh(record, now)))
-      return {
-        error:
-          existing && !current.payload.refused
-            ? uncertain
-            : "invitation-rejected",
-      } as const;
-    const progress = existing ?? {
-      operationId: randomUUID(),
-      startedAt: now,
-      sends: 0,
-    };
-    if (progress.sends >= 3 || now >= progress.startedAt + windowMs)
-      return { error: uncertain } as const;
-    const secret =
-      phase === "accept"
-        ? await readPeerSecret<string>(id, "bootstrap")
-        : await readPeerSecret<string>(id, "operational");
-    if (!validKey(secret))
-      return {
-        error: existing ? uncertain : "connection-binding-unavailable",
-      } as const;
-    const operational =
-      phase === "accept"
-        ? await storePeerSecret(id, "operational", newSecret())
-        : secret;
-    if (!validKey(operational))
-      return { error: "storage-unavailable" } as const;
-    const body =
-      phase === "accept"
-        ? JSON.stringify({
-            operation: "accept",
-            destination: {
-              appId: destination.appId,
-              environmentId: destination.environmentId,
-              cloudId: destination.cloudId,
-              installationId: destination.installationId,
-              peerEndpoint: destination.peerEndpoint,
-            },
-            operationalSecret: operational,
-          })
-        : '{"operation":"ready"}';
-    const bodyDigest = digest(body);
-    if (existing && existing.digest !== bodyDigest)
-      return { error: uncertain } as const;
-    current = await writeLifecycle(current, {
-      ...current.payload,
-      [phase]: { ...progress, sends: progress.sends + 1, digest: bodyDigest },
-      record:
-        phase === "accept"
-          ? { ...current.payload.record, acceptanceProgress: "unconfirmed" }
-          : current.payload.record,
-    });
-    const sendingAt = Date.now();
-    if (
-      sendingAt >= progress.startedAt + windowMs ||
-      (phase === "accept" && !fresh(record, sendingAt))
-    )
-      return { error: uncertain } as const;
-    const metadata = {
-      connectionId: id,
-      operationId: progress.operationId,
-      nonce: randomUUID(),
-      timestamp: new Date(sendingAt).toISOString(),
-      generation: phase === "accept" ? "0" : "1",
-    };
-    const key = keys(secret, source, destination, id, metadata.generation);
-    const fields = requestFields(source, destination, metadata, body);
-    try {
-      const response = await fetch(source.peerEndpoint, {
-        method: "POST",
-        redirect: "error",
-        signal: AbortSignal.timeout(4000),
-        headers: encodeHeaders(metadata, sign(key.request, fields)),
-        body,
-      });
-      const content = await response.text();
-      if (
-        response.headers.get("content-type") !== "application/json" ||
-        response.headers.has("content-encoding") ||
-        !matches(response.headers.get("workdown-signature"), key.response, [
-          ...fields,
-          String(response.status),
-          digest(content),
-        ])
-      )
-        return { error: uncertain } as const;
-      if (
-        response.status === 409 &&
-        content === rejected &&
-        phase === "accept"
-      ) {
-        const { acceptanceProgress: _, ...pending } = current.payload.record;
-        await writeLifecycle(current, {
-          ...current.payload,
-          record: pending,
-          refused: true,
-        });
-        await removeBootstrap(id);
-        return { error: "invitation-rejected" } as const;
-      }
-      if (
-        response.status !== 200 ||
-        content !== (phase === "accept" ? accepted : ready)
-      )
-        return { error: uncertain } as const;
-      const { acceptanceProgress: _, ...active } = current.payload.record;
-      current = await writeLifecycle(current, {
-        ...current.payload,
-        record: {
-          ...active,
-          state: "active",
-          credentialGeneration: 1,
-          readiness: phase === "accept" ? "unconfirmed" : "confirmed",
-        },
-      });
-      if (phase === "accept") await removeBootstrap(id);
-    } catch {
-      return { error: uncertain } as const;
-    }
+  for (const phase of phases) {
+    const result = await runOutboundPhase(phase, current, source, destination);
+    if (result.error) return { error: result.error } as const;
+    current = result.lifecycle;
   }
   return { record: current.payload.record } as const;
+}
+
+async function runOutboundPhase(
+  phase: OutboundPhase,
+  before: Lifecycle,
+  source: Descriptor,
+  destination: Descriptor,
+) {
+  const { record, refused } = before.payload;
+  const id = record.connectionId;
+  const { uncertain } = phase;
+  const existing = before.payload[phase.name];
+  const now = Date.now();
+  if (refused) return { error: "invitation-rejected" } as const;
+  if (!phase.canSend(record, now))
+    return { error: existing ? uncertain : "invitation-rejected" } as const;
+  const progress = existing ?? {
+    operationId: randomUUID(),
+    startedAt: now,
+    sends: 0,
+  };
+  const deadline = progress.startedAt + windowMs;
+  if (progress.sends >= 3 || now >= deadline)
+    return { error: uncertain } as const;
+  const secret = await readPeerSecret<string>(id, phase.secretName);
+  if (!validKey(secret))
+    return {
+      error: existing ? uncertain : "connection-binding-unavailable",
+    } as const;
+  const operational = phase.provision ? await phase.provision(id) : secret;
+  if (!validKey(operational)) return { error: "storage-unavailable" } as const;
+  const body = phase.body(destination, operational);
+  const bodyDigest = digest(body);
+  if (existing && existing.digest !== bodyDigest)
+    return { error: uncertain } as const;
+
+  // Persist the attempt before sending; a failed write here is a storage error,
+  // while a failure after the send leaves the remote outcome uncertain.
+  const sending = await writeLifecycle(before, {
+    ...before.payload,
+    [phase.name]: {
+      ...progress,
+      sends: progress.sends + 1,
+      digest: bodyDigest,
+    },
+    record: phase.markSending(record),
+  });
+  return sendRecordedHandshake(phase, {
+    sending,
+    source,
+    destination,
+    secret,
+    body,
+    operationId: progress.operationId,
+    deadline,
+  });
+}
+
+// A persisted attempt can settle only on a matching authenticated reply.
+async function sendRecordedHandshake(
+  phase: OutboundPhase,
+  {
+    sending,
+    source,
+    destination,
+    secret,
+    body,
+    operationId,
+    deadline,
+  }: {
+    sending: Lifecycle;
+    source: Descriptor;
+    destination: Descriptor;
+    secret: string;
+    body: string;
+    operationId: string;
+    deadline: number;
+  },
+) {
+  const { record } = sending.payload;
+  const id = record.connectionId;
+  const { uncertain } = phase;
+  const sendingAt = Date.now();
+  if (sendingAt >= deadline || !phase.canSend(record, sendingAt))
+    return { error: uncertain } as const;
+  const metadata = {
+    connectionId: id,
+    operationId,
+    nonce: randomUUID(),
+    timestamp: new Date(sendingAt).toISOString(),
+    generation: phase.generation,
+  };
+  const key = keys(secret, source, destination, id, metadata.generation);
+  const fields = requestFields(source, destination, metadata, body);
+  try {
+    const response = await fetch(source.peerEndpoint, {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(4000),
+      headers: encodeHeaders(metadata, sign(key.request, fields)),
+      body,
+    });
+    const content = await response.text();
+    if (!authenticHandshakeReply(response, content, key.response, fields))
+      return { error: uncertain } as const;
+    const outcome = phase.replies.get(response.status);
+    if (!outcome || content !== outcome.body)
+      return { error: uncertain } as const;
+
+    const { acceptanceProgress: _, ...settled } = record;
+    const next = await writeLifecycle(sending, {
+      ...sending.payload,
+      record: { ...settled, ...outcome.record },
+      ...(outcome.refused && { refused: true }),
+    });
+    if (phase.cleanup) await phase.cleanup(id);
+    return outcome.refused
+      ? ({ error: "invitation-rejected" } as const)
+      : ({ lifecycle: next } as const);
+  } catch {
+    return { error: uncertain } as const;
+  }
+}
+
+function authenticHandshakeReply(
+  response: Awaited<ReturnType<typeof fetch>>,
+  content: string,
+  key: string,
+  fields: string[],
+) {
+  return (
+    response.headers.get("content-type") === "application/json" &&
+    !response.headers.has("content-encoding") &&
+    matches(response.headers.get("workdown-signature"), key, [
+      ...fields,
+      String(response.status),
+      digest(content),
+    ])
+  );
 }
 
 function readAccept(body: string, source: Descriptor) {
