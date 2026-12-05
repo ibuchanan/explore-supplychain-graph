@@ -1,4 +1,4 @@
-import { ok } from "@forge-ahead/errors";
+import { err, ok } from "@forge-ahead/errors";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -7,6 +7,14 @@ const state = vi.hoisted(() => ({
   lookupElapsed: 0,
   requests: 0,
   ingestions: 0,
+  failNextIngestion: false,
+  enqueue:
+    vi.fn<
+      (event: {
+        body: AsyncEvent["body"];
+        delayInSeconds: number;
+      }) => Promise<{ jobId: string }>
+    >(),
   signals: [] as AbortSignal[],
 }));
 vi.mock("@forge/api", () => ({
@@ -26,6 +34,12 @@ vi.mock("@forge/api", () => ({
         );
       },
     }),
+  },
+}));
+vi.mock("@forge/events", async (original) => ({
+  ...(await original<typeof import("@forge/events")>()),
+  Queue: class {
+    push = state.enqueue;
   },
 }));
 vi.mock("../src/exchange-storage", () => ({
@@ -62,6 +76,10 @@ vi.mock("../src/exchange/exchange-registry", () => ({
 vi.mock("../src/adapters/twg/graph", () => ({
   ingestWorkdown: async () => {
     state.ingestions++;
+    if (state.failNextIngestion) {
+      state.failNextIngestion = false;
+      return err({ kind: "rate-limited", retryAfter: "5" });
+    }
     return ok(undefined);
   },
   dispatchPublication: async () => ok("disabled"),
@@ -102,6 +120,8 @@ beforeEach(() => {
   state.lookupElapsed = 0;
   state.requests = 0;
   state.ingestions = 0;
+  state.failNextIngestion = false;
+  state.enqueue.mockReset().mockResolvedValue({ jobId: "synthetic-job" });
   state.signals = [];
   vi.stubGlobal("fetch", async (url: string) => {
     state.requests++;
@@ -217,6 +237,44 @@ it("preserves source and destination state when an authenticated refresh exhaust
     ]),
   ).toEqual(previous);
   expect(state.ingestions).toBe(1);
+});
+
+it("delivers an Exchange retry from the RPC queue to the Forge consumer", async () => {
+  state.failNextIngestion = true;
+  const read = { connection: params.connection, document };
+  expect(await rpc("exchange.start")).toHaveProperty(
+    "result.updateSequenceNumber",
+    1,
+  );
+  expect(await rpc("publication.status", read)).toMatchObject({
+    result: { ingestion: { state: "retrying", attempts: 1 } },
+  });
+  expect(state.enqueue).toHaveBeenCalledOnce();
+  const queued = state.enqueue.mock.calls[0]?.[0];
+  if (!queued) throw new Error("Expected a queued Exchange retry");
+
+  await vi.advanceTimersByTimeAsync(queued.delayInSeconds * 1_000);
+  await onRetry(
+    {
+      body: queued.body,
+      queueName: "workdown-retries",
+      jobId: "synthetic-job",
+      eventId: "synthetic-event",
+    },
+    context,
+  );
+
+  expect(await rpc("publication.status", read)).toMatchObject({
+    result: {
+      ingestion: {
+        state: "succeeded",
+        attempts: 2,
+        lastSuccessfulSequence: 1,
+      },
+    },
+  });
+  expect(state.ingestions).toBe(2);
+  expect(state.enqueue).toHaveBeenCalledOnce();
 });
 
 it("uses the 15-second product-event deadline and preserves the last Publication", async () => {

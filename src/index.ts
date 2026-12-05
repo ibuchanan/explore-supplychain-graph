@@ -13,7 +13,10 @@ import {
   authenticateAdmin,
   installation,
 } from "./adapters/jira/jira";
-import { withJiraBudget } from "./adapters/jira/jira-budget";
+import {
+  WEB_AND_RETRY_JIRA_BUDGET_MS,
+  withJiraBudget,
+} from "./adapters/jira/jira-budget";
 import { audit } from "./logging/audit";
 import { logger, withOperationalLogs } from "./logging/logging";
 import { completeDiscovery, options } from "./rpc";
@@ -105,7 +108,11 @@ export const runSync: typeof handle = async (request, context) =>
     withLogContext({ operation: "webtrigger", requestId: randomUUID() }, () =>
       logger.invocation(
         { eventType: "webtrigger" },
-        () => withJiraBudget(() => handle(request, context), 34_750),
+        () =>
+          withJiraBudget(
+            () => handle(request, context),
+            WEB_AND_RETRY_JIRA_BUDGET_MS,
+          ),
         {
           successMessage: "workdown.rpc.completed",
           errorMessage: "workdown.rpc.failed",

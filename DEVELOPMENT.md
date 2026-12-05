@@ -368,11 +368,19 @@ retained sharing principal and delegates to the shared Exchange consumer.
 `exchange.status` reads source delivery progress; `publication.status` adds
 independent ingestion and notification status. Reads never schedule work.
 
-Run `npx vitest run test/exchange/retry-consumer.test.ts test/retry-trigger.test.ts`
-for controlled policy and trusted adapter checks, then `npm run check`.
-There are no real sleeps or background recovery sweep. Queue timing, retention,
-and offline principal behavior are not established by local tests. The consumer
-and retained entity revision declaration need an approved deployment/upgrade
+When changing retry payloads or stage transitions, review both the RPC
+producer and `retry-trigger.onRetry`. Run the policy, adapter, and handoff
+checks, then `npm run check`:
+
+```bash
+npm test -- test/exchange/retry-consumer.test.ts test/retry-trigger.test.ts test/jira-budget-integration.test.ts
+```
+
+The handoff test passes the actual queued body from `exchange.start` to
+`onRetry` using a local queue mock. There are no real sleeps or background
+recovery sweep. Local tests do not establish queue timing, retention, or
+behavior of the offline principal. The consumer and retained entity
+revision declaration need an approved deployment/upgrade
 before installed verification; do not infer activation from local Forge lint.
 Use a separately approved safe fault setup for installed transient/exhaustion
 checks. Do not introduce an authentication bypass or test-only public Command.

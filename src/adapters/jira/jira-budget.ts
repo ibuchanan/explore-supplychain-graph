@@ -1,5 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
+export const WEB_AND_RETRY_JIRA_BUDGET_MS = 34_750;
+
 const invocation = new AsyncLocalStorage<{
   requests: number;
   deadline: number;

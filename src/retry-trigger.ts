@@ -1,7 +1,10 @@
 import { getAppContext } from "@forge/api";
 import type { AsyncEvent } from "@forge/events";
 import { installation } from "./adapters/jira/jira";
-import { withJiraBudget } from "./adapters/jira/jira-budget";
+import {
+  WEB_AND_RETRY_JIRA_BUDGET_MS,
+  withJiraBudget,
+} from "./adapters/jira/jira-budget";
 import { eventPrincipal } from "./adapters/jira/jira-event-adapter";
 import { registeredExchanges } from "./exchange/exchange-registry";
 import { withOperationalLogs } from "./logging/logging";
@@ -15,7 +18,10 @@ export const onRetry = (
   context: { installContext?: string },
 ) =>
   withOperationalLogs(() =>
-    withJiraBudget(() => handleRetry(event, context), 34_750),
+    withJiraBudget(
+      () => handleRetry(event, context),
+      WEB_AND_RETRY_JIRA_BUDGET_MS,
+    ),
   );
 
 async function handleRetry(
