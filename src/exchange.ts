@@ -311,6 +311,27 @@ function deliveryStatus(
   return status?.sequence === sequence ? status : undefined;
 }
 
+type LoopbackDecision =
+  | { kind: "reject"; error: "internal-error" | "invalid-params" }
+  | { kind: "acknowledge"; sequence: number }
+  | { kind: "publish"; record: RetainedDocument }
+  | { kind: "retain" };
+
+function loopbackDecision(
+  candidate: RetainedDocument,
+  current: RetainedDocument | undefined,
+): LoopbackDecision {
+  if (!current) return { kind: "retain" };
+  if (!valid(current)) return { kind: "reject", error: "internal-error" };
+  const sequence = current.updateSequenceNumber;
+  if (sequence < candidate.updateSequenceNumber) return { kind: "retain" };
+  if (sequence > candidate.updateSequenceNumber)
+    return { kind: "acknowledge", sequence };
+  return current.workdown === candidate.workdown
+    ? { kind: "publish", record: current }
+    : { kind: "reject", error: "invalid-params" };
+}
+
 // Internal receipt seam: binding is trusted adapter context, never a public RPC
 // parameter. Only the authenticated source Command can invoke loopback receipt.
 export function createLoopbackReceiver(
@@ -341,40 +362,36 @@ export function createLoopbackReceiver(
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const current = await store.read(storageKey);
-        if (current && !valid(current)) return err("internal-error");
-        if (
-          current &&
-          current.updateSequenceNumber >= candidate.updateSequenceNumber
-        ) {
-          if (
-            current.updateSequenceNumber === candidate.updateSequenceNumber &&
-            current.workdown !== candidate.workdown
-          )
-            return err("invalid-params");
-          if (current.updateSequenceNumber === candidate.updateSequenceNumber)
-            await publish(current, binding, storageKey);
-          return ok(current.updateSequenceNumber);
+        const decision = loopbackDecision(candidate, current);
+        switch (decision.kind) {
+          case "reject":
+            return err(decision.error);
+          case "acknowledge":
+            return ok(decision.sequence);
+          case "publish":
+            await publish(decision.record, binding, storageKey);
+            return ok(decision.record.updateSequenceNumber);
+          case "retain":
+            break;
         }
         const retained = retainedCandidate(candidate, current);
-        if (
-          await store.compareAndSet(
-            storageKey,
-            current?.updateSequenceNumber ?? 0,
-            retained,
-            {
-              sequence: current?.publishedSequence,
-              pending: current?.notificationPending,
-              revision: current?.revision,
-            },
-          )
-        ) {
-          await publish(
-            (await store.read(storageKey)) ?? retained,
-            binding,
-            storageKey,
-          );
-          return ok(candidate.updateSequenceNumber);
-        }
+        const saved = await store.compareAndSet(
+          storageKey,
+          current?.updateSequenceNumber ?? 0,
+          retained,
+          {
+            sequence: current?.publishedSequence,
+            pending: current?.notificationPending,
+            revision: current?.revision,
+          },
+        );
+        if (!saved) continue;
+        await publish(
+          (await store.read(storageKey)) ?? retained,
+          binding,
+          storageKey,
+        );
+        return ok(candidate.updateSequenceNumber);
       }
       return err("delivery-unconfirmed");
     } catch {

@@ -484,6 +484,136 @@ describe("Exchange business Commands", () => {
       value: { updateSequenceNumber: 2 },
     });
   });
+  describe("loopback receipts", () => {
+    const binding = {
+      cloudId: context.installation.cloudId,
+      connection: params.connection,
+    };
+    const candidate = { document, workdown, updateSequenceNumber: 2 };
+
+    it.each([
+      ["PRODUCTION", binding, candidate, "connection-unavailable"],
+      [
+        "DEVELOPMENT",
+        { ...binding, cloudId: "00000000-0000-4000-8000-000000000002" },
+        candidate,
+        "invalid-params",
+      ],
+      [
+        "DEVELOPMENT",
+        binding,
+        { ...candidate, updateSequenceNumber: 0 },
+        "invalid-params",
+      ],
+    ] as const)(
+      "rejects ineligible receipts without touching storage (%s, case %#)",
+      async (env, scope, record, error) => {
+        const read = vi.fn(async () => undefined);
+        const compareAndSet = vi.fn(async () => false);
+        const receive = createLoopbackReceiver(
+          { read, compareAndSet },
+          () => env,
+        );
+        expect(await receive(record, scope)).toEqual({ error });
+        expect(read).not.toHaveBeenCalled();
+        expect(compareAndSet).not.toHaveBeenCalled();
+      },
+    );
+
+    it("republishes a matching retained receipt but not a stale or conflicting one", async () => {
+      const destination = memory();
+      const storageKey = exchangeDocumentKey("destination", binding, document);
+      await destination.compareAndSet(storageKey, 0, candidate);
+      const ingest = vi.fn(async () => ok(undefined));
+      const receive = createLoopbackReceiver(destination, () => "DEVELOPMENT", {
+        ingest,
+      });
+      expect(
+        await receive({ ...candidate, updateSequenceNumber: 1 }, binding),
+      ).toEqual({ value: 2 });
+      expect(
+        await receive(
+          {
+            ...candidate,
+            workdown: workdown.replace(
+              "No description provided.",
+              "Conflicting bytes.",
+            ),
+          },
+          binding,
+        ),
+      ).toEqual({ error: "invalid-params" });
+      expect(ingest).not.toHaveBeenCalled();
+      expect(await receive(candidate, binding)).toEqual({ value: 2 });
+      expect(ingest).toHaveBeenCalledOnce();
+      expect(await destination.read(storageKey)).toMatchObject({
+        publishedSequence: 2,
+      });
+    });
+
+    it("publishes a newer durable record after winning a write but acknowledges the submitted sequence", async () => {
+      const destination = memory();
+      const newer = { ...candidate, updateSequenceNumber: 3 };
+      const ingested: number[] = [];
+      const receive = createLoopbackReceiver(
+        {
+          ...destination,
+          async compareAndSet(...args) {
+            if (!(await destination.compareAndSet(...args))) return false;
+            if (args[1] === 0)
+              await destination.compareAndSet(args[0], 2, newer);
+            return true;
+          },
+        },
+        () => "DEVELOPMENT",
+        {
+          ingest: async (record) => {
+            ingested.push(record.updateSequenceNumber);
+            return ok(undefined);
+          },
+        },
+      );
+      expect(await receive(candidate, binding)).toEqual({ value: 2 });
+      expect(ingested).toEqual([3]);
+    });
+
+    it("rechecks the destination after contention and acknowledges the newer winner without publishing", async () => {
+      const destination = memory();
+      const compareAndSet = vi.fn<ExchangeStore["compareAndSet"]>(
+        async (key) => {
+          await destination.compareAndSet(key, 0, {
+            ...candidate,
+            updateSequenceNumber: 3,
+          });
+          return false;
+        },
+      );
+      const ingest = vi.fn(async () => ok(undefined));
+      const receive = createLoopbackReceiver(
+        { ...destination, compareAndSet },
+        () => "DEVELOPMENT",
+        { ingest },
+      );
+      expect(await receive(candidate, binding)).toEqual({ value: 3 });
+      expect(compareAndSet).toHaveBeenCalledOnce();
+      expect(ingest).not.toHaveBeenCalled();
+    });
+
+    it("bounds contention without publishing an unretained candidate", async () => {
+      const compareAndSet = vi.fn(async () => false);
+      const ingest = vi.fn(async () => ok(undefined));
+      const receive = createLoopbackReceiver(
+        { ...memory(), compareAndSet },
+        () => "DEVELOPMENT",
+        { ingest },
+      );
+      expect(await receive(candidate, binding)).toEqual({
+        error: "delivery-unconfirmed",
+      });
+      expect(compareAndSet).toHaveBeenCalledTimes(3);
+      expect(ingest).not.toHaveBeenCalled();
+    });
+  });
   describe("source delivery outcomes", () => {
     it.each([
       [
