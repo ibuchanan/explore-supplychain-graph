@@ -4,8 +4,8 @@
 <!-- cspell:words webtriggers Frontmatter readback mypermissions Rovo -->
 
 Use this guide to change, check, and troubleshoot the current Forge app.
-For admin UI activation, see
-[Create the Workdown connector connection](docs/how-to/how-to.md).
+For a first installation, start with the [README](README.md). For admin UI
+activation, see the [connector setup guide][connector-setup].
 For contribution requirements, see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Prepare your workstation
@@ -29,9 +29,12 @@ bun run fence-rider doctor
 
 This checks tools, not app configuration or target selection.
 
-The Lefthook pre-commit checks also need `gitleaks` and `fallow` on `PATH`.
-Install Fallow with `npm install -g fallow`. After formatting, its hook audits
-staged changes and blocks on new error-level findings, not the existing backlog.
+The Lefthook pre-commit checks need `gitleaks` and `fallow` on `PATH`. Install
+Gitleaks with `brew install gitleaks` and Fallow with `npm install -g fallow`.
+The hook runs Biome formatting and stages its edits, scans staged changes for
+secrets, and audits them with `fallow audit --staged --gate new-only`. It gates
+new findings rather than the existing backlog. Review the staged diff after
+formatting. The pre-push hook runs `npm run check`.
 
 ## Configure local tooling without exposing secrets
 
@@ -61,10 +64,10 @@ SecretSpec and your approved provider.
    This may authenticate to your provider. It does not show or independently
    verify the selected target values; review those separately.
 
-The current default profile also marks all three deployed-test inputs as
-`required = true`. Whole-profile resolution can therefore require these inputs
-for Forge workflows, even when you are not running cloud tests. This is the
-current configuration, not a recommendation to change its declarations.
+The default profile requires the deployed-test URL, email, and token.
+Whole-profile resolution can therefore require them for Forge workflows even
+when you are not running cloud tests. The Epic key is optional in the profile
+but required by the Publication and logs suites.
 
 ### Understand configuration boundaries
 
@@ -75,7 +78,10 @@ current configuration, not a recommendation to change its declarations.
 - **Manifest inputs:** the current manifest declares no environment-variable
   substitutions.
 - **Runtime inputs:** no `[scopes.runtime]` entries are currently declared in
-  `secretspec.toml`. Do not invent a runtime-secret upload step for this app.
+  `secretspec.toml`; the normal loopback workflow does not upload runtime
+  variables. Real peer delivery has an optional, default-off installation
+  allowlist documented in the [peer delivery specification][peer-delivery].
+  It is outside the normal contributor loop.
 
 Fence Rider's [configuration explanation][variables] distinguishes these
 roles. If runtime variables are deliberately introduced later, changes need a
@@ -84,47 +90,60 @@ and the [Forge variables reference][forge-variables].
 
 ## Edit and check locally
 
-Run the required repository gate before submitting changes:
+Start with the test that covers the behavior you are changing. For example,
+when editing Workdown rendering:
+
+```sh
+npm test -- test/workdown/workdown-export-rendering.test.ts
+```
+
+Substitute the relevant file for your change. `npm test` fails if the filter
+matches no files; check the path after moving tests. For repeated runs, use
+`npm run test:watch -- <test-file>`. Watch mode allows zero matches, so confirm
+it actually found your test. Neither command runs the deployed suites.
+
+Run the full repository gate before handoff:
 
 ```sh
 npm run check
 ```
 
-It runs linting, tests, and build/size validation through the configured task
-runner. Ordinary local tests exclude `*.deployed.test.ts`; this gate does not
-prove cloud authorization, ingestion, or Search visibility.
+It runs lint, local tests, and build/size validation in parallel. The task
+pattern also mentions `pack:check`, but no matching script is declared; this
+is not a package check. Forge lint requires the CLI and may consult platform
+state. Local tests do not require deployed-test credentials and cannot establish
+cloud authorization, ingestion, or Search visibility.
 
-Use focused checks during development:
-
-| Command                                            | Purpose                                                             |
-| -------------------------------------------------- | ------------------------------------------------------------------- |
-| `npm test -- test/publication/publication.test.ts` | Run a focused local test file                                       |
-| `npm run typecheck`                                | TypeScript validation without emitting files                        |
-| `npm run lint`                                     | Code, contract drift, formatting, Forge manifest, and static checks |
-| `npm run format:check`                             | Report formatting differences                                       |
-| `npm run format`                                   | Apply repository formatting; review the resulting diff              |
-| `npm run lint:docs`                                | Markdown and spelling checks, separate from the main gate           |
-| `npm run size:check`                               | Build and check the configured 61 kB compressed size limit          |
-
-`npm run lint` already includes formatting and typechecking; repeating every
-individual check is not necessary. Forge lint requires the CLI and may consult
-platform state. No deployed test should be run merely to satisfy a local gate.
+| Command                       | Use when you need to…                                                                                                             |
+| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`                | Run all `lint:check:*` tasks (including Biome, formatting, types, OpenRPC, Forge, contract drift, and frontend import isolation). |
+| `npm run lint:check:frontend` | Verify that UI Kit code does not import server-only implementation.                                                               |
+| `npm run typecheck`           | Check TypeScript without emitting files.                                                                                          |
+| `npm run format:check`        | Check Biome formatting without rewriting files.                                                                                   |
+| `npm run format`              | Apply Biome formatting; review the resulting diff.                                                                                |
+| `npm run test:coverage`       | Run local tests with V8 coverage.                                                                                                 |
+| `npm run size:check`          | Build and check the 128 kB compressed JavaScript budget for `dist/**/*.js`.                                                       |
+| `npm run lint:docs`           | Check Markdown style and project spelling; this is separate from `npm run check`.                                                 |
 
 ### Maintain the contract and generated code
 
-Edit [src/rpc/openrpc.json](src/rpc/openrpc.json) for approved Command contracts and
-its `x-notifications` extension for JSON-RPC Publication notifications. Then run:
+Edit the source of truth for the behavior you are changing:
+
+- [OpenRPC contract](src/rpc/openrpc.json): Command schemas and the internal
+  JSON-RPC `publication.published` notification (`x-notifications`). Generates
+  types, policy, and standalone validators under `src/rpc/generated/`.
+- [Workdown Frontmatter schema](src/workdown/workdown-frontmatter.schema.json):
+  Generates the `Frontmatter` type and validator under `src/generated/`.
+
+Regenerate and check drift; do not hand-edit the outputs:
 
 ```sh
 npm run contract:generate
 npm run lint:check:contract
 ```
 
-The app-local generator in `scripts/` produces `src/generated/` types, policy,
-and standalone validators, including Frontmatter validation from
-`src/workdown/workdown-frontmatter.schema.json`. Do not hand-edit generated artifacts.
 The drift check is included in linting. Runtime validators are distinct from
-the OpenRPC meta-schema checks used by local contract tests.
+OpenRPC lint and the meta-schema checks in the local contract tests.
 
 ## Deploy an authorized development change
 
@@ -142,9 +161,9 @@ scripts include non-interactive approval flags; they do not replace human
 review of major-version, scope, or egress changes.
 
 App installation and connector activation are separate operations. Follow the
-[admin connection guide](docs/how-to/how-to.md) after installation. Creating a
-connection saves a binding; it does not start ingestion. There is no task
-runner or scheduled refresh in the current manifest.
+[admin connection guide][connector-setup] after installation. Creating a
+connection saves a binding; it does not start ingestion. The manifest declares
+a Jira issue trigger and an async retry consumer, but no scheduled refresh.
 
 For the platform lifecycle, see [Forge environments][environments] and
 [Fence Rider installation management][forge-tooling]. Local file edits do not
@@ -238,9 +257,10 @@ scopes and Jira permissions are separate; successful reads do not establish
 Jira write permission. Rotate an expired token through the same provider;
 never put tokens in chat, fixtures, or commits.
 
-### Configure issue scenarios
+### Configure issue scenarios for discovery and export
 
-Copy [test/deployed.example.json](test/deployed.example.json) to the Git-ignored
+For `npm run test:deployed`, copy the
+[example scenarios](test/deployed.example.json) to the Git-ignored
 `test/deployed.local.json`. Use independently known, approved test data. Keep
 aliases generic: aliases and declared project types appear in test names.
 Do not commit private issue identities or content.
@@ -270,6 +290,7 @@ cloud suites. Fence Rider wraps supported Forge commands, not test commands.
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run test:deployed`             | Checks authenticated discovery/export and loopback Exchange behavior; retains documents and may ingest into TWG, but does not edit Jira issues. Publication may remain null. |
 | `npm run test:deployed:publication` | Starts or repeats an Exchange for `WORKDOWN_TEST_ISSUE`. Requires the retained sequence to be acknowledged; does not edit Jira.                                              |
+| `npm run test:deployed:connections` | Creates and revokes an outgoing invitation to a synthetic target, checking local refusal and listing. Does not verify two-site delivery.                                     |
 | `npm run test:deployed:logs`        | Appends a Changelog entry to `WORKDOWN_TEST_ISSUE`, waits for a new Publication, and reads back a fresh operational log.                                                     |
 | `npm run test:deployed:sequence`    | Creates and edits a disposable Epic to check concurrent sequence allocation. Leaves the Epic for inspection.                                                                 |
 
@@ -327,11 +348,11 @@ npm run test:deployed:sequence
 
 ## Troubleshoot retained but unpublished documents
 
-As of development 5.3.0 on 2026-11-19, the strict Publication test fails:
-retained sequence 1, published sequence null. The connector binding is found,
-but the graph SDK returns HTTP 401. The cause is unresolved. See
-[Publication verification evidence](specs/workdown-publication-verification.md)
-for deployment history, trace IDs, and remaining platform gates.
+The [2026-11-19 verification record][publication-verification] reports a
+successful deployed Publication check and manual Rovo Search after the earlier
+HTTP 401 and accepted-ID mismatch. That evidence is specific to the tested
+installation. If the current `publishedSequence` is null or behind
+`retainedSequence`, investigate Publication before troubleshooting Search.
 
 1. Distinguish RPC completion from Publication. `workdown.rpc.completed` can
    report a successful Exchange even when graph ingestion is unacknowledged.
@@ -350,19 +371,19 @@ for deployment history, trace IDs, and remaining platform gates.
    ID for platform investigation. Do not log raw SDK errors, response bodies,
    Workdown content, credentials, endpoint URLs, or runtime context.
 5. Confirm the intended connection in the admin UI using the
-   [admin setup guide](docs/how-to/how-to.md). A saved binding alone does not
+   [admin setup guide][connector-setup]. A saved binding alone does not
    prove current platform authorization. Do not disconnect/reconnect blindly:
    disconnect deletes ingested connector data.
 
-Another code deployment, broader scopes, changed content ACLs, or weakened
-acceptance checks is not an established 401 fix. A service-trace investigation
-or a separately approved controlled invocation-context comparison is the next
-step. No diagnostic hook currently runs ingestion from a connector callback.
+If an HTTP 401 recurs, compare the installed version, declared scopes, and
+connector binding with the verification record, then investigate the trace.
+Do not add speculative scopes, change content ACLs, or weaken acknowledgment
+checks to make a test pass.
 
 ## Verify native retry changes
 
 Retry policy and evidence limits are specified in
-[Native retries and safe status](specs/workdown-retries.md). The new
+[Native retries and safe status](specs/workdown-retries.md). The
 `workdown-retries` consumer invokes `retry-trigger.onRetry`; it resolves the
 retained sharing principal and delegates to the shared Exchange consumer.
 `exchange.status` reads source delivery progress; `publication.status` adds
@@ -419,6 +440,9 @@ Ticket-era anonymous discovery examples and obsolete setup instructions are
 not the supported workflow. Consult Git history for those earlier guide
 versions; do not reuse their unauthenticated invocation or no-storage claims.
 
+[connector-setup]: docs/how-to/create-the-workdown-connector-connection.md
+[peer-delivery]: specs/workdown-peer-delivery.md
+[publication-verification]: specs/workdown-publication-verification.md#publication-and-rovo-search-verified--2026-11-19
 [fence-rider]: https://github.com/ibuchanan/ranch-rig-fence-rider
 [installation]: https://github.com/ibuchanan/ranch-rig-fence-rider/blob/main/docs/how-to/installation.md
 [forge-setup]: https://developer.atlassian.com/platform/forge/getting-started/

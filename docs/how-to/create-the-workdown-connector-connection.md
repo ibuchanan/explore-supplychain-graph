@@ -9,7 +9,7 @@ not a claim that document ingestion currently succeeds.
 **Current state, 2026-11-19:** the deployed Publication test passes, and the
 developer has found the Workdown through manual Rovo Search checks. Creating a
 connection or seeing **Connected** alone still proves neither result. Follow
-the [manual Search guide](search-workdown.md) after publication and the
+the [manual Search guide][search-guide] after publication and the
 [verification record](../../specs/workdown-publication-verification.md)
 for the evidence and remaining limitations.
 
@@ -134,3 +134,4 @@ the deletion and preserve investigation evidence first.
 
 [publication-check]: ../../DEVELOPMENT.md#run-approved-cloud-checks
 [local-setup]: ../../DEVELOPMENT.md#configure-local-tooling-without-exposing-secrets
+[search-guide]: find-a-published-workdown-in-rovo-search.md

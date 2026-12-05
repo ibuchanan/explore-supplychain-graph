@@ -2,9 +2,9 @@
 
 <!-- cspell:words Workdown workdown Schaeffler Rovo Frontmatter -->
 
-**Status:** Proposed checklist, 2026-11-24. All results start untested.
+**Status:** Proposed checklist. All results start untested.
 Copy this document into an approved session record; do not edit it to suggest
-that tests have already passed. Use the [demo flow](../tutorials/demo-flow.md)
+that tests have already passed. Use the [demo flow][demo-runbook]
 for presenter instructions and current command parameters.
 
 ## What we are testing
@@ -12,12 +12,18 @@ for presenter instructions and current command parameters.
 Can Green share one useful, governed Epic-shaped work resource with Blue so
 that Blue can act without rebuilding Green's tickets? The final customer goal
 includes an actual two-site connection and automatic creation of local work.
-The current app can demonstrate only the development loopback document path.
+Development loopback has recorded Publication and Search evidence. The app
+also implements default-off [peer delivery][peer-delivery] and optional
+[Jira Automation webhook delivery][automation]; neither has live end-to-end
+pilot evidence in this repository.
 
-- **Mode A — current local rehearsal:** use sections 1–5 and 7. Section 6 stays
-  **Blocked**. This cannot pass the full customer minimum viable test.
-- **Mode B — future cross-site pilot:** all mandatory checks apply, including
-  section 6. Start only after peer transport and automation delivery exist.
+- **Mode A — local rehearsal:** use sections 1–5 and 7. Mark section 6
+  **Not run** for loopback. This cannot pass the full customer minimum viable
+  test.
+- **Mode B — two-site pilot:** all mandatory checks apply, including section 6.
+  Start only when both approved installations, peer delivery, the Destination
+  graph connector, and the receiving Automation rule are ready. See the
+  [pilot prerequisites][pilot-prerequisites].
 
 A facilitator/operator assists with commands and admin actions. Ordinary
 participants should not need API credentials or global admin permissions to
@@ -72,9 +78,10 @@ that observation. Label prepared evidence with its original date/version.
       exclusion. Expected: the participant understands that source Jira ACLs are
       not replicated and allowed text is not automatically redacted.
 - [ ] **R3 — Minimal scope.** Identify one connection, one representative Epic,
-      one receiving workflow, and one planned automation rule. Expected: the
-      participant can explain the package, ownership boundary, and intended
-      action. Reverse sharing requires its own future authorization/Exchange.
+      and one receiving workflow. In Mode B, also identify the receiving
+      Automation rule. Expected: the participant can explain the package,
+      ownership boundary, and intended action. Reverse sharing requires its
+      own Peer Connection and Exchange.
 - [ ] **R4 — Real identifiers.** Operator records the actual source key and
       expected child title, not an assumed key from a seed prompt. Expected:
       package AURORA-E48-IF07, revision C, batch S17, and gate 2027-03-19 are
@@ -82,11 +89,11 @@ that observation. Label prepared evidence with its original date/version.
 
 ## 2. Connection and setup effort
 
-- [ ] **C1 — Local connector (Mode A).** Admin follows the
-      [connection guide](how-to.md) and shows Workdown connected on the intended
-      site. Expected: one local graph binding; no claim of two-site mutual auth
-      or artifact publication. In Mode B, record this only as a supporting
-      prerequisite; peer connection acceptance is P1 below.
+- [ ] **C1 — Graph connector.** Admin shows Workdown connected on the site
+      that will publish: the local site in Mode A, Blue in Mode B. Follow the
+      [connection guide][connector-setup] for development setup. Expected: a
+      graph binding on the intended site, not Peer Connection acceptance (P1)
+      or proof of artifact Publication.
 - [ ] **C2 — Honest setup evidence.** Record start/end time, steps, role switches,
       assistance, and configuration problems. Expected: observed effort is
       distinguished from preconfigured setup. If prepared earlier, enter
@@ -94,9 +101,10 @@ that observation. Label prepared evidence with its original date/version.
 
 ## 3. Make it work: exchange a useful artifact
 
-Ask the facilitator/operator to perform command steps; no Exchange UI wizard
-exists today. Use the named parameters in the
-[operator card](../tutorials/demo-flow.md#operator-card-current-commands-not-end-user-ui).
+Ask the facilitator/operator to perform Command steps. The admin wizard
+manages Peer Connections, not Exchanges. Use the [operator card][operator-card]
+for Mode A; in Mode B, use the approved Peer Connection rather than loopback
+and observe retention, Publication, and Search on Blue.
 
 - [ ] **W1 — Source versus export.** Inspect `workdown.export` for the approved
       Epic. Expected: useful parent description, supported Frontmatter, and
@@ -110,10 +118,11 @@ exists today. Use the named parameters in the
       allowed parent description remains shared. A Search miss does not prove
       exclusion. Record what was actually compared, not “all fields safe.”
 - [ ] **W3 — Retained resource.** With sharing approval, start `exchange.start`
-      using `development-loopback`, then inspect `document.get`. Expected:
-      `loopback` is true, the returned document identifier/sequence is recorded,
-      and retained content matches the intended artifact version. This proves
-      local retention, not delivery to a second organization.
+      and inspect `document.get` where the artifact should be retained. In
+      Mode A, use `development-loopback` and expect `loopback: true` and local
+      retention only. In Mode B, use the approved Peer Connection and inspect
+      the artifact in Blue (P2). In either mode, record the returned identifier
+      and sequence and compare the retained version with the intended artifact.
 - [ ] **W4 — Publication acknowledgment.** Inspect `publication.status`.
       Expected: non-null `publishedSequence` equals current `retainedSequence`.
       Record ingestion and notification status independently. HTTP 200 or a
@@ -215,34 +224,42 @@ If Search was checked periodically, report the interval between last miss and
 first hit, not an exact indexing latency. Earlier publication attempts or a
 reused document make a clean latency claim inappropriate.
 
-## 6. Future cross-site and automation gates — blocked today
+## 6. Cross-site and Automation acceptance gates
 
-These are mandatory for the customer's minimum viable test, not optional
-stretch goals. Mark **Blocked: not implemented** for the current app.
-A manual story or simulated receipt cannot pass these checks.
+These checks are mandatory in Mode B. Use **Blocked** when a specific
+prerequisite is missing and **Not run** when a check is deferred. Do not mark
+these checks as passed based on local tests, a synthetic peer, a manual story,
+or a simulated receipt.
 
-- [ ] **P1 — Mutual authorization.** One admin from each organization authorizes
-      the actual directional Peer Connection using delivered procedures.
-      Expected: both approvals, site identities, and setup effort are recorded;
-      one local Workdown graph connection is insufficient.
+- [ ] **P1 — Mutual authorization.** One admin from each organization uses
+      **Workdown admin → Connectors** to set up the actual directional Peer
+      Connection. Expected: both approvals, connection readiness on both
+      installations, and setup effort are recorded without invitation bundles.
+      One local Workdown graph connection is insufficient.
 - [ ] **P2 — Actual recipient artifact.** Blue receives the governed Green
       resource through that connection. Expected: approved required content and
       exclusions verified against the received version, with real recipient-side
-      evidence. The recipient can read the resource without source access.
-- [ ] **P3 — Destination-owned automation.** Configure one receiving automation
-      rule for the delivered coarse-grained resource event. Expected: sanitized
-      configuration, actual event receipt, rule execution result, and at least
-      one useful Blue-local story are recorded. No manual re-entry is needed.
-      Do not substitute an internal notification or a planned webhook.
+      evidence. An authorized recipient reads the retained content in Blue
+      through Destination-local `document.get` without source access. Record
+      Blue's graph acknowledgment separately.
+- [ ] **P3 — Destination-owned Automation.** Configure a Jira Automation
+      incoming webhook for Blue's active incoming Peer Connection. Use the
+      [documented webhook configuration][automation], not a native Forge App
+      Event. Expected: actual webhook receipt after graph acknowledgment, rule
+      execution, and at least one useful Blue-local story without manual
+      re-entry. Keep configuration evidence sanitized. An HTTP success alone
+      does not prove rule execution or story creation.
 - [ ] **P4 — Usable traceability.** Open the created story as the receiving user.
       Expected: it identifies the source artifact, version/sequence and business
       package, and offers a reference usable under that user's real permissions.
       Source/destination evidence correlates to the same resource/version.
 - [ ] **P5 — Repeated delivery safety.** Repeat the same delivery and an updated
       resource under the agreed rule policy. Expected: destination automation
-      handles duplicates/stale versions as specified and does not create
-      unintended duplicate work. Record actual behavior, not an exactly-once
-      guarantee inferred from one success.
+      handles duplicate or stale notifications and does not create unintended
+      duplicate work. If the rule reads Workdown, check the version that
+      `document.get` actually returns; it may be newer than the notified
+      sequence. Record actual behavior, not an exactly-once guarantee inferred
+      from one success.
 - [ ] **P6 — Two-sided accountability.** Both parties inspect their authorized
       local evidence and common identifiers. Expected: failure ownership and
       escalation are agreed without exposing private internal context.
@@ -290,9 +307,17 @@ agreed operational ownership. Otherwise fix the specific gap before expanding.
 
 ## Supporting instructions
 
-- [Presenter runbook and operator card](../tutorials/demo-flow.md)
-- [Admin graph connection setup](how-to.md)
-- [Manual Rovo Search procedure and evidence limits](search-workdown.md)
+- [Presenter runbook and operator card][demo-runbook]
+- [Admin graph connection setup][connector-setup]
+- [Manual Rovo Search procedure and evidence limits][search-guide]
 - [Disclosure boundary](../../specs/adr/0002-workdown-disclosure-boundary.md)
 - [Developer/operator setup and authenticated commands](../../DEVELOPMENT.md)
 - [Current API contract](../../src/rpc/openrpc.json)
+
+[demo-runbook]: ../tutorials/demo-a-shared-epic-in-development.md
+[connector-setup]: create-the-workdown-connector-connection.md
+[operator-card]: ../tutorials/demo-a-shared-epic-in-development.md#operator-card-current-commands-not-end-user-ui
+[search-guide]: find-a-published-workdown-in-rovo-search.md
+[peer-delivery]: ../../specs/workdown-peer-delivery.md
+[automation]: ../../specs/workdown-publication-verification.md#destination-automation-webhook--2026-12-03
+[pilot-prerequisites]: ../tutorials/demo-a-shared-epic-in-development.md#mode-b-cross-site-acceptance-sequence

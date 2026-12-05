@@ -36,7 +36,7 @@ Publication. Search indexing may lag even after Publication is acknowledged.
 ## Before you search
 
 1. Use the intended site's Rovo Search and an authorized account.
-2. Have an admin [create the Workdown connection](how-to.md), with the current
+2. Have an admin [create the Workdown connection][connector-setup], with the current
    manifest permissions deployed and activated on the Jira installation.
 3. With approval to disclose the source content, publish an eligible Epic
    using the [deployed Publication check](../../DEVELOPMENT.md#run-approved-cloud-checks).
@@ -115,3 +115,5 @@ standalone-document support, or cross-site delivery.
 
 See the [verification record](../../specs/workdown-publication-verification.md)
 for the implementation evidence and remaining checks.
+
+[connector-setup]: create-the-workdown-connector-connection.md

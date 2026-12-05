@@ -23,15 +23,23 @@ It is not a complete cross-site supply-chain integration.
 - **Verified on the development installation, 2026-11-19:** the deployed
   Publication test passes, and manual Rovo Search checks find the Workdown
   using parent-description text, a Start date value, and included child-title
-  words. See [what Search can do](docs/how-to/search-workdown.md) and the
+  words. See [what Search can do][search-guide] and the
   [verification record](specs/workdown-publication-verification.md).
 - **Refresh policy:** only updates to the shared Epic itself trigger automatic
   republishing. Child creation, edits, deletion, and reparenting do not trigger
   refresh. Children are snapshots refreshed on the next Epic update or an
   explicit `exchange.start`; they may remain stale indefinitely otherwise.
   A read-only export does not refresh the retained/published document.
-- There is no implemented cross-site delivery or scheduled refresh. The current
-  document link points to the source Jira issue, not a destination-local viewer.
+- **Implemented, not verified end to end:** authenticated cross-site Workdown
+  delivery is off by default and limited to explicitly approved installations.
+  A Destination Site Admin can configure an optional Jira Automation incoming
+  webhook for an active incoming Peer Connection. The webhook runs after
+  acknowledged graph ingestion and does not run in loopback. Local tests do not
+  establish live two-site delivery, live rule execution, or story creation.
+  See [peer delivery][peer-delivery] and [Automation evidence][automation].
+- There is no scheduled refresh. The graph document link points to the source
+  Jira issue, not a destination-local viewer. An authorized recipient can read
+  the retained artifact through Destination-local `document.get`.
 
 **Disclosure warning:** graph documents use destination-workspace visibility;
 source Jira permissions are not replicated. Use only content approved for that
@@ -73,10 +81,10 @@ uses Bun, SecretSpec, and Fence Rider alongside the Forge CLI.
    installation with permission changes, use `npm run forge:upgrade` instead
    of a first installation. These commands change remote state.
 3. Create the **Workdown** connection using the
-   [admin UI guide](docs/how-to/how-to.md). Connection creation saves a binding;
+   [admin UI guide][connector-setup]. Connection creation saves a binding;
    it does not ingest documents.
-4. Configure the local test inputs and independently known issue scenarios as
-   described in [deployed-test setup](DEVELOPMENT.md#configure-deployed-test-inputs).
+4. Configure the [deployed-test inputs](DEVELOPMENT.md#configure-deployed-test-inputs),
+   including `WORKDOWN_TEST_ISSUE` for an approved Epic.
    After authorizing retention and possible graph writes, run:
 
    ```sh
@@ -87,20 +95,20 @@ uses Bun, SecretSpec, and Fence Rider alongside the Forge CLI.
    edit Jira issues, but may publish their exported content to Teamwork Graph.
    Matching retained/published sequences prove app-recorded acknowledgment,
    not Search visibility. Then follow the
-   [manual Rovo Search check](docs/how-to/search-workdown.md).
+   [manual Rovo Search check][search-guide].
 
 Do not disconnect/reconnect as a harmless reset: Atlassian deletes data ingested
 through the disconnected connector.
 
 ## Documentation
 
-- [Demo flow](docs/tutorials/demo-flow.md): presenter runbook for the current
-  local rehearsal and the future two-site pilot, with explicit evidence gates.
-- [End-user acceptance checklist](docs/how-to/user-acceptance-checklist.md):
+- [Demo flow][demo-runbook]: presenter runbook for the current
+  local rehearsal and the proposed two-site pilot, with separate evidence gates.
+- [End-user acceptance checklist][acceptance-checklist]:
   repeatable checks, expected outcomes, evidence, feedback, and pilot decisions.
 - [Development guide](DEVELOPMENT.md): edit/check loop, contracts, authentication,
   cloud-test boundaries, and troubleshooting.
-- [Admin connection guide](docs/how-to/how-to.md): create and verify UI setup.
+- [Admin connection guide][connector-setup]: create and verify UI setup.
 - [JSON-RPC contract](src/rpc/openrpc.json): supported Commands and internal
   `publication.published` notification (`x-notifications`), not Forge App Events.
 - [Workdown specification](specs/workdown-spec.md) and
@@ -115,3 +123,10 @@ follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities using
 ## License
 
 Apache License 2.0. See [LICENSE](LICENSE).
+
+[search-guide]: docs/how-to/find-a-published-workdown-in-rovo-search.md
+[connector-setup]: docs/how-to/create-the-workdown-connector-connection.md
+[demo-runbook]: docs/tutorials/demo-a-shared-epic-in-development.md
+[acceptance-checklist]: docs/how-to/evaluate-a-shared-workdown-artifact.md
+[peer-delivery]: specs/workdown-peer-delivery.md
+[automation]: specs/workdown-publication-verification.md#destination-automation-webhook--2026-12-03

@@ -37,7 +37,7 @@ these changes and does not verify the new consumer or status fields.
 As of 2026-11-19, deployed Publication acknowledgment and manual Rovo Search
 discovery pass on the development installation. See
 [the latest results](#publication-and-rovo-search-verified--2026-11-19) and the
-[manual Search guide](../docs/how-to/search-workdown.md). Earlier diagnostic
+[manual Search guide][search-guide]. Earlier diagnostic
 sections below are historical, not current blockers.
 
 ## Decisions confirmed 2026-11-19
@@ -282,7 +282,7 @@ search does not establish child-description indexing. Prior ingestion attempts
 prevent a clean indexing-latency measurement. These are user-observed UI
 results, not agent browser automation or a public Search API test.
 
-The [Search guide](../docs/how-to/search-workdown.md) captures the repeatable
+The [Search guide][search-guide] captures the repeatable
 procedure, observations, and evidence boundaries. Source navigation does not
 verify a separate Workdown viewer or its HTML/link safety. Rovo Chat behavior,
 all-user visibility, freshness, deletion, and cross-site delivery remain
@@ -430,3 +430,5 @@ erasure, revocation, or two-site convergence.
   Existing storage uses four bounded base64 chunks and one metadata value in
   five operations; local round-trip coverage reaches the 256 KiB UTF-8 app cap.
   This does not establish a TWG content-text limit.
+
+[search-guide]: ../docs/how-to/find-a-published-workdown-in-rovo-search.md
