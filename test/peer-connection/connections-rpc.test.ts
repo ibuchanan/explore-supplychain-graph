@@ -3,6 +3,14 @@ import { readFileSync } from "node:fs";
 import { afterEach, expect, it, vi } from "vitest";
 import { onJiraChange } from "../../src/adapters/jira/jira-trigger";
 import { onPeer, runSync } from "../../src/index";
+import type { Lifecycle } from "../../src/peer-connection/connection-storage";
+import {
+  digest,
+  encodeHeaders,
+  keys,
+  requestFields,
+  sign,
+} from "../../src/peer-connection/peer-wire";
 import { onRetry } from "../../src/retry-trigger";
 
 vi.mock("../../src/adapters/jira/jira-event-adapter", () => ({
@@ -103,6 +111,7 @@ afterEach(() => {
   installationCloudOverride = undefined;
   localCloud = sourceCloud;
   destinationInstallation = defaultDestinationInstallation;
+  vi.useRealTimers();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
@@ -636,6 +645,297 @@ it("rejects conflicting installation identity before accessing connection state"
 
 const endpoint =
   "https://66666666-6666-4666-8666-666666666666.webtrigger.atlassian.app/public/synthetic-endpoint";
+
+function peerRequestFixture(phase: "accept" | "ready") {
+  const now = Date.parse("2026-01-01T00:00:00.000Z");
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(now);
+  vi.stubEnv("WORKDOWN_REAL_PEER_INSTALLATIONS", "");
+  const connectionId = "77777777-7777-4777-8777-777777777777";
+  const operationId = "88888888-8888-4888-8888-888888888888";
+  const source = {
+    cloudId: sourceCloud,
+    environmentId: "33333333-3333-4333-8333-333333333333",
+    appId: "55555555-5555-4555-8555-555555555555",
+    installationId: "66666666-6666-4666-8666-666666666666",
+    peerEndpoint: endpoint,
+  };
+  const peer = {
+    ...destination,
+    appId: source.appId,
+    installationId: defaultDestinationInstallation,
+    peerEndpoint: `https://${defaultDestinationInstallation}.webtrigger.atlassian.app/public/synthetic-destination`,
+  };
+  const bootstrapSecret = Buffer.alloc(32, 1).toString("base64url");
+  const operationalSecret = Buffer.alloc(32, 2).toString("base64url");
+  const bootstrap = phase === "accept";
+  const generation = bootstrap ? "0" : "1";
+  const key = keys(
+    bootstrap ? bootstrapSecret : operationalSecret,
+    source,
+    peer,
+    connectionId,
+    generation,
+  );
+  const body = JSON.stringify(
+    bootstrap
+      ? { operation: phase, destination: peer, operationalSecret }
+      : { operation: phase },
+  );
+  const lifecycle: Lifecycle = {
+    revision: "test-revision",
+    payload: {
+      record: {
+        connectionId,
+        direction: "outgoing",
+        state: bootstrap ? "pending" : "active",
+        peer,
+        peerEndpoint: peer.peerEndpoint,
+        invitationExpiresAt: new Date(now + 1000).toISOString(),
+        ...(bootstrap
+          ? {}
+          : { credentialGeneration: 1, readiness: "unconfirmed" }),
+      },
+    },
+  };
+  const record = lifecycle.payload.record;
+  forge.readEntity.mockResolvedValue(lifecycle);
+  forge.getUrl.mockResolvedValue(endpoint);
+  forge.getSecret.mockImplementation(async (name: string) => {
+    if (name.endsWith(":bootstrap")) return bootstrapSecret;
+    if (name.endsWith(":operational")) return operationalSecret;
+    if (name.endsWith(":receipt-keys")) return key;
+    return undefined;
+  });
+  const commit = vi.fn();
+  forge.transact.mockReturnValue({ set: () => ({ execute: commit }) });
+  const request = (contents = body): Parameters<typeof onPeer>[0] => {
+    const metadata = {
+      connectionId,
+      generation,
+      operationId,
+      nonce: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
+      timestamp: new Date(now).toISOString(),
+    };
+    const fields = requestFields(source, peer, metadata, contents);
+    const headers = encodeHeaders(metadata, sign(key.request, fields));
+    return {
+      method: "POST",
+      queryParameters: {},
+      path: new URL(endpoint).pathname,
+      headers: Object.fromEntries(
+        Object.entries(headers).map(([name, value]) => [name, [value]]),
+      ),
+      body: contents,
+    };
+  };
+  return {
+    now,
+    body,
+    record,
+    lifecycle,
+    request,
+    commit,
+    receipt: { operationId, digest: digest(body), committedAt: now },
+    context: { installContext: `ari:cloud:jira::site/${sourceCloud}` },
+  };
+}
+
+const hiddenPeer = {
+  statusCode: 404,
+  headers: { "Content-Type": ["text/plain"] },
+  body: "Not found",
+};
+const unavailablePeer = {
+  statusCode: 503,
+  headers: { "Content-Type": ["text/plain"] },
+  body: "Unavailable",
+};
+const signedPeerRejection = {
+  statusCode: 409,
+  headers: { "Workdown-Signature": [expect.any(String)] },
+  body: '{"outcome":"rejected"}',
+};
+
+it.each([
+  ["missing headers", { headers: {} }],
+  ["non-POST method", { method: "GET" }],
+  ["user path", { userPath: "/extra" }],
+  ["query parameters", { queryParameters: { extra: ["1"] } }],
+  ["oversized UTF-8 body", { body: "é".repeat(2049) }],
+  ["empty body", { body: "" }],
+  ["wrong endpoint", { path: "/other" }],
+] satisfies [string, Partial<Parameters<typeof onPeer>[0]>][])(
+  "hides the peer endpoint for %s before reading state",
+  async (_label, patch) => {
+    const { request, context } = peerRequestFixture("ready");
+    expect(await onPeer({ ...request(), ...patch }, context)).toEqual(
+      hiddenPeer,
+    );
+    expect(forge.readEntity).not.toHaveBeenCalled();
+  },
+);
+
+it("hides invalid binding, missing lifecycle, and a mismatched lifecycle ID", async () => {
+  const { request, context, record, lifecycle } = peerRequestFixture("ready");
+  expect(await onPeer(request(), {})).toEqual(hiddenPeer);
+  expect(forge.getUrl).not.toHaveBeenCalled();
+  forge.readEntity.mockResolvedValueOnce(undefined);
+  expect(await onPeer(request(), context)).toEqual(hiddenPeer);
+  record.connectionId = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+  forge.readEntity.mockResolvedValue(lifecycle);
+  expect(await onPeer(request(), context)).toEqual(hiddenPeer);
+  expect(forge.getSecret).not.toHaveBeenCalled();
+});
+
+it("keeps the handshake byte limit even when delivery is enabled", async () => {
+  const { request, context, body } = peerRequestFixture("ready");
+  enableRealDelivery();
+  const atLimit = request(body.padEnd(4096));
+  Reflect.deleteProperty(atLimit, "queryParameters");
+  expect((await onPeer(atLimit, context)).statusCode).toBe(200);
+  forge.getSecret.mockClear();
+  expect(await onPeer(request(body.padEnd(4097)), context)).toEqual(hiddenPeer);
+  expect(forge.getSecret).not.toHaveBeenCalled();
+});
+
+it.each([
+  "{",
+  "null",
+  "{}",
+  '{"operation":"ready","extra":true}',
+  '{"operation":"ready","operation":"ready"}',
+  '{"operation":"revoke","extra":true}',
+])("hides invalid operational body %s before secret lookup", async (body) => {
+  const { request, context } = peerRequestFixture("ready");
+  expect(await onPeer(request(body), context)).toEqual(hiddenPeer);
+  expect(forge.getSecret).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["malformed JSON", () => "{"],
+  ["wrong operation", (body: string) => body.replace('"accept"', '"ready"')],
+  [
+    "duplicate nested member",
+    (body: string) =>
+      body.replace('"destination":{', '"destination":{"cloudId":"ignored",'),
+  ],
+] as const)("hides bootstrap payload with %s", async (_label, change) => {
+  const { request, context, body } = peerRequestFixture("accept");
+  expect(await onPeer(request(change(body)), context)).toEqual(hiddenPeer);
+  expect(forge.getSecret).not.toHaveBeenCalled();
+});
+
+it("hides bootstrap requests outside the invitation binding or time window", async () => {
+  const { request, context, record, now } = peerRequestFixture("accept");
+  const peer = record.peer;
+  record.peer = { ...peer, cloudId: sourceCloud };
+  expect(await onPeer(request(), context)).toEqual(hiddenPeer);
+  record.peer = { ...peer, environmentId: sourceCloud };
+  expect(await onPeer(request(), context)).toEqual(hiddenPeer);
+  record.peer = peer;
+  record.invitationExpiresAt = new Date(now).toISOString();
+  expect(await onPeer(request(), context)).toEqual(hiddenPeer);
+  expect(forge.getSecret).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["incoming direction", { direction: "incoming" }],
+  ["revoked state", { state: "revoked" }],
+  ["missing endpoint", { peerEndpoint: undefined }],
+  ["unexpected credential generation", { credentialGeneration: 2 }],
+] as const)("hides readiness with %s", async (_label, patch) => {
+  const { request, context, record } = peerRequestFixture("ready");
+  Object.assign(record, patch);
+  expect(await onPeer(request(), context)).toEqual(hiddenPeer);
+  expect(forge.set).not.toHaveBeenCalled();
+});
+
+it("hides unavailable signing material and a failed nonce claim without auditing", async () => {
+  const { request, context } = peerRequestFixture("ready");
+  forge.getSecret.mockResolvedValueOnce(undefined);
+  expect(await onPeer(request(), context)).toEqual(hiddenPeer);
+  forge.set.mockRejectedValueOnce(new Error("Nonce already claimed"));
+  expect(await onPeer(request(), context)).toEqual(hiddenPeer);
+  expect(forge.audit).not.toHaveBeenCalled();
+});
+
+it("rejects authenticated readiness while pending or after confirmation without a receipt", async () => {
+  const { request, context, record } = peerRequestFixture("ready");
+  record.state = "pending";
+  expect(await onPeer(request(), context)).toMatchObject(signedPeerRejection);
+  record.state = "active";
+  record.readiness = "confirmed";
+  expect(await onPeer(request(), context)).toMatchObject(signedPeerRejection);
+  expect(forge.set).toHaveBeenCalledTimes(2);
+  expect(forge.audit).not.toHaveBeenCalled();
+});
+
+it("rejects a conflicting readiness receipt, expires it at the boundary, and rechecks active state", async () => {
+  const { request, context, receipt, now, lifecycle } =
+    peerRequestFixture("ready");
+  lifecycle.payload.readied = { ...receipt, digest: digest("different") };
+  expect(await onPeer(request(), context)).toMatchObject(signedPeerRejection);
+  lifecycle.payload.readied = { ...receipt, committedAt: now - 600_000 };
+  expect(await onPeer(request(), context)).toEqual(unavailablePeer);
+  lifecycle.payload.readied = receipt;
+  forge.readEntity
+    .mockResolvedValueOnce(lifecycle)
+    .mockResolvedValueOnce(undefined);
+  expect(await onPeer(request(), context)).toMatchObject(signedPeerRejection);
+  expect(forge.audit).not.toHaveBeenCalled();
+});
+
+it("rechecks bootstrap expiry after claiming the nonce and before persisting acceptance", async () => {
+  const { request, context, now, commit } = peerRequestFixture("accept");
+  forge.set.mockImplementationOnce(async () => {
+    vi.setSystemTime(now + 1000);
+  });
+  expect(await onPeer(request(), context)).toMatchObject(signedPeerRejection);
+  expect(forge.audit).not.toHaveBeenCalled();
+
+  vi.setSystemTime(now);
+  forge.setSecret.mockImplementationOnce(async () => {
+    vi.setSystemTime(now + 1000);
+  });
+  expect(await onPeer(request(), context)).toEqual(unavailablePeer);
+  expect(commit).not.toHaveBeenCalled();
+});
+
+it("rejects fresh bootstrap on an active record without a receipt", async () => {
+  const { request, context, record } = peerRequestFixture("accept");
+  record.state = "active";
+  expect(await onPeer(request(), context)).toMatchObject(signedPeerRejection);
+  expect(forge.audit).not.toHaveBeenCalled();
+});
+
+it.each(["operational", "receipt keys"])(
+  "does not commit acceptance on conflicting %s",
+  async (conflict) => {
+    const { request, context, commit } = peerRequestFixture("accept");
+    const writeConflict = new Error("Credential already stored");
+    if (conflict === "operational") {
+      forge.setSecret.mockRejectedValueOnce(writeConflict);
+      forge.getSecret
+        .mockResolvedValueOnce(Buffer.alloc(32, 1).toString("base64url"))
+        .mockResolvedValueOnce("different");
+    } else {
+      forge.setSecret
+        .mockResolvedValueOnce(undefined)
+        .mockRejectedValueOnce(writeConflict);
+      forge.getSecret
+        .mockResolvedValueOnce(Buffer.alloc(32, 1).toString("base64url"))
+        .mockResolvedValueOnce({ request: "different", response: "different" });
+    }
+    const response = await onPeer(request(), context);
+    if (conflict === "operational")
+      expect(response).toMatchObject(signedPeerRejection);
+    else expect(response).toEqual(unavailablePeer);
+    expect(commit).not.toHaveBeenCalled();
+    expect(forge.deleteSecret).not.toHaveBeenCalled();
+    expect(forge.audit).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("returns a one-time invitation only after durable audit and stores its secret separately", async () => {
   jiraAdmin();

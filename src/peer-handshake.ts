@@ -961,6 +961,215 @@ async function receiveDelivery(
   return unconfirmed();
 }
 
+type PeerMessage = {
+  source: Descriptor;
+  before: Lifecycle;
+  decoded: NonNullable<ReturnType<typeof decodeHeaders>>;
+  body: string;
+};
+type SigningKeys = ReturnType<typeof keys>;
+type HandshakeReceipt = NonNullable<Lifecycle["payload"]["accepted"]>;
+type CommitOutcome = "committed" | "rejected" | "unavailable";
+type HandshakePhase = {
+  destination: Descriptor;
+  secretName: "bootstrap" | "operational";
+  receiptField: "accepted" | "readied";
+  successBody: string;
+  eligibleAfterNonce: () => boolean;
+  canCommit: () => boolean;
+  commit: (
+    receipt: HandshakeReceipt,
+    key: SigningKeys,
+  ) => Promise<CommitOutcome>;
+};
+
+function prepareAcceptance(
+  { source, before, body, decoded }: PeerMessage,
+  now: number,
+): HandshakePhase | undefined {
+  const record = before.payload.record;
+  let proposed: ReturnType<typeof readAccept>;
+  try {
+    proposed = readAccept(body, source);
+  } catch {
+    return;
+  }
+  if (
+    !proposed ||
+    !uniqueMembers(body) ||
+    proposed.destination.cloudId !== record.peer.cloudId ||
+    proposed.destination.environmentId !== record.peer.environmentId ||
+    !fresh(record, now)
+  )
+    return;
+  const { destination, secret } = proposed;
+  const id = decoded.metadata.connectionId;
+  return {
+    destination,
+    secretName: "bootstrap",
+    receiptField: "accepted",
+    successBody: accepted,
+    eligibleAfterNonce: () => fresh(record, Date.now()),
+    canCommit: () => record.state === "pending",
+    async commit(receipt, key) {
+      if ((await storePeerSecret(id, "operational", secret)) !== secret)
+        return "rejected";
+      const storedKeys = await storePeerSecret(id, "receipt-keys", key, 600);
+      if (
+        storedKeys.request !== key.request ||
+        storedKeys.response !== key.response ||
+        !fresh(record, Date.now())
+      )
+        return "unavailable";
+      await writeLifecycle(before, {
+        ...before.payload,
+        accepted: receipt,
+        record: {
+          ...record,
+          state: "active",
+          readiness: "unconfirmed",
+          credentialGeneration: 1,
+          peer: {
+            cloudId: destination.cloudId,
+            environmentId: destination.environmentId,
+            installationId: destination.installationId,
+          },
+          peerEndpoint: destination.peerEndpoint,
+        },
+      });
+      await removeBootstrap(id);
+      return "committed";
+    },
+  };
+}
+
+function prepareReadiness({
+  source,
+  before,
+}: PeerMessage): HandshakePhase | undefined {
+  const record = before.payload.record;
+  const destination = peerDescriptor(source, record);
+  if (!destination) return;
+  return {
+    destination,
+    secretName: "operational",
+    receiptField: "readied",
+    successBody: ready,
+    eligibleAfterNonce: () => record.state === "active",
+    canCommit: () => record.readiness !== "confirmed",
+    async commit(receipt) {
+      await writeLifecycle(before, {
+        ...before.payload,
+        readied: receipt,
+        record: { ...record, readiness: "confirmed" },
+      });
+      return "committed";
+    },
+  };
+}
+
+async function authenticateHandshake(
+  { source, before, decoded: { metadata, signature }, body }: PeerMessage,
+  { destination, secretName, receiptField }: HandshakePhase,
+) {
+  const id = metadata.connectionId;
+  const record = before.payload.record;
+  const secret = await readPeerSecret<string>(id, secretName);
+  const receipt = before.payload[receiptField];
+  const bodyDigest = digest(body);
+  const exact =
+    receipt?.operationId === metadata.operationId &&
+    receipt.digest === bodyDigest;
+  const key =
+    secretName === "bootstrap" && record.state === "active" && exact
+      ? await readPeerSecret<SigningKeys>(id, "receipt-keys")
+      : validKey(secret)
+        ? keys(secret, source, destination, id, metadata.generation)
+        : undefined;
+  if (
+    !key ||
+    !validKey(key.request) ||
+    !validKey(key.response) ||
+    (secretName === "operational" && record.credentialGeneration !== 1)
+  )
+    return;
+  const fields = requestFields(source, destination, metadata, body);
+  if (!matches(signature, key.request, fields)) return;
+  const reply = (statusCode: number, replyBody: string) => ({
+    statusCode,
+    headers: {
+      "Content-Type": ["application/json"],
+      "Workdown-Signature": [
+        sign(key.response, [...fields, String(statusCode), digest(replyBody)]),
+      ],
+    },
+    body: replyBody,
+  });
+  return { key, receipt, bodyDigest, exact, reply };
+}
+
+async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
+  const authenticated = await authenticateHandshake(message, phase);
+  if (!authenticated) return notFound;
+  const { key, receipt, bodyDigest, exact, reply } = authenticated;
+  const { connectionId: id, operationId, nonce } = message.decoded.metadata;
+  try {
+    await claimPeerNonce(id, nonce);
+  } catch {
+    return notFound;
+  }
+  if (!phase.eligibleAfterNonce()) return reply(409, rejected);
+  if (receipt) {
+    if (!exact) return reply(409, rejected);
+    if (Date.now() >= receipt.committedAt + windowMs) return unavailable;
+    const latest = await readLifecycle(id);
+    if (latest?.payload.record.state !== "active") return reply(409, rejected);
+    return reply(200, phase.successBody);
+  }
+  if (!phase.canCommit()) return reply(409, rejected);
+  const identity = runtimeIdentity();
+  const auditEvent: Parameters<typeof audit.publish>[0] = {
+    specversion: "1.0" as const,
+    source: audit.source,
+    id: randomUUID(),
+    time: new Date().toISOString(),
+    type: "com.forge-ahead.rpc.attempt" as const,
+    data: {
+      ...identity,
+      method: "connections.accept",
+      correlationId: operationId,
+      reason: "started",
+    },
+  };
+  await audit.publish(auditEvent);
+  const outcome = await phase.commit(
+    { operationId, digest: bodyDigest, committedAt: Date.now() },
+    key,
+  );
+  if (outcome === "rejected") return reply(409, rejected);
+  if (outcome === "unavailable") return unavailable;
+  await audit.publish({
+    ...auditEvent,
+    id: randomUUID(),
+    time: new Date().toISOString(),
+    type: "com.forge-ahead.rpc.outcome",
+    data: { ...auditEvent.data, reason: "succeeded" },
+  });
+  return reply(200, phase.successBody);
+}
+
+function operationalHandshake(body: string): "ready" | "revoke" | undefined {
+  try {
+    const value = JSON.parse(body);
+    const operation = value?.operation;
+    if (operation !== "ready" && operation !== "revoke") return;
+    if (Object.keys(value).length !== 1 || !uniqueMembers(body)) return;
+    return operation;
+  } catch {
+    return;
+  }
+}
+
 async function runPeer(
   request: WebTriggerRequest & { userPath?: string },
   context: { installContext?: string },
@@ -973,21 +1182,23 @@ async function runPeer(
     request.method !== "POST" ||
     request.userPath ||
     Object.keys(request.queryParameters ?? {}).length ||
-    !body ||
-    Buffer.byteLength(body) >
-      (realPeerDeliveryEnabled() ? 262144 * 6 + 2048 : 4096)
+    !body
   )
+    return notFound;
+  const bytes = Buffer.byteLength(body);
+  if (bytes > (realPeerDeliveryEnabled() ? 262144 * 6 + 2048 : 4096))
     return notFound;
   const binding = peerBinding(context);
   if (!binding) return notFound;
   const source = await localDescriptor(binding);
   if (request.path !== new URL(source.peerEndpoint).pathname) return notFound;
-  const { metadata, signature } = decoded;
-  const id = metadata.connectionId;
+  const id = decoded.metadata.connectionId;
   const before = await readLifecycle(id);
   if (!before || before.payload.record.connectionId !== id) return notFound;
   const record = before.payload.record;
-  const bootstrap = metadata.generation === "0";
+  const bootstrap = decoded.metadata.generation === "0";
+  // An incoming operational request gets the delivery path first. A hidden
+  // delivery response can still be a revocation and must fall through.
   if (
     !bootstrap &&
     record.direction === "incoming" &&
@@ -997,169 +1208,23 @@ async function runPeer(
     const response = await receiveDelivery(source, before, decoded, body);
     if (response !== notFound) return response;
   }
-  if (Buffer.byteLength(body) > 4096) return notFound;
-  if (!bootstrap) {
-    try {
-      const value = JSON.parse(body);
-      if (
-        value?.operation === "revoke" &&
-        Object.keys(value).length === 1 &&
-        uniqueMembers(body)
-      )
-        return receiveRevocation(source, before, decoded, body);
-    } catch {
-      return notFound;
-    }
-  }
-  if (record.direction !== "outgoing" || record.state === "revoked")
-    return notFound;
-  let proposed: ReturnType<typeof readAccept>;
-  if (bootstrap) {
-    try {
-      proposed = readAccept(body, source);
-    } catch {
-      return notFound;
-    }
-    if (
-      !proposed ||
-      !uniqueMembers(body) ||
-      proposed.destination.cloudId !== record.peer.cloudId ||
-      proposed.destination.environmentId !== record.peer.environmentId ||
-      !fresh(record, now)
-    )
-      return notFound;
-  } else {
-    try {
-      const value = JSON.parse(body);
-      if (
-        value?.operation !== "ready" ||
-        Object.keys(value).length !== 1 ||
-        !uniqueMembers(body)
-      )
-        return notFound;
-    } catch {
-      return notFound;
-    }
-  }
-  const destination = bootstrap
-    ? proposed?.destination
-    : peerDescriptor(source, record);
-  if (!destination) return notFound;
-  const secret = await readPeerSecret<string>(
-    id,
-    bootstrap ? "bootstrap" : "operational",
-  );
-  const receipt = bootstrap ? before.payload.accepted : before.payload.readied;
-  const bodyDigest = digest(body);
-  const exact =
-    receipt?.operationId === metadata.operationId &&
-    receipt.digest === bodyDigest;
-  const key =
-    bootstrap && record.state === "active" && exact
-      ? await readPeerSecret<ReturnType<typeof keys>>(id, "receipt-keys")
-      : validKey(secret)
-        ? keys(secret, source, destination, id, metadata.generation)
-        : undefined;
+  if (bytes > 4096) return notFound;
+  const operation = bootstrap ? "accept" : operationalHandshake(body);
+  if (operation === "revoke")
+    return receiveRevocation(source, before, decoded, body);
   if (
-    !key ||
-    !validKey(key.request) ||
-    !validKey(key.response) ||
-    (!bootstrap && record.credentialGeneration !== 1)
+    !operation ||
+    record.direction !== "outgoing" ||
+    record.state === "revoked"
   )
     return notFound;
-  const fields = requestFields(source, destination, metadata, body);
-  if (!matches(signature, key.request, fields)) return notFound;
-  const reply = (statusCode: number, replyBody: string) => ({
-    statusCode,
-    headers: {
-      "Content-Type": ["application/json"],
-      "Workdown-Signature": [
-        sign(key.response, [...fields, String(statusCode), digest(replyBody)]),
-      ],
-    },
-    body: replyBody,
-  });
-  try {
-    await claimPeerNonce(id, metadata.nonce);
-  } catch {
-    return notFound;
-  }
-  if (bootstrap ? !fresh(record, Date.now()) : record.state !== "active")
-    return reply(409, rejected);
-  if (receipt) {
-    if (!exact) return reply(409, rejected);
-    if (Date.now() >= receipt.committedAt + windowMs) return unavailable;
-    const latest = await readLifecycle(id);
-    if (latest?.payload.record.state !== "active") return reply(409, rejected);
-    return reply(200, bootstrap ? accepted : ready);
-  }
-  if (bootstrap ? record.state !== "pending" : record.readiness === "confirmed")
-    return reply(409, rejected);
-  const identity = runtimeIdentity();
-  const auditEvent: Parameters<typeof audit.publish>[0] = {
-    specversion: "1.0" as const,
-    source: audit.source,
-    id: randomUUID(),
-    time: new Date().toISOString(),
-    type: "com.forge-ahead.rpc.attempt" as const,
-    data: {
-      ...identity,
-      method: "connections.accept",
-      correlationId: metadata.operationId,
-      reason: "started",
-    },
-  };
-  await audit.publish(auditEvent);
-  const result = {
-    operationId: metadata.operationId,
-    digest: bodyDigest,
-    committedAt: Date.now(),
-  };
-  if (bootstrap && proposed) {
-    if (
-      (await storePeerSecret(id, "operational", proposed.secret)) !==
-      proposed.secret
-    )
-      return reply(409, rejected);
-    const storedKeys = await storePeerSecret(id, "receipt-keys", key, 600);
-    if (
-      storedKeys.request !== key.request ||
-      storedKeys.response !== key.response ||
-      !fresh(record, Date.now())
-    )
-      return unavailable;
-    await writeLifecycle(before, {
-      ...before.payload,
-      accepted: result,
-      record: {
-        ...record,
-        state: "active",
-        readiness: "unconfirmed",
-        credentialGeneration: 1,
-        peer: {
-          cloudId: destination.cloudId,
-          environmentId: destination.environmentId,
-          installationId: destination.installationId,
-        },
-        peerEndpoint: destination.peerEndpoint,
-      },
-    });
-    await removeBootstrap(id);
-  } else {
-    await writeLifecycle(before, {
-      ...before.payload,
-      readied: result,
-      record: { ...record, readiness: "confirmed" },
-    });
-  }
-  await audit.publish({
-    ...auditEvent,
-    id: randomUUID(),
-    time: new Date().toISOString(),
-    type: "com.forge-ahead.rpc.outcome",
-    data: { ...auditEvent.data, reason: "succeeded" },
-  });
-  return reply(200, bootstrap ? accepted : ready);
+  const message = { source, before, decoded, body };
+  const phase =
+    operation === "accept"
+      ? prepareAcceptance(message, now)
+      : prepareReadiness(message);
+  if (!phase) return notFound;
+  return finishHandshake(message, phase);
 }
 
 export async function onPeer(
