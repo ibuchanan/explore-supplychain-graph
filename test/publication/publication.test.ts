@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
+import fc from "fast-check";
 import { expect, it, vi } from "vitest";
 import {
   createGraphPublisher,
@@ -77,47 +78,87 @@ it("reports only bounded response counts and HTTP status for an unacknowledged S
     ],
   ]);
 });
-it("reports a validated service trace ID but excludes malformed IDs and raw errors", async () => {
-  const reports: unknown[][] = [];
-  let traceId: unknown = "0123456789abcdef0123456789abcdef";
-  const ingest = createGraphPublisher({
-    connectionId: async () => "private-connection",
-    setObjects: async () => ({
-      success: false,
-      error: "private-error",
-      originalError: { status: 401, traceId, responseBody: "private-body" },
-    }),
-    report: (...args) => {
-      reports.push(args);
-    },
+it("reports only allowlisted SDK diagnostic values from controlled results", async () => {
+  const validStatus = fc.integer({ min: 100, max: 599 });
+  const invalidStatus = fc.oneof(
+    fc.integer({ min: 90, max: 99 }),
+    fc.integer({ min: 600, max: 609 }),
+    validStatus.map((value) => value + 0.5),
+    validStatus.map(String),
+    fc.constantFrom(null, undefined, true),
+  );
+  const hexChar = fc.constantFrom(..."0123456789abcdefABCDEF");
+  const validTraceId = fc.string({
+    unit: hexChar,
+    minLength: 32,
+    maxLength: 32,
   });
-  expect(await ingest(record, binding)).toBe(false);
-  expect(reports[0]).toEqual([
-    "not-acknowledged",
-    {
-      sdkSuccess: false,
-      acceptedCount: 0,
-      rejectedCount: 0,
-      matchingAccepted: false,
-      httpStatus: 401,
-      traceId: "0123456789abcdef0123456789abcdef",
-    },
-  ]);
-  for (const invalid of [
-    undefined,
-    null,
-    123,
-    {},
-    "",
-    "private-body",
-    "a".repeat(129),
-    "0123456789abcdef0123456789abcdef\n",
-  ]) {
-    traceId = invalid;
-    expect(await ingest(record, binding)).toBe(false);
-    expect(reports.at(-1)?.[1]).not.toHaveProperty("traceId");
-  }
-  expect(JSON.stringify(reports)).not.toContain("private");
+  const invalidTraceId = fc.oneof(
+    fc.string({ unit: hexChar, maxLength: 31 }),
+    validTraceId.map((value) => `${value}\n`),
+    validTraceId.map((value) => `g${value.slice(1)}`),
+    validTraceId.map((value) => `private-${value.repeat(4)}`),
+    fc.integer(),
+    fc.constantFrom(null, undefined, true, {}),
+  );
+
+  await fc.assert(
+    fc.asyncProperty(
+      fc.boolean(),
+      fc.oneof(
+        validStatus.map((value) => ({ valid: true as const, value })),
+        invalidStatus.map((value) => ({ valid: false as const, value })),
+      ),
+      fc.oneof(
+        validTraceId.map((value) => ({ valid: true as const, value })),
+        invalidTraceId.map((value) => ({ valid: false as const, value })),
+      ),
+      fc.integer({ min: 1 }),
+      async (success, status, traceId, markerId) => {
+        const marker = `ignored-diagnostic-${markerId}`;
+        const report = vi.fn();
+        const publish = createGraphPublisher({
+          connectionId: async () => "private-connection",
+          setObjects: async () => ({
+            success,
+            results: success
+              ? {
+                  accepted: [
+                    {
+                      entityType: "atlassian:document",
+                      entityId: { id: record.document },
+                    },
+                  ],
+                }
+              : undefined,
+            error: `private-error-${marker}`,
+            originalError: {
+              status: status.value,
+              traceId: traceId.value,
+              responseBody: `private-body-${marker}`,
+              message: `private-message-${marker}`,
+              nested: { secret: `private-nested-${marker}` },
+            },
+          }),
+          report,
+        });
+
+        expect(await publish(record, binding)).toBe(success);
+        const expectedDetails = {
+          sdkSuccess: success,
+          acceptedCount: success ? 1 : 0,
+          rejectedCount: 0,
+          matchingAccepted: success,
+          ...(status.valid ? { httpStatus: status.value } : {}),
+          ...(traceId.valid ? { traceId: traceId.value } : {}),
+        };
+        expect(report.mock.calls).toStrictEqual([
+          [success ? "acknowledged" : "not-acknowledged", expectedDetails],
+        ]);
+        expect(JSON.stringify(report.mock.calls)).not.toContain(marker);
+      },
+    ),
+  );
 });
 it("matches runtime and documented acknowledgment identities without accepting unrelated objects", async () => {
   const reports: unknown[][] = [];
@@ -490,30 +531,6 @@ it("reports a matching acceptance with diagnostic metadata without treating it a
   ]);
   expect(failure).not.toHaveBeenCalled();
 });
-
-it.each([99, 600, "403", 403.5])(
-  "omits out-of-contract HTTP status %j from the report",
-  async (status) => {
-    const report = vi.fn();
-    const publish = createGraphPublisher({
-      connectionId: async () => "test-connection",
-      setObjects: async () => ({ success: false, originalError: { status } }),
-      report,
-    });
-    expect(await publish(record, binding)).toBe(false);
-    expect(report.mock.calls).toEqual([
-      [
-        "not-acknowledged",
-        {
-          sdkSuccess: false,
-          acceptedCount: 0,
-          rejectedCount: 0,
-          matchingAccepted: false,
-        },
-      ],
-    ]);
-  },
-);
 
 it("uses the creation time only when the update time is absent", async () => {
   const report = vi.fn();

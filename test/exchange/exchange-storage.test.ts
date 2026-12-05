@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { ok } from "@forge-ahead/errors";
+import fc from "fast-check";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { RetainedDocument } from "../../src/exchange";
 
@@ -117,7 +118,7 @@ import {
   recordGraphWrite,
 } from "../../src/exchange-storage";
 
-beforeEach(() => {
+function resetMockStorage() {
   state.records.clear();
   state.lifecycle.clear();
   state.expectedWrites = 5;
@@ -125,12 +126,17 @@ beforeEach(() => {
   state.fail = false;
   state.beforeExecute = undefined;
   state.afterCommit = false;
-});
+}
+
+beforeEach(resetMockStorage);
+
 const record: RetainedDocument = {
   document: "stable-source-identity",
   updateSequenceNumber: 1,
   workdown: "😀".repeat(65536),
 };
+const chunkSize = 65536;
+const totalSizeBound = chunkSize * 4;
 it("persists publication metadata with atomic guards and carries it across newer receipts", async () => {
   await exchangeStore.compareAndSet("publication", 0, record);
   const published = {
@@ -188,18 +194,65 @@ it("rejects corrupt publication metadata rather than exposing a false acknowledg
     "Invalid publication metadata",
   );
 });
-it("atomically round-trips the full UTF-8 export bound and rejects a stale writer", async () => {
+it("round-trips the exact total UTF-8 storage bound", async () => {
+  expect(Buffer.byteLength(record.workdown)).toBe(totalSizeBound);
+  expect(await exchangeStore.compareAndSet("at bound", 0, record)).toBe(true);
+  expect(await exchangeStore.read("at bound")).toMatchObject(record);
+});
+
+it("round-trips UTF-8 around chunk boundaries and preserves bytes after stale writes", async () => {
+  const nearby = fc.integer({ min: -4, max: 4 }).map((offset) => ({
+    startOffset: offset,
+    scalar: "x",
+  }));
+  const straddling = fc
+    .constantFrom("é", "€", "😀", "𐐷")
+    .chain((scalar) =>
+      fc
+        .integer({ min: 1, max: Buffer.byteLength(scalar) - 1 })
+        .map((before) => ({ startOffset: -before, scalar })),
+    );
+  await fc.assert(
+    fc.asyncProperty(
+      fc.integer({ min: 1, max: 3 }),
+      fc.oneof(nearby, straddling),
+      fc.constantFrom("a", "b", "z"),
+      fc.string({ maxLength: 8 }),
+      async (boundary, { startOffset, scalar }, padding, suffix) => {
+        resetMockStorage();
+        const key = "scoped identity";
+        const prefix = padding.repeat(boundary * chunkSize + startOffset);
+        const candidate = {
+          ...record,
+          workdown: `${prefix}${scalar}${suffix}`,
+        };
+        const expectedBytes = Buffer.from(candidate.workdown, "utf8");
+        const expectRetained = async () => {
+          const stored = await exchangeStore.read(key);
+          expect(stored).toMatchObject(candidate);
+          expect(
+            Buffer.from(stored?.workdown ?? "", "utf8").equals(expectedBytes),
+          ).toBe(true);
+        };
+
+        expect(await exchangeStore.compareAndSet(key, 0, candidate)).toBe(true);
+        await expectRetained();
+        expect(
+          await exchangeStore.compareAndSet(key, 0, {
+            ...candidate,
+            workdown: "stale bytes",
+          }),
+        ).toBe(false);
+        await expectRetained();
+      },
+    ),
+  );
+});
+
+it("updates the retained document after a current compare-and-set", async () => {
   expect(await exchangeStore.compareAndSet("scoped identity", 0, record)).toBe(
     true,
   );
-  expect(await exchangeStore.read("scoped identity")).toMatchObject(record);
-  expect(
-    await exchangeStore.compareAndSet("scoped identity", 0, {
-      ...record,
-      workdown: "stale bytes",
-    }),
-  ).toBe(false);
-  expect(await exchangeStore.read("scoped identity")).toMatchObject(record);
   expect(
     await exchangeStore.compareAndSet("scoped identity", 1, {
       ...record,

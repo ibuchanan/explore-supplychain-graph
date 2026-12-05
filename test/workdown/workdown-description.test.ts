@@ -1,4 +1,5 @@
 import { err, ok } from "@forge-ahead/errors";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { descriptionText } from "../../src/workdown/workdown-description";
 
@@ -149,23 +150,76 @@ describe("descriptionText", () => {
     ).toEqual(ok("- bullet"));
   });
 
-  it("preserves quote indentation and code fences, including empty and invalid blocks", () => {
-    const block = node("codeBlock", text("````\r\nend\r\n"));
+  it("preserves quote indentation", () => {
     expect(
       render(
         node("blockquote", paragraph(text("a\r\nb")), paragraph(text("c"))),
       ),
     ).toEqual(ok("> a\n> b\n> \n> c"));
-    expect(render({ ...block, attrs: { language: "c++" } })).toEqual(
-      ok("`````c++\n````\nend\n`````"),
+  });
+
+  const normalized = (value: string) => value.replace(/\r\n?/g, "\n");
+  const longestBacktickRun = (value: string) =>
+    Math.max(0, ...[...value.matchAll(/`+/g)].map(([run]) => run.length));
+
+  it("renders a code block with a safe backtick fence", () => {
+    expect(
+      render({
+        ...node("codeBlock", text("````\r\nend\r\n")),
+        attrs: { language: "c++" },
+      }),
+    ).toEqual(ok("`````c++\n````\nend\n`````"));
+  });
+
+  it("renders code block text losslessly after newline normalization", () => {
+    const textWithMixedNewlinesAndBackticks = fc
+      .array(
+        fc.oneof(
+          fc.string({ maxLength: 8 }),
+          fc.constantFrom("\n", "\r", "\r\n"),
+          fc.integer({ min: 1, max: 12 }).map((length) => "`".repeat(length)),
+        ),
+        { maxLength: 20 },
+      )
+      .map((parts) => parts.join(""));
+
+    fc.assert(
+      fc.property(textWithMixedNewlinesAndBackticks, (source) => {
+        const rendered = render(node("codeBlock", text(source)));
+        if (!("value" in rendered)) throw new Error("Code block was rejected");
+        const output = rendered.value;
+        const [opening = ""] = output.split("\n", 1);
+        expect(opening).toMatch(/^`{3,}$/);
+        expect(output.endsWith(opening)).toBe(true);
+        expect(opening.length).toBeGreaterThan(
+          longestBacktickRun(normalized(source)),
+        );
+
+        const body = output.slice(opening.length + 1, -opening.length);
+        const normalizedSource = normalized(source);
+        expect(body).toBe(
+          normalizedSource.endsWith("\n")
+            ? normalizedSource
+            : `${normalizedSource}\n`,
+        );
+      }),
     );
-    expect(render({ ...block, attrs: { language: "two words" } })).toEqual(
-      ok("`````\n````\nend\n`````"),
-    );
-    expect(render(node("codeBlock"))).toEqual(ok("```\n\n```"));
-    expect(render(node("codeBlock", paragraph(text("not code"))))).toEqual(
+  });
+
+  it.each([
+    ["empty", node("codeBlock"), ok("```\n\n```")],
+    [
+      "invalid language",
+      { ...node("codeBlock", text("x")), attrs: { language: "two words" } },
+      ok("```\nx\n```"),
+    ],
+    [
+      "non-text child",
+      node("codeBlock", paragraph(text("not code"))),
       ok(omitted),
-    );
+    ],
+  ])("renders the %s code block branch", (_name, block, expected) => {
+    expect(render(block)).toEqual(expected);
   });
 
   const row = (...cells: unknown[]) => node("tableRow", ...cells);

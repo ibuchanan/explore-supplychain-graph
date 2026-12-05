@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
 import { createWebDispatcher } from "@forge-ahead/rpc";
+import fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import {
   createExchangeCommands,
@@ -1057,6 +1058,92 @@ describe("Exchange business Commands", () => {
       );
     });
   });
+  it("matches the retained and published sequence model across starts and acknowledgments", async () => {
+    const revision = fc.integer({ min: 0, max: 3 });
+    const action = fc.oneof(
+      revision.map((value) => ({ kind: "start" as const, value })),
+      fc.constant({ kind: "current" as const }),
+      fc
+        .integer({ min: 1, max: 8 })
+        .map((age) => ({ kind: "stale" as const, age })),
+    );
+    const renderRevision = (value: number) =>
+      workdown.replace(
+        "No description provided.",
+        `Property revision ${value}.`,
+      );
+    await fc.assert(
+      fc.asyncProperty(
+        revision,
+        fc.array(action, { minLength: 1, maxLength: 12 }),
+        async (initial, actions) => {
+          let bytes = renderRevision(initial);
+          let clock = 0;
+          let acceptIngestion = false;
+          const ingested: number[] = [];
+          const delivered: number[] = [];
+          const commands = createExchangeCommands({
+            ...defaults(),
+            generate: async () => ok(bytes),
+            now: () => clock,
+            ingest: async (candidate) => {
+              if (!acceptIngestion) return err({ kind: "unknown" as const });
+              ingested.push(candidate.updateSequenceNumber);
+              return ok(undefined);
+            },
+            notify: async (event) => {
+              delivered.push(event.params.updateSequenceNumber);
+              return ok("delivered" as const);
+            },
+          });
+          const revisions: number[] = [];
+          const published: number[] = [];
+          for (const step of [
+            { kind: "start" as const, value: initial },
+            ...actions,
+          ]) {
+            if (step.kind === "start") {
+              bytes = renderRevision(step.value);
+              if (revisions.at(-1) !== step.value) revisions.push(step.value);
+              expect(await commands.start(params, context)).toMatchObject({
+                value: { updateSequenceNumber: revisions.length },
+              });
+            } else {
+              const sequence =
+                step.kind === "current"
+                  ? revisions.length
+                  : Math.max(1, revisions.length - step.age);
+              if (step.kind === "stale" && revisions.length === 1) continue;
+              clock += 60_000;
+              acceptIngestion = true;
+              await commands.consume(
+                { body: { ...read, stage: "ingestion", sequence } },
+                context,
+              );
+              acceptIngestion = false;
+              if (step.kind === "current" && published.at(-1) !== sequence)
+                published.push(sequence);
+            }
+            expect(await commands.status(read, context)).toMatchObject({
+              value: {
+                retainedSequence: revisions.length,
+                publishedSequence: published.at(-1) ?? null,
+              },
+            });
+            expect(await commands.get(read, context)).toMatchObject({
+              value: {
+                updateSequenceNumber: revisions.length,
+                workdown: bytes,
+              },
+            });
+            expect(ingested).toEqual(published);
+            expect(delivered).toEqual(published);
+          }
+        },
+      ),
+    );
+  });
+
   it("reuses unchanged sequences and advances changed bytes under concurrent starts", async () => {
     let bytes = workdown;
     const commands = createExchangeCommands({
