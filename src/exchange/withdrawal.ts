@@ -1,8 +1,9 @@
 import { Queue } from "@forge/events";
-import { err, ok, type Result } from "@forge-ahead/errors";
+import { err, type Result } from "@forge-ahead/errors";
 import { removeWorkdownObject } from "../adapters/twg/graph";
 import { nextWithdrawalTarget } from "../exchange-storage";
 import {
+  type Lifecycle,
   readLifecycle,
   writeLifecycle,
 } from "../peer-connection/connection-storage";
@@ -38,6 +39,113 @@ export async function scheduleWithdrawal(
   });
 }
 
+type Progress = NonNullable<Lifecycle["payload"]["withdrawalProgress"]>;
+type Checkpoint = NonNullable<Progress[Stage]>;
+type Position = { cursor: string | null; connectorIndex: number };
+
+function advanceCheckpoint(
+  next: Checkpoint,
+  position: Position | undefined,
+  tracked: boolean | undefined,
+  fallback: Status[Stage],
+): Status[Stage] {
+  if (!position) return fallback;
+  Object.assign(next, position, { attempts: 0 });
+  if (position.cursor) return status("pending");
+  if (next.failure) return next.failure;
+  if (!tracked) return status("unknown");
+  return status(next.didWork ? "succeeded" : "not-required");
+}
+
+const terminalFailures = new Set([
+  "failed",
+  "exhausted",
+  "retry-delay-unsupported",
+]);
+
+async function cleanStage(
+  connection: string,
+  stage: Stage,
+  prior: Status[Stage],
+  checkpoint: Checkpoint | undefined,
+  tracked: boolean | undefined,
+) {
+  const next = { attempts: 0, ...checkpoint };
+  let position: Position | undefined;
+  const cleanTarget = async (): Promise<
+    Result<void, IngestionFailure> | undefined
+  > => {
+    const target = await nextWithdrawalTarget(
+      connection,
+      stage,
+      next,
+      removeWorkdownObject,
+    );
+    if ("error" in target) return err(target.error);
+    if (!target.value) {
+      position = { cursor: null, connectorIndex: 0 };
+      return undefined;
+    }
+    position = target.value.next;
+    const { outcome, didWork } = await target.value.clean();
+    if (didWork) next.didWork = true;
+    return outcome;
+  };
+  const outcome = await cleanTarget().catch((error: unknown) =>
+    err(classifyFailure(error)),
+  );
+  if (!outcome || !("error" in outcome))
+    return { next, status: advanceCheckpoint(next, position, tracked, prior) };
+
+  const { state, lastFailure, nextAttemptAt } = failureStatus(
+    outcome.error,
+    1,
+    undefined,
+    ++next.attempts,
+    Date.now(),
+    Math.random(),
+  );
+  const failed = { state, lastFailure, nextAttemptAt } as Status[Stage];
+  if (state === "retrying") return { next, status: failed };
+  if (!terminalFailures.has(state)) return { next, status: prior };
+  // A failed target must not prevent cleanup of other known targets.
+  next.failure ??= failed;
+  return {
+    next,
+    status: advanceCheckpoint(next, position, tracked, next.failure),
+  };
+}
+
+async function persistWithdrawal(
+  connection: string,
+  before: Lifecycle,
+  withdrawal: Status,
+  progress: Progress,
+): Promise<boolean> {
+  let current = before;
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await writeLifecycle(current, {
+        ...current.payload,
+        record: { ...current.payload.record, withdrawal },
+        withdrawalProgress: progress,
+      });
+      return true;
+    } catch (error) {
+      const latest = await readLifecycle(connection);
+      if (!latest || latest.revision === current.revision || attempt === 2)
+        throw error;
+      // Merge peer notification updates only if no worker advanced the checkpoint.
+      if (
+        JSON.stringify(latest.payload.withdrawalProgress) !==
+        JSON.stringify(before.payload.withdrawalProgress)
+      )
+        return false;
+      current = latest;
+    }
+  }
+}
+
 export async function consumeWithdrawal(connection: unknown) {
   if (typeof connection !== "string" || !uuid.test(connection)) return;
   const before = await readLifecycle(connection);
@@ -53,104 +161,29 @@ export async function consumeWithdrawal(connection: unknown) {
   const withdrawal = { ...record.withdrawal };
   const progress = { ...before.payload.withdrawalProgress };
   const now = Date.now();
-  let changed = false;
-  for (const stage of ["storage", "twg"] as const) {
+  const stages = (["storage", "twg"] as const).filter((stage) => {
     const prior = withdrawal[stage];
-    if (
-      !actionable(prior) ||
-      (prior.nextAttemptAt && Date.parse(prior.nextAttemptAt) > now)
-    )
-      continue;
-    changed = true;
-    const next = { attempts: 0, ...progress[stage] };
-    const advance = (position: {
-      cursor: string | null;
-      connectorIndex: number;
-    }) => {
-      Object.assign(next, position, { attempts: 0 });
-      withdrawal[stage] = position.cursor
-        ? status("pending")
-        : (next.failure ??
-          status(
-            record.withdrawalTracked
-              ? next.didWork
-                ? "succeeded"
-                : "not-required"
-              : "unknown",
-          ));
-    };
-    let nextTarget: (() => void) | undefined;
-    const cleanTarget = async (): Promise<Result<void, IngestionFailure>> => {
-      const target = await nextWithdrawalTarget(
-        connection,
-        stage,
-        next,
-        removeWorkdownObject,
-      );
-      if ("error" in target) return err(target.error);
-      if (!target.value) {
-        advance({ cursor: null, connectorIndex: 0 });
-        return ok(undefined);
-      }
-      const { clean, next: position } = target.value;
-      nextTarget = () => advance(position);
-      const { outcome, didWork } = await clean();
-      if (didWork) next.didWork = true;
-      return outcome;
-    };
-    const outcome = await cleanTarget().catch((error: unknown) =>
-      err(classifyFailure(error)),
+    return (
+      actionable(prior) &&
+      !(prior.nextAttemptAt && Date.parse(prior.nextAttemptAt) > now)
     );
-    if ("error" in outcome) {
-      next.attempts++;
-      const { state, lastFailure, nextAttemptAt } = failureStatus(
-        outcome.error,
-        1,
-        undefined,
-        next.attempts,
-        Date.now(),
-        Math.random(),
-      );
-      if (state === "retrying")
-        withdrawal[stage] = { state, lastFailure, nextAttemptAt };
-      else if (
-        state === "failed" ||
-        state === "exhausted" ||
-        state === "retry-delay-unsupported"
-      ) {
-        // A failed target must not prevent cleanup of other known targets.
-        next.failure ??= { state, lastFailure, nextAttemptAt };
-        if (nextTarget) nextTarget();
-        else withdrawal[stage] = next.failure;
-      }
-    } else nextTarget?.();
-    progress[stage] = next;
+  });
+  for (const stage of stages) {
+    const result = await cleanStage(
+      connection,
+      stage,
+      withdrawal[stage],
+      progress[stage],
+      record.withdrawalTracked,
+    );
+    withdrawal[stage] = result.status;
+    progress[stage] = result.next;
   }
-  if (changed) {
-    // Peer-notification updates may race this worker. Merge only while the
-    // withdrawal checkpoint still matches the one we processed.
-    let current = before;
-    for (let attempt = 0; ; attempt++) {
-      try {
-        await writeLifecycle(current, {
-          ...current.payload,
-          record: { ...current.payload.record, withdrawal },
-          withdrawalProgress: progress,
-        });
-        break;
-      } catch (error) {
-        const latest = await readLifecycle(connection);
-        if (!latest || latest.revision === current.revision || attempt === 2)
-          throw error;
-        if (
-          JSON.stringify(latest.payload.withdrawalProgress) !==
-          JSON.stringify(before.payload.withdrawalProgress)
-        )
-          return;
-        current = latest;
-      }
-    }
-  }
+  if (
+    stages.length &&
+    !(await persistWithdrawal(connection, before, withdrawal, progress))
+  )
+    return;
   const due = Object.values(withdrawal)
     .filter(actionable)
     .map((stage) =>
