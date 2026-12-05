@@ -5,6 +5,7 @@ import { generateContract } from "../../scripts/command-contract.mjs";
 import {
   inputValidators,
   outputValidators,
+  validateRetryStageStatus,
 } from "../../src/rpc/generated/validators.js";
 import commands from "../../src/rpc/openrpc.json";
 import { validateWorkdown } from "../../src/workdown/workdown-validation";
@@ -137,6 +138,21 @@ describe("application Command contract", () => {
         }),
       ).toBe(false);
   });
+  it("validates RetryStageStatus directly from the contract component", () => {
+    const status = {
+      state: "retrying",
+      sequence: 2,
+      lastSuccessfulSequence: 1,
+      attempts: 1,
+      lastFailure: "unavailable",
+      nextAttemptAt: "2026-01-01T00:00:00.000Z",
+    };
+    expect(validateRetryStageStatus(status)).toBe(true);
+    expect(validateRetryStageStatus({ ...status, sequence: 0 })).toBe(false);
+    expect(validateRetryStageStatus({ ...status, attempts: 5 })).toBe(false);
+    expect(validateRetryStageStatus({ ...status, extra: true })).toBe(false);
+  });
+
   it("is a valid OpenRPC document", () => {
     expect(
       validateOpenRpc(commands),

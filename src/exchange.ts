@@ -21,11 +21,14 @@ import {
   stopped,
   toInvocationRetry,
 } from "./retry";
-import type { Commands } from "./rpc/generated/contract";
-import { outputValidators } from "./rpc/generated/validators.js";
+import type { Commands, RetryStageStatus } from "./rpc/generated/contract";
+import {
+  validateDocumentId,
+  validateRetryStageStatus,
+} from "./rpc/generated/validators.js";
 import { validateWorkdown } from "./workdown/workdown-validation";
 
-export type StageStatus = Commands["exchange.status"]["result"]["delivery"];
+export type StageStatus = RetryStageStatus;
 export type RetainedDocument = {
   delivery?: StageStatus;
   peerDelivery?: {
@@ -120,13 +123,8 @@ function valid(record: RetainedDocument): boolean {
     [record.delivery, record.ingestion, record.notification].every(
       (status) =>
         status === undefined ||
-        (outputValidators["exchange.status"]({
-          connection: "development-loopback",
-          loopback: true,
-          document: record.document,
-          preparedSequence: record.updateSequenceNumber,
-          delivery: status,
-        }) &&
+        (validateRetryStageStatus(status) &&
+          validateDocumentId(record.document) &&
           (status.nextAttemptAt === null ||
             (Number.isFinite(Date.parse(status.nextAttemptAt)) &&
               new Date(status.nextAttemptAt).toISOString() ===

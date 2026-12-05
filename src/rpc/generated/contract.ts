@@ -1,5 +1,7 @@
 // Generated from src/rpc/openrpc.json; do not edit.
 import type { Result } from "@forge-ahead/errors";
+export type DocumentId = string;
+export type RetryStageStatus = { "state": "idle" | "pending" | "running" | "retrying" | "succeeded" | "failed" | "exhausted" | "disabled" | "unknown" | "retry-delay-unsupported"; "sequence": number | null; "lastSuccessfulSequence": number | null; "attempts": number | null; "lastFailure": "authorization" | "validation" | "rate-limited" | "unavailable" | "timeout" | "unknown" | null; "nextAttemptAt": string | null };
 export interface Commands {
 "workdown.export": { params: { "profile": "jira-epic"; "issue": string }; result: string };
 "exchange.start": { params: { "connection": string; "profile": "jira-epic"; "issue": string }; result: { "connection": string; "loopback": boolean; "document": string; "updateSequenceNumber": number } };

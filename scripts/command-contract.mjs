@@ -37,6 +37,19 @@ export function generateContract(document, source) {
         throw new Error(`Unsupported schema type: ${schema.type}`);
     }
   }
+  // Local component references become draft-07 definitions for Ajv standalone.
+  const resolve = (value) => {
+    if (Array.isArray(value)) return value.map(resolve);
+    if (!value || typeof value !== "object") return value;
+    return Object.fromEntries(
+      Object.entries(value).map(([k, v]) => [
+        k,
+        k === "$ref"
+          ? v.replace("#/components/schemas/", "#/definitions/")
+          : resolve(v),
+      ]),
+    );
+  };
   const inputs = {};
   const outputs = {};
   const commands = [];
@@ -57,19 +70,6 @@ export function generateContract(document, source) {
       ["output", method.result.schema, outputs],
     ]) {
       const id = `urn:workdown:command:${index}:${suffix}`;
-      // Local component references become draft-07 definitions for Ajv standalone.
-      const resolve = (value) => {
-        if (Array.isArray(value)) return value.map(resolve);
-        if (!value || typeof value !== "object") return value;
-        return Object.fromEntries(
-          Object.entries(value).map(([k, v]) => [
-            k,
-            k === "$ref"
-              ? v.replace("#/components/schemas/", "#/definitions/")
-              : resolve(v),
-          ]),
-        );
-      };
       ajv.removeSchema(id);
       ajv.addSchema(resolve({ ...schema, $id: id, definitions: schemas }));
       map[method.name] = id;
@@ -111,6 +111,18 @@ export function generateContract(document, source) {
   });
   exports.validatePublicationNotification =
     "urn:workdown:publication-notification";
+  const componentId = "urn:workdown:command-components";
+  const components = ["DocumentId", "RetryStageStatus"];
+  ajv.addSchema(resolve({ $id: componentId, definitions: schemas }));
+  for (const name of components) {
+    exports[`validate${name}`] = `${componentId}#/definitions/${name}`;
+  }
+  const componentTypes = components
+    .map((name) => `export type ${name} = ${type(schemas[name])};\n`)
+    .join("");
+  const componentDeclarations = components
+    .map((name) => `export const validate${name}: Validate<${name}>;\n`)
+    .join("");
   // Ajv emits CommonJS helper loads even with esm:true. Static imports let
   // Forge bundle those helpers; normalize Node/webpack CommonJS interop.
   const helpers = new Map();
@@ -133,9 +145,9 @@ export function generateContract(document, source) {
       .map((name, i) => `${JSON.stringify(name)}: ${kind}${i}`)
       .join(", ")} }`;
   return {
-    contract: `${header}import type { Result } from "@forge-ahead/errors";\nexport interface Commands {\n${commands.join("\n")}\n}\nexport type HandlerMap<Context, Failure> = { [M in keyof Commands]: (params: Commands[M]["params"], context: Context) => Promise<Result<Commands[M]["result"], Failure>> };\nexport type Caller = <M extends keyof Commands>(method: M, params: Commands[M]["params"]) => Promise<Commands[M]["result"]>;\n`,
+    contract: `${header}import type { Result } from "@forge-ahead/errors";\n${componentTypes}export interface Commands {\n${commands.join("\n")}\n}\nexport type HandlerMap<Context, Failure> = { [M in keyof Commands]: (params: Commands[M]["params"], context: Context) => Promise<Result<Commands[M]["result"], Failure>> };\nexport type Caller = <M extends keyof Commands>(method: M, params: Commands[M]["params"]) => Promise<Commands[M]["result"]>;\n`,
     policy: `${header}export const webPolicy = ${JSON.stringify(policies, null, 2)} as const;\n`,
     validators: `${header}${code}\nexport const inputValidators = ${mapCode("input")};\nexport const outputValidators = ${mapCode("output")};\n`,
-    declarations: `${header}export const validatePublicationNotification: (value: unknown) => boolean;\nimport type { Commands } from "./contract";\ntype Validate<T> = (value: unknown) => value is T;\nexport const inputValidators: { [M in keyof Commands]: Validate<Commands[M]["params"]> };\nexport const outputValidators: { [M in keyof Commands]: Validate<Commands[M]["result"]> };\n`,
+    declarations: `${header}export const validatePublicationNotification: (value: unknown) => boolean;\nimport type { Commands, ${components.join(", ")} } from "./contract";\ntype Validate<T> = (value: unknown) => value is T;\n${componentDeclarations}export const inputValidators: { [M in keyof Commands]: Validate<Commands[M]["params"]> };\nexport const outputValidators: { [M in keyof Commands]: Validate<Commands[M]["result"]> };\n`,
   };
 }
