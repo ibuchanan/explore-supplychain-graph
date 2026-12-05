@@ -112,7 +112,12 @@ export function generateContract(document, source) {
   exports.validatePublicationNotification =
     "urn:workdown:publication-notification";
   const componentId = "urn:workdown:command-components";
-  const components = ["DocumentId", "RetryStageStatus"];
+  const components = [
+    "DocumentId",
+    "RetryStageStatus",
+    "StoredAuditEvent",
+    "StoredOperationalEvent",
+  ];
   ajv.addSchema(resolve({ $id: componentId, definitions: schemas }));
   for (const name of components) {
     exports[`validate${name}`] = `${componentId}#/definitions/${name}`;

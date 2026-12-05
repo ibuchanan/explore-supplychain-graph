@@ -340,6 +340,17 @@ describe("logs.list reader", () => {
       ),
       stored(
         "audit",
+        auditEvent("invalid-payload", "2026-11-22T08:30:00.000Z", {
+          data: {
+            installationId: "install-1",
+            environment: "env-1",
+            correlationId: "corr-1",
+            reason: "not-in-schema",
+          },
+        }),
+      ),
+      stored(
+        "audit",
         auditEvent("expired", "2026-11-22T07:00:00.000Z"),
         "2000-01-01T00:00:00.000Z",
       ),

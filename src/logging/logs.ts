@@ -3,11 +3,8 @@ import { kvs, MetadataField, Sort, WhereConditions } from "@forge/kvs";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { authenticateAdmin, type CommandContext } from "../adapters/jira/jira";
 import type { Commands } from "../rpc/generated/contract";
-import {
-  inputValidators,
-  outputValidators,
-} from "../rpc/generated/validators.js";
-import { runtimeIdentity } from "./log-events";
+import { inputValidators } from "../rpc/generated/validators.js";
+import { readLogEvent, runtimeIdentity } from "./log-events";
 
 const entityName = "log-event";
 const indexName = "by-kind-time";
@@ -195,11 +192,7 @@ function project(
   )
     return undefined;
   const { value } = row;
-  if (
-    value.kind !== query.kind ||
-    row.key !== `${query.kind}:${eventId(value.event)}`
-  )
-    return undefined;
+  if (value.kind !== query.kind) return undefined;
   if (!canonicalUtc(value.expiresAt) || !canonicalUtc(row.expireTime))
     return undefined;
   if (
@@ -207,44 +200,31 @@ function project(
     Date.parse(row.expireTime) <= Date.now()
   )
     return undefined;
-  const event = value.event as {
-    time?: unknown;
-    type?: unknown;
-    data?: unknown;
-  };
+  const event = readLogEvent(query.kind, value.event);
   if (
-    typeof event !== "object" ||
-    event === null ||
+    !event ||
+    row.key !== `${query.kind}:${event.id}` ||
     event.type !== value.eventType ||
     !canonicalUtc(event.time) ||
     value.expiresAt !==
       new Date(
         Date.parse(event.time) + retentionDays[query.kind] * 86400000,
       ).toISOString() ||
-    `${event.time}#${eventId(event)}` !== value.timeKey ||
+    `${event.time}#${event.id}` !== value.timeKey ||
     event.time < query.from ||
     event.time >= query.to ||
-    !kindTypes[query.kind].has(event.type) ||
     (query.type && event.type !== query.type)
   )
     return undefined;
-  const data = event.data as Record<string, unknown> | undefined;
+  const { data } = event;
   if (
-    !data ||
-    data["installationId"] !== installationId ||
-    data["environment"] !== environment ||
-    (data["correlationId"] ?? "-") !== value.correlationId ||
-    (query.correlationId && data["correlationId"] !== query.correlationId)
+    data.installationId !== installationId ||
+    data.environment !== environment ||
+    (data.correlationId ?? "-") !== value.correlationId ||
+    (query.correlationId && data.correlationId !== query.correlationId)
   )
     return undefined;
-  const wrapper = { kind: query.kind, events: [event], order };
-  return outputValidators["logs.list"](wrapper) ? event : undefined;
-}
-
-function eventId(event: unknown) {
-  return typeof event === "object" && event !== null && "id" in event
-    ? String((event as { id: unknown }).id)
-    : "";
+  return event;
 }
 
 async function withReadDeadline<T>(promise: Promise<T>): Promise<T> {

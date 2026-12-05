@@ -1,7 +1,18 @@
 import { isDeepStrictEqual } from "node:util";
 import { getAppContext } from "@forge/api";
 import { kvs, MetadataField } from "@forge/kvs";
-import { outputValidators } from "../rpc/generated/validators.js";
+import {
+  validateStoredAuditEvent,
+  validateStoredOperationalEvent,
+} from "../rpc/generated/validators.js";
+
+export function readLogEvent(kind: "audit" | "operational", event: unknown) {
+  const validate =
+    kind === "audit"
+      ? validateStoredAuditEvent
+      : validateStoredOperationalEvent;
+  return validate(event) ? event : undefined;
+}
 
 export function runtimeIdentity() {
   const { installationAri, environmentAri } = getAppContext();
@@ -21,25 +32,13 @@ export async function persistEvent(
   kind: "audit" | "operational",
   event: unknown,
 ) {
-  if (
-    !outputValidators["logs.list"]({
-      kind,
-      events: [event],
-      order: "newest-first",
-    })
-  )
-    throw Error("Invalid log event");
-  const value = event as {
-    id: string;
-    time: string;
-    type: string;
-    data: Record<string, unknown>;
-  };
+  const value = readLogEvent(kind, event);
+  if (!value) throw Error("Invalid log event");
   const identity = runtimeIdentity();
   const days = kind === "audit" ? 90 : 7;
   const time = Date.parse(value.time);
   if (
-    value.type.startsWith("com.workdown.log.") !== (kind === "operational") ||
+    !Number.isFinite(time) ||
     new Date(time).toISOString() !== value.time ||
     time > Date.now() ||
     time + days * 86400000 <= Date.now() ||
