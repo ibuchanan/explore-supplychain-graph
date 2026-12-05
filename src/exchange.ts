@@ -283,6 +283,32 @@ async function deliverCandidate(
   });
   return outcome.receipt;
 }
+const retryStages = new Set(["delivery", "ingestion", "notification"]);
+
+function readRetryBody(value: unknown): RetryBody | undefined {
+  const body = value as Partial<RetryBody> | null;
+  if (!body || typeof body !== "object") return undefined;
+  const { connection, document, sequence, stage } = body;
+  if (typeof connection !== "string" || typeof document !== "string")
+    return undefined;
+  if (!retryStages.has(String(stage))) return undefined;
+  if (
+    typeof sequence !== "number" ||
+    !Number.isSafeInteger(sequence) ||
+    sequence < 1
+  )
+    return undefined;
+  return { connection, document, sequence, stage: stage as Stage };
+}
+
+function deliveryStatus(
+  record: RetainedDocument | undefined,
+  sequence: number,
+) {
+  const status = record?.delivery;
+  return status?.sequence === sequence ? status : undefined;
+}
+
 // Internal receipt seam: binding is trusted adapter context, never a public RPC
 // parameter. Only the authenticated source Command can invoke loopback receipt.
 export function createLoopbackReceiver(
@@ -369,6 +395,44 @@ export function createExchangeCommands(deps: Dependencies) {
       (await deps.outgoingRevision?.(binding)));
   const authenticated = (context: CommandContext) =>
     !!context.principal.accountId && !!context.principal.authorization;
+  async function retrySourceDelivery(
+    record: RetainedDocument,
+    binding: Binding,
+    storageKey: string,
+    sequence: number,
+    retryCount: number,
+    authorized: boolean,
+  ) {
+    const status = deliveryStatus(record, sequence);
+    if (!status || stopped(status)) return;
+    if (!authorized) {
+      await saveStage(deps.store, storageKey, record, {
+        ...record,
+        delivery: stageStatus(
+          "failed",
+          status.sequence,
+          status.lastSuccessfulSequence,
+          status.attempts ?? 1,
+          "authorization",
+        ),
+      });
+      return;
+    }
+    const now = deps.now?.() ?? Date.now();
+    if (status.nextAttemptAt && Date.parse(status.nextAttemptAt) > now)
+      return nativeRetry(status, now);
+    await deliverCandidate(
+      { ...deps, schedule: undefined },
+      receive,
+      record,
+      binding,
+      storageKey,
+      retryCount,
+    );
+    const latest = deliveryStatus(await deps.store.read(storageKey), sequence);
+    return latest ? nativeRetry(latest, deps.now?.() ?? Date.now()) : undefined;
+  }
+
   async function readRecord(
     params: Commands["document.get"]["params"],
     context: CommandContext,
@@ -547,94 +611,46 @@ export function createExchangeCommands(deps: Dependencies) {
       );
     },
     async consume(event: RetryEvent, context: CommandContext) {
-      const body = event.body as Partial<RetryBody> | null;
-      if (
-        !body ||
-        typeof body !== "object" ||
-        typeof body.document !== "string" ||
-        typeof body.connection !== "string" ||
-        !["delivery", "ingestion", "notification"].includes(
-          String(body.stage),
-        ) ||
-        !Number.isSafeInteger(body.sequence) ||
-        (body.sequence ?? 0) < 1
-      )
-        return;
-      if (
-        body.stage === "delivery"
-          ? !(await outgoing({
-              cloudId: context.installation.cloudId,
-              connection: body.connection,
-            }))
-          : !active(deps.environment(), body.connection)
-      )
-        return;
+      const retry = readRetryBody(event.body);
+      if (!retry) return;
+      const { connection, document, sequence, stage } = retry;
+      const binding = { cloudId: context.installation.cloudId, connection };
+      const source = stage === "delivery";
+      const available = source
+        ? await outgoing(binding)
+        : active(deps.environment(), connection);
+      if (!available) return;
       const subject = new RegExp(
-        `^ari:cloud:jira:${context.installation.cloudId}:issue/([0-9]+)$`,
-      ).exec(body.document)?.[1];
+        `^ari:cloud:jira:${binding.cloudId}:issue/([0-9]+)$`,
+      ).exec(document)?.[1];
       if (!subject || !authenticated(context)) return;
       const authorized = await deps.isProjectAdmin(subject, context);
-      const binding = {
-        cloudId: context.installation.cloudId,
-        connection: body.connection,
-      };
-      const stage = body.stage as Stage;
       const storageKey = key(
-        stage === "delivery" ? "source" : "destination",
+        source ? "source" : "destination",
         binding,
-        body.document,
+        document,
       );
       const record = await deps.store.read(storageKey);
-      if (!record || !valid(record) || record.document !== body.document)
-        return;
-      if (stage !== "delivery")
-        return toInvocationRetry(
-          await retryDestination(
-            deps.store,
-            deps,
-            record,
-            binding,
-            storageKey,
-            {
-              stage,
-              sequence: body.sequence as number,
-              retryCount: event.retryContext?.retryCount ?? 0,
-              access: { authorized },
-            },
-          ),
+      if (!record || !valid(record) || record.document !== document) return;
+
+      const retryCount = event.retryContext?.retryCount ?? 0;
+      if (stage === "delivery")
+        return retrySourceDelivery(
+          record,
+          binding,
+          storageKey,
+          sequence,
+          retryCount,
+          authorized,
         );
-      const status = record[stage];
-      if (!status || status.sequence !== body.sequence || stopped(status))
-        return;
-      if (!authorized) {
-        await saveStage(deps.store, storageKey, record, {
-          ...record,
-          [stage]: stageStatus(
-            "failed",
-            status.sequence,
-            status.lastSuccessfulSequence,
-            status.attempts ?? 1,
-            "authorization",
-          ),
-        });
-        return;
-      }
-      const now = deps.now?.() ?? Date.now();
-      if (status.nextAttemptAt && Date.parse(status.nextAttemptAt) > now)
-        return nativeRetry(status, now);
-      await deliverCandidate(
-        { ...deps, schedule: undefined },
-        receive,
-        record,
-        binding,
-        storageKey,
-        event.retryContext?.retryCount ?? 0,
+      return toInvocationRetry(
+        await retryDestination(deps.store, deps, record, binding, storageKey, {
+          stage,
+          sequence,
+          retryCount,
+          access: { authorized },
+        }),
       );
-      const latest = await deps.store.read(storageKey);
-      const nextStatus = latest?.[stage];
-      return nextStatus && nextStatus.sequence === body.sequence
-        ? nativeRetry(nextStatus, deps.now?.() ?? Date.now())
-        : undefined;
     },
     async sourceStatus(
       params: Commands["exchange.status"]["params"],

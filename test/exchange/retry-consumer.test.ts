@@ -292,3 +292,166 @@ it.each(["peer", "loopback"] as const)(
     expect(record.notificationPending).toBe(false);
   },
 );
+
+const deliveryEvent = { body: { ...read, stage: "delivery", sequence: 2 } };
+const deliveryTime = Date.parse("2026-11-20T14:00:00.000Z");
+
+function deliveryFixture({
+  authorized = true,
+  state = "retrying",
+  supersede = false,
+}: {
+  authorized?: boolean;
+  state?: "retrying" | "succeeded";
+  supersede?: boolean;
+} = {}) {
+  const storageKey = exchangeDocumentKey(
+    "source",
+    { cloudId, ...read },
+    document,
+  );
+  let record: RetainedDocument = {
+    document,
+    workdown,
+    updateSequenceNumber: 2,
+    delivery: stageStatus(
+      state,
+      2,
+      1,
+      1,
+      "rate-limited",
+      new Date(deliveryTime + 5000).toISOString(),
+    ),
+  };
+  const reads: string[] = [];
+  const writes: RetainedDocument[] = [];
+  let sends = 0;
+  const commands = createExchangeCommands({
+    store: {
+      async read(key) {
+        reads.push(key);
+        return key === storageKey ? structuredClone(record) : undefined;
+      },
+      async compareAndSet(key, previous, next) {
+        if (key !== storageKey || previous !== record.updateSequenceNumber)
+          return false;
+        writes.push(next);
+        record = next;
+        return true;
+      },
+    },
+    environment: () => "DEVELOPMENT",
+    generate: async () => ok(workdown),
+    isProjectAdmin: async () => authorized,
+    now: () => now,
+    random: () => 0.5,
+    deliver: async () => {
+      sends++;
+      if (supersede)
+        record = {
+          ...record,
+          updateSequenceNumber: 3,
+          delivery: stageStatus("pending", 3, 1, 0),
+        };
+      throw { status: 429 };
+    },
+  });
+  let now = deliveryTime;
+  return {
+    commands,
+    reads,
+    writes,
+    sends: () => sends,
+    advance: (ms: number) => {
+      now += ms;
+    },
+  };
+}
+
+it.each([
+  null,
+  "delivery",
+  { ...deliveryEvent.body, stage: "unknown" },
+  { ...deliveryEvent.body, sequence: 0 },
+  { ...deliveryEvent.body, sequence: 1.5 },
+  { ...deliveryEvent.body, connection: "unavailable" },
+  {
+    ...deliveryEvent.body,
+    document: document.replace(cloudId, "00000000-0000-4000-8000-000000000002"),
+  },
+])(
+  "ignores malformed or out-of-scope delivery event %j before storage",
+  async (body) => {
+    const f = deliveryFixture();
+    expect(await f.commands.consume({ body }, context)).toBeUndefined();
+    expect(f.reads).toEqual([]);
+    expect(f.sends()).toBe(0);
+  },
+);
+
+it("ignores stale and stopped delivery retries without overwriting status", async () => {
+  const active = deliveryFixture();
+  const stopped = deliveryFixture({ state: "succeeded" });
+  expect(
+    await active.commands.consume(
+      { body: { ...deliveryEvent.body, sequence: 1 } },
+      context,
+    ),
+  ).toBeUndefined();
+  expect(
+    await stopped.commands.consume(deliveryEvent, context),
+  ).toBeUndefined();
+  for (const f of [active, stopped]) {
+    expect(f.writes).toEqual([]);
+    expect(f.sends()).toBe(0);
+  }
+});
+
+it("defers an early delivery retry without sending or writing", async () => {
+  const f = deliveryFixture();
+  expect(await f.commands.consume(deliveryEvent, context)).toMatchObject({
+    retryOptions: {
+      retryAfter: 5,
+      retryReason: InvocationErrorCode.FUNCTION_UPSTREAM_RATE_LIMITED,
+    },
+  });
+  expect(f.sends()).toBe(0);
+  expect(f.writes).toEqual([]);
+});
+
+it("records lost delivery authority even if the retry is early", async () => {
+  const f = deliveryFixture({ authorized: false });
+  expect(await f.commands.consume(deliveryEvent, context)).toBeUndefined();
+  expect(f.sends()).toBe(0);
+  expect(f.writes).toMatchObject([
+    {
+      delivery: {
+        state: "failed",
+        sequence: 2,
+        lastSuccessfulSequence: 1,
+        attempts: 1,
+        lastFailure: "authorization",
+        nextAttemptAt: null,
+      },
+    },
+  ]);
+});
+
+it.each([false, true])(
+  "retries due delivery only while the same sequence is current (superseded: %s)",
+  async (supersede) => {
+    const f = deliveryFixture({ supersede });
+    f.advance(5000);
+    const result = await f.commands.consume(deliveryEvent, context);
+    expect(f.sends()).toBe(1);
+    if (supersede) {
+      expect(result).toBeUndefined();
+      expect(f.writes).toEqual([]);
+    } else {
+      expect(result).toMatchObject({ retryOptions: { retryAfter: 15 } });
+      expect(f.writes).toMatchObject([
+        { delivery: { state: "retrying", sequence: 2, attempts: 2 } },
+      ]);
+    }
+  },
+);
