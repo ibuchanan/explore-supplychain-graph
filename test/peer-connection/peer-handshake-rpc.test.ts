@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   destination,
   forge,
@@ -9,255 +9,291 @@ import {
   sourceCloud,
 } from "./peer-harness";
 
-it.each([
-  "none",
-  "accept",
-  "ready",
-  "tampered",
-  "audit-unavailable",
-  "revoke-source",
-  "revoke-destination",
-  "revoke-unreachable",
-  "revoke-expired",
-  "revoke-lost-receipt",
-  "revoke-unconfirmed-acceptance",
-  "revoke-blocks-readiness",
-])("handles peer handshake/revocation scenario: %s", async (lost) => {
-  let dropped = false;
-  if (lost === "audit-unavailable") {
-    forge.audit.mockImplementation(async (_key, value) => {
-      if (
-        peerState.localCloud === sourceCloud &&
-        value.event.type === "com.forge-ahead.rpc.attempt" &&
-        value.event.data.method === "connections.accept"
-      )
-        throw new Error("Unavailable");
-    });
-  }
-  const { invitation, imported, accept } = await invitePeer({
-    requestBody: (body) => (lost === "tampered" ? `${body} ` : body),
-    beforeSend(operation) {
-      if (
-        lost === "revoke-blocks-readiness" &&
-        operation === "ready" &&
-        !dropped
-      ) {
-        dropped = true;
-        throw new Error("Synthetic readiness request lost before arrival");
-      }
-    },
-    afterReceive(operation, status) {
-      if (
-        !dropped &&
-        (operation === lost ||
-          (lost === "revoke-unconfirmed-acceptance" &&
-            operation === "accept") ||
-          (lost === "revoke-lost-receipt" && operation === "revoke"))
-      ) {
-        expect(status).toBe(200);
-        dropped = true;
-        throw new Error("Synthetic lost acknowledgement");
-      }
-    },
-  });
-  expect(imported.result.state).toBe("pending");
-  if (lost === "tampered" || lost === "audit-unavailable") {
-    for (let attempt = 0; attempt < 4; attempt++) {
-      expect(await accept()).toMatchObject({ error: { code: -32018 } });
-    }
-    expect(forge.peerFetch).toHaveBeenCalledTimes(3);
-    expect(
-      JSON.parse((await rpc("connections.list", {})).body).result.connections,
-    ).toEqual([
-      expect.objectContaining({
-        state: "pending",
-        acceptanceProgress: "unconfirmed",
-      }),
-    ]);
-    peerState.localCloud = sourceCloud;
-    expect(
-      JSON.parse((await rpc("connections.list", {})).body).result.connections,
-    ).toEqual([
-      expect.objectContaining({ state: "pending", direction: "outgoing" }),
-    ]);
-    return;
-  }
-  if (lost === "accept" || lost === "ready") {
-    expect(await accept()).toMatchObject({
-      error: { code: lost === "accept" ? -32018 : -32019 },
-    });
-    expect(dropped).toBe(true);
-  }
-  const acceptance = await accept();
-  if (
-    lost === "revoke-unconfirmed-acceptance" ||
-    lost === "revoke-blocks-readiness"
-  ) {
-    expect(acceptance).toMatchObject({
-      error: {
-        code: lost === "revoke-unconfirmed-acceptance" ? -32018 : -32019,
-      },
-    });
-  } else {
-    expect(acceptance.result).toMatchObject({
-      direction: "incoming",
-      state: "active",
-      readiness: "confirmed",
-      credentialGeneration: 1,
-    });
-    expect(JSON.stringify(acceptance.result)).not.toContain(
-      invitation.bootstrapSecret,
-    );
-    expect(JSON.stringify(acceptance.result)).not.toContain(
-      "webtrigger.atlassian.app",
-    );
-    expect(await accept()).toMatchObject({ error: { code: -32016 } });
-  }
-  if (lost.startsWith("revoke-")) {
-    const initiator =
-      lost === "revoke-source" || lost === "revoke-blocks-readiness"
-        ? sourceCloud
-        : destination.cloudId;
-    peerState.localCloud = initiator;
-    if (lost === "revoke-unreachable" || lost === "revoke-expired") {
-      forge.peerFetch.mockClear();
-      forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
-    }
-    const { result: revoked } = JSON.parse(
-      (
-        await rpc("connections.revoke", {
-          connectionId: invitation.connectionId,
-        })
-      ).body,
-    );
-    expect(revoked).toMatchObject({ state: "revoked" });
-    if (lost === "revoke-expired") {
-      expect(revoked.revocationNotification).toBe("pending");
-      vi.spyOn(Date, "now").mockReturnValue(Date.now() + 600_001);
-      try {
-        expect(
-          JSON.parse((await rpc("connections.list", {})).body).result
-            .connections,
-        ).toEqual([
-          expect.objectContaining({
-            state: "revoked",
-            revocationNotification: "failed",
-          }),
-        ]);
-        expect(forge.peerFetch).toHaveBeenCalledOnce();
-      } finally {
-        vi.mocked(Date.now).mockRestore();
-      }
-      return;
-    }
-    if (lost === "revoke-unreachable") {
-      expect(revoked.revocationNotification).toBe("pending");
-      for (let i = 0; i < 3; i++) {
-        const scheduled = forge.enqueue.mock.calls.filter(
-          ([job]) => job.body.kind === "peer-revocation",
-        )[i]?.[0];
-        expect(scheduled?.delayInSeconds).toBeGreaterThanOrEqual(
-          [5, 15, 45][i] ?? 0,
-        );
-        const event = {
-          ...scheduled,
-          queueName: "workdown-retries",
-          jobId: "test",
-          eventId: String(i),
-        };
-        const context = { installContext: `ari:cloud:jira::site/${initiator}` };
-        await onRetry(event, context);
-        await onRetry(event, context);
-      }
-      expect(forge.peerFetch).toHaveBeenCalledTimes(4);
-      const requests = forge.peerFetch.mock.calls.map(
-        ([, request]) => new Headers(request.headers),
-      );
-      expect(
-        new Set(requests.map((h) => h.get("workdown-operation-id"))).size,
-      ).toBe(1);
-      expect(new Set(requests.map((h) => h.get("workdown-nonce"))).size).toBe(
-        4,
-      );
-      expect(
-        JSON.parse(
-          (
-            await rpc("connections.revoke", {
-              connectionId: invitation.connectionId,
-            })
-          ).body,
-        ).result,
-      ).toMatchObject({ state: "revoked", revocationNotification: "failed" });
-      expect(forge.peerFetch).toHaveBeenCalledTimes(4);
-      peerState.localCloud = sourceCloud;
-      expect(
-        JSON.parse((await rpc("connections.list", {})).body).result.connections,
-      ).toEqual([expect.objectContaining({ state: "active" })]);
-      return;
-    }
-    if (lost === "revoke-lost-receipt") {
-      expect(revoked.revocationNotification).toBe("pending");
-      const [scheduled] =
-        forge.enqueue.mock.calls.find(
-          ([job]) => job.body.kind === "peer-revocation",
-        ) ?? [];
-      expect(scheduled).toBeDefined();
-      await onRetry(
-        {
-          ...scheduled,
-          queueName: "workdown-retries",
-          jobId: "test",
-          eventId: "retry",
-        },
-        {
-          installContext: `ari:cloud:jira::site/${initiator}`,
-        },
-      );
-    }
-    if (lost === "revoke-blocks-readiness") {
-      const delayed = forge.peerFetch.mock.calls.find(
-        ([, init]) => JSON.parse(String(init.body)).operation === "ready",
-      );
-      if (!delayed) throw Error("Missing signed readiness request");
-      peerState.localCloud = destination.cloudId;
-      expect((await forge.peerFetch(...delayed)).status).toBe(404);
-    }
-    for (const cloud of [sourceCloud, destination.cloudId]) {
-      peerState.localCloud = cloud;
-      expect(
-        JSON.parse((await rpc("connections.list", {})).body).result.connections,
-      ).toEqual([
-        expect.objectContaining({
-          state: "revoked",
-          revocationNotification: "acknowledged",
-        }),
-      ]);
-    }
-    return;
-  }
-  expect(forge.peerFetch).toHaveBeenCalledTimes(lost === "none" ? 2 : 3);
-  if (lost !== "none") {
-    const attempts = forge.peerFetch.mock.calls
-      .map(([, request]) => request as RequestInit)
-      .filter(({ body }) => JSON.parse(String(body)).operation === lost);
-    expect(attempts[0]?.body).toBe(attempts[1]?.body);
-    const first = new Headers(attempts[0]?.headers);
-    const retry = new Headers(attempts[1]?.headers);
-    expect(first.get("workdown-operation-id")).toBe(
-      retry.get("workdown-operation-id"),
-    );
-    expect(first.get("workdown-nonce")).not.toBe(retry.get("workdown-nonce"));
-  }
-  peerState.localCloud = sourceCloud;
-  const { result: source } = JSON.parse(
-    (await rpc("connections.list", {})).body,
+type Operation = "accept" | "ready" | "revoke";
+type Peer = Awaited<ReturnType<typeof invitePeer>>;
+
+function requestsFor(operation: Operation) {
+  return forge.peerFetch.mock.calls.filter(
+    ([, init]) => JSON.parse(String(init.body)).operation === operation,
   );
-  expect(source.connections).toEqual([
+}
+
+function expectRetries(operation: Operation, count: number) {
+  const attempts = requestsFor(operation);
+  expect(attempts, `${operation} requests`).toHaveLength(count);
+  const bodies = attempts.map(([, request]) => request.body);
+  expect(new Set(bodies).size, `${operation} body changed on retry`).toBe(1);
+  const headers = attempts.map(([, request]) => new Headers(request.headers));
+  const ids = headers.map((header) => header.get("workdown-operation-id"));
+  const nonces = headers.map((header) => header.get("workdown-nonce"));
+  expect(ids).not.toContain(null);
+  expect(nonces).not.toContain(null);
+  expect(new Set(ids).size, `${operation} operation ID changed on retry`).toBe(
+    1,
+  );
+  expect(new Set(nonces).size, `${operation} reused a nonce`).toBe(count);
+}
+
+function dropAcknowledgmentOnce(target: Operation) {
+  let dropped = false;
+  return (operation: string, status: number) => {
+    if (operation !== target || dropped) return;
+    expect(
+      status,
+      `${target} succeeded before its acknowledgment was lost`,
+    ).toBe(200);
+    dropped = true;
+    throw new Error(`Synthetic lost ${target} acknowledgment`);
+  };
+}
+
+async function invitePendingPeer(...args: Parameters<typeof invitePeer>) {
+  const peer = await invitePeer(...args);
+  expect(peer.imported.result.state).toBe("pending");
+  return peer;
+}
+
+async function acceptAndConfirm({ accept, invitation }: Peer) {
+  const { result } = await accept();
+  expect(result).toMatchObject({
+    direction: "incoming",
+    state: "active",
+    readiness: "confirmed",
+    credentialGeneration: 1,
+  });
+  expect(JSON.stringify(result)).not.toContain(invitation.bootstrapSecret);
+  expect(JSON.stringify(result)).not.toContain("webtrigger.atlassian.app");
+  expect(await accept()).toMatchObject({ error: { code: -32016 } });
+}
+
+async function connectionsAt(cloud: string) {
+  peerState.localCloud = cloud;
+  return JSON.parse((await rpc("connections.list", {})).body).result
+    .connections;
+}
+
+async function expectSourceReady(peer: Peer) {
+  expect(await connectionsAt(sourceCloud)).toEqual([
     expect.objectContaining({
-      connectionId: invitation.connectionId,
+      connectionId: peer.invitation.connectionId,
       direction: "outgoing",
       state: "active",
       readiness: "confirmed",
     }),
   ]);
+}
+
+async function revoke(peer: Peer, initiator = destination.cloudId) {
+  peerState.localCloud = initiator;
+  const { result } = JSON.parse(
+    (
+      await rpc("connections.revoke", {
+        connectionId: peer.invitation.connectionId,
+      })
+    ).body,
+  );
+  return result;
+}
+
+async function expectBothRevoked() {
+  for (const cloud of [sourceCloud, destination.cloudId]) {
+    expect(await connectionsAt(cloud)).toEqual([
+      expect.objectContaining({
+        state: "revoked",
+        revocationNotification: "acknowledged",
+      }),
+    ]);
+  }
+}
+
+function queuedRevocation(index = 0) {
+  const scheduled = forge.enqueue.mock.calls.filter(
+    ([job]) => job.body.kind === "peer-revocation",
+  )[index]?.[0];
+  expect(scheduled, `revocation retry ${index + 1} was queued`).toBeDefined();
+  return scheduled;
+}
+
+function retryRevocation(
+  scheduled: ReturnType<typeof queuedRevocation>,
+  eventId: string,
+) {
+  return onRetry(
+    { ...scheduled, queueName: "workdown-retries", jobId: "test", eventId },
+    { installContext: `ari:cloud:jira::site/${destination.cloudId}` },
+  );
+}
+
+describe("peer handshake", () => {
+  it("confirms both installations with one acceptance and one readiness request", async () => {
+    const peer = await invitePendingPeer();
+    await acceptAndConfirm(peer);
+    expect(requestsFor("accept")).toHaveLength(1);
+    expect(requestsFor("ready")).toHaveLength(1);
+    await expectSourceReady(peer);
+  });
+
+  it.each([
+    { operation: "accept", error: -32018, other: "ready" },
+    { operation: "ready", error: -32019, other: "accept" },
+  ] as const)(
+    "recovers a lost $operation acknowledgment without replaying $other",
+    async ({ operation, error, other }) => {
+      const peer = await invitePendingPeer({
+        afterReceive: dropAcknowledgmentOnce(operation),
+      });
+      expect(await peer.accept()).toMatchObject({ error: { code: error } });
+      await acceptAndConfirm(peer);
+      expectRetries(operation, 2);
+      expect(requestsFor(other)).toHaveLength(1);
+      await expectSourceReady(peer);
+    },
+  );
+});
+
+describe("failed peer acceptance", () => {
+  it.each([
+    {
+      reason: "the signed body is altered",
+      setup: () => ({ requestBody: (body: string) => `${body} ` }),
+    },
+    {
+      reason: "the source audit write fails",
+      setup: () => {
+        forge.audit.mockImplementation(async (_key, value) => {
+          if (
+            peerState.localCloud === sourceCloud &&
+            value.event.type === "com.forge-ahead.rpc.attempt" &&
+            value.event.data.method === "connections.accept"
+          )
+            throw new Error("Unavailable");
+        });
+        return {};
+      },
+    },
+  ])(
+    "stops after three acceptance requests when $reason",
+    async ({ setup }) => {
+      const peer = await invitePendingPeer(setup());
+      for (let attempt = 0; attempt < 4; attempt++) {
+        expect(await peer.accept()).toMatchObject({ error: { code: -32018 } });
+      }
+      expect(requestsFor("accept")).toHaveLength(3);
+      expect(requestsFor("ready")).toHaveLength(0);
+      expect(await connectionsAt(destination.cloudId)).toEqual([
+        expect.objectContaining({
+          state: "pending",
+          acceptanceProgress: "unconfirmed",
+        }),
+      ]);
+      expect(await connectionsAt(sourceCloud)).toEqual([
+        expect.objectContaining({ state: "pending", direction: "outgoing" }),
+      ]);
+    },
+  );
+});
+
+describe("peer revocation", () => {
+  it.each([
+    { from: "source", initiator: sourceCloud },
+    { from: "destination", initiator: destination.cloudId },
+  ])(
+    "revokes both installations when initiated from the $from",
+    async ({ initiator }) => {
+      const peer = await invitePendingPeer();
+      await acceptAndConfirm(peer);
+      expect(await revoke(peer, initiator)).toMatchObject({ state: "revoked" });
+      await expectBothRevoked();
+    },
+  );
+
+  it("marks an unacknowledged revocation failed after its retry window expires", async () => {
+    const peer = await invitePendingPeer();
+    await acceptAndConfirm(peer);
+    forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
+    expect(await revoke(peer)).toMatchObject({
+      state: "revoked",
+      revocationNotification: "pending",
+    });
+    const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now() + 600_001);
+    try {
+      expect(await connectionsAt(destination.cloudId)).toEqual([
+        expect.objectContaining({
+          state: "revoked",
+          revocationNotification: "failed",
+        }),
+      ]);
+      expect(requestsFor("revoke")).toHaveLength(1);
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it("exhausts the revocation retry budget without retrying duplicate queue deliveries", async () => {
+    const peer = await invitePendingPeer();
+    await acceptAndConfirm(peer);
+    forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
+    expect(await revoke(peer)).toMatchObject({
+      state: "revoked",
+      revocationNotification: "pending",
+    });
+    for (const [index, delay] of [5, 15, 45].entries()) {
+      const scheduled = queuedRevocation(index);
+      expect(scheduled.delayInSeconds).toBeGreaterThanOrEqual(delay);
+      await retryRevocation(scheduled, String(index));
+      await retryRevocation(scheduled, String(index));
+      expect(
+        requestsFor("revoke"),
+        `revocation requests after retry ${index + 1}`,
+      ).toHaveLength(index + 2);
+    }
+    expectRetries("revoke", 4);
+    expect(await revoke(peer)).toMatchObject({
+      state: "revoked",
+      revocationNotification: "failed",
+    });
+    expect(requestsFor("revoke")).toHaveLength(4);
+    expect(await connectionsAt(sourceCloud)).toEqual([
+      expect.objectContaining({ state: "active" }),
+    ]);
+  });
+
+  it("retries revocation when its acknowledgment is lost", async () => {
+    const peer = await invitePendingPeer({
+      afterReceive: dropAcknowledgmentOnce("revoke"),
+    });
+    await acceptAndConfirm(peer);
+    expect(await revoke(peer)).toMatchObject({
+      state: "revoked",
+      revocationNotification: "pending",
+    });
+    await retryRevocation(queuedRevocation(), "retry");
+    expectRetries("revoke", 2);
+    await expectBothRevoked();
+  });
+
+  it("revokes both installations even when acceptance was not confirmed", async () => {
+    const peer = await invitePendingPeer({
+      afterReceive: dropAcknowledgmentOnce("accept"),
+    });
+    expect(await peer.accept()).toMatchObject({ error: { code: -32018 } });
+    expect(await revoke(peer)).toMatchObject({ state: "revoked" });
+    await expectBothRevoked();
+  });
+
+  it("rejects a delayed readiness request after the source revokes", async () => {
+    const peer = await invitePendingPeer({
+      beforeSend(operation) {
+        if (operation === "ready" && requestsFor("ready").length === 1)
+          throw new Error("Synthetic readiness request lost before arrival");
+      },
+    });
+    expect(await peer.accept()).toMatchObject({ error: { code: -32019 } });
+    expect(await revoke(peer, sourceCloud)).toMatchObject({ state: "revoked" });
+    const delayed = requestsFor("ready")[0];
+    if (!delayed) throw new Error("Missing signed readiness request");
+    peerState.localCloud = destination.cloudId;
+    expect((await forge.peerFetch(...delayed)).status).toBe(404);
+    await expectBothRevoked();
+  });
 });
