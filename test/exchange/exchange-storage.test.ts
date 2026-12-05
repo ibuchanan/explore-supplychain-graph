@@ -16,6 +16,8 @@ const state = vi.hoisted(() => ({
     | undefined,
   fail: false,
   afterCommit: false,
+  expectedWrites: 5,
+  lifecycle: new Map<string, { revision: string }>(),
 }));
 vi.mock("@forge/kvs", async (original) => {
   const actual = await original<typeof import("@forge/kvs")>();
@@ -36,7 +38,22 @@ vi.mock("@forge/kvs", async (original) => {
             filters(): Array<{ value?: unknown; condition?: unknown }>;
           };
         }> = [];
+        const checks: Array<{
+          key: string;
+          conditions: NonNullable<(typeof writes)[number]["conditions"]>;
+        }> = [];
         const transaction = {
+          check(
+            key: string,
+            options: {
+              entityName: string;
+              conditions: (typeof checks)[number]["conditions"];
+            },
+          ) {
+            expect(options.entityName).toBe("peer-lifecycle");
+            checks.push({ key, conditions: options.conditions });
+            return transaction;
+          },
           set(
             key: string,
             value: { version: string; payload: unknown },
@@ -51,12 +68,14 @@ vi.mock("@forge/kvs", async (original) => {
           },
           async execute() {
             if (state.fail) throw new Error("storage offline");
-            for (const write of writes) {
+            for (const write of [...checks, ...writes]) {
               if (!write.conditions) continue;
               const filters = write.conditions.filters();
-              const current = state.records.get(write.key) as
-                | Record<string, unknown>
-                | undefined;
+              const current = (
+                "value" in write
+                  ? state.records.get(write.key)
+                  : state.lifecycle.get(write.key)
+              ) as Record<string, unknown> | undefined;
               for (const raw of filters) {
                 const filter = raw as unknown as {
                   property: string;
@@ -72,7 +91,7 @@ vi.mock("@forge/kvs", async (original) => {
                   throw new Error("condition failed");
               }
             }
-            expect(writes).toHaveLength(5);
+            expect(writes).toHaveLength(state.expectedWrites);
             for (const write of writes) {
               expect(
                 Buffer.byteLength(JSON.stringify(write.value)),
@@ -88,10 +107,12 @@ vi.mock("@forge/kvs", async (original) => {
   };
 });
 
-import { exchangeStore } from "../../src/exchange-storage";
+import { exchangeStore, readDeliveryReceipt } from "../../src/exchange-storage";
 
 beforeEach(() => {
   state.records.clear();
+  state.lifecycle.clear();
+  state.expectedWrites = 5;
   state.onRead = undefined;
   state.fail = false;
   state.afterCommit = false;
@@ -290,5 +311,84 @@ it.each([
       );
     }
     await expect(exchangeStore.read(readKey)).rejects.toThrow(message);
+  },
+);
+
+it("reports a lost acknowledgment for a same-sequence commit via the changed revision", async () => {
+  await exchangeStore.compareAndSet(readKey, 0, snapshot);
+  const before = await exchangeStore.read(readKey);
+  const guard = { sequence: 1, pending: false, revision: before?.revision };
+  state.afterCommit = true;
+  await expect(
+    exchangeStore.compareAndSet(readKey, 1, snapshot, guard),
+  ).resolves.toBe(false);
+  const after = await exchangeStore.read(readKey);
+  expect(after).toMatchObject(snapshot);
+  expect(after?.revision).not.toBe(before?.revision);
+});
+
+it("propagates a storage failure when the guarded record remains unchanged", async () => {
+  await exchangeStore.compareAndSet(readKey, 0, snapshot);
+  const before = await exchangeStore.read(readKey);
+  state.fail = true;
+  await expect(
+    exchangeStore.compareAndSet(readKey, 1, snapshot, {
+      sequence: 1,
+      pending: false,
+      revision: before?.revision,
+    }),
+  ).rejects.toThrow("storage offline");
+  expect(await exchangeStore.read(readKey)).toEqual(before);
+});
+
+it("rejects an oversized document without persisting any rows", async () => {
+  await expect(
+    exchangeStore.compareAndSet(readKey, 0, {
+      ...record,
+      workdown: `${record.workdown}x`,
+    }),
+  ).rejects.toThrow("Document exceeds storage bound");
+  expect(state.records.size).toBe(0);
+});
+
+it.each(["current", "stale", "fence only"] as const)(
+  "keeps peer writes atomic with a %s fence",
+  async (scenario) => {
+    const connection = "peer-connection";
+    const fence = { connection, revision: "original" };
+    const receipt = {
+      digest: "synthetic-digest",
+      sequence: 1,
+      expiresAt: 1000,
+    };
+    const operationId = "synthetic-operation";
+    state.lifecycle.set(connection, {
+      revision: scenario === "stale" ? "replacement" : fence.revision,
+    });
+    const peer =
+      scenario === "fence only" ? { fence } : { fence, operationId, receipt };
+    state.expectedWrites = scenario === "fence only" ? 5 : 8;
+    const result = exchangeStore.compareAndSet(
+      readKey,
+      0,
+      snapshot,
+      undefined,
+      peer,
+    );
+    if (scenario === "stale") {
+      await expect(result).rejects.toThrow("condition failed");
+      expect(state.records.size).toBe(0);
+    } else {
+      await expect(result).resolves.toBe(true);
+      await expect(exchangeStore.read(readKey)).resolves.toMatchObject(
+        snapshot,
+      );
+    }
+    await expect(readDeliveryReceipt(connection, operationId)).resolves.toEqual(
+      scenario === "current" ? receipt : undefined,
+    );
+    expect(state.records.has(`withdrawal-head:${connection}`)).toBe(
+      scenario === "current",
+    );
   },
 );

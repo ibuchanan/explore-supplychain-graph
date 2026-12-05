@@ -248,6 +248,10 @@ type Stored = {
 };
 const publicationVersion = (sequence?: number, pending?: boolean) =>
   JSON.stringify([sequence ?? null, pending ?? null]);
+const storedPublication = (sequence?: number, pending?: boolean) =>
+  sequence === undefined && pending === undefined
+    ? undefined
+    : publicationVersion(sequence, pending);
 const entityName = "exchange-document";
 const baseKey = (key: string) => createHash("sha256").update(key).digest("hex");
 const entity = () => kvs.entity<Stored>(entityName);
@@ -306,10 +310,10 @@ function retainedMetadata(row: Stored): Omit<RetainedDocument, "workdown"> {
     (notificationPending === true && publishedSequence === undefined)
   )
     throw new Error("Invalid publication metadata");
-  const expectedPublication =
-    publishedSequence === undefined && notificationPending === undefined
-      ? undefined
-      : publicationVersion(publishedSequence, notificationPending);
+  const expectedPublication = storedPublication(
+    publishedSequence,
+    notificationPending,
+  );
   if (row.publication !== expectedPublication)
     throw new Error("Invalid publication metadata");
   return {
@@ -322,6 +326,45 @@ function retainedMetadata(row: Stored): Omit<RetainedDocument, "workdown"> {
         .map((name) => [name, fields[name]]),
     ),
   };
+}
+
+type PublicationGuard = NonNullable<
+  Parameters<ExchangeStore["compareAndSet"]>[3]
+>;
+
+const matchStored = (value: string | undefined) =>
+  value === undefined
+    ? FilterConditions.notExists()
+    : FilterConditions.equalTo(value);
+
+function writeConditions(previous: number, guard?: PublicationGuard) {
+  const version = new Filter<Stored>().and(
+    "version",
+    matchStored(previous === 0 ? undefined : String(previous)),
+  );
+  if (!guard) return version;
+  const expected = [
+    ["publication", storedPublication(guard.sequence, guard.pending)],
+    ["revision", guard.revision],
+  ] as const;
+  return expected.reduce(
+    (conditions, [field, value]) => conditions.and(field, matchStored(value)),
+    version,
+  );
+}
+
+function writeWasSuperseded(
+  current: RetainedDocument,
+  previous: number,
+  guard?: PublicationGuard,
+) {
+  if (current.updateSequenceNumber > previous) return true;
+  if (!guard) return false;
+  return (
+    current.publishedSequence !== guard.sequence ||
+    current.notificationPending !== guard.pending ||
+    current.revision !== guard.revision
+  );
 }
 
 // One conditional transaction commits the version and all four bounded chunks.
@@ -355,28 +398,11 @@ export const exchangeStore: ExchangeStore = {
   ) {
     const base = baseKey(key);
     const version = String(value.updateSequenceNumber);
-    const conditions = new Filter<Stored>().and(
-      "version",
-      previous === 0
-        ? FilterConditions.notExists()
-        : FilterConditions.equalTo(String(previous)),
+    const conditions = writeConditions(previous, publication);
+    const stored = storedPublication(
+      value.publishedSequence,
+      value.notificationPending,
     );
-    if (publication)
-      conditions.and(
-        "publication",
-        publication.sequence === undefined && publication.pending === undefined
-          ? FilterConditions.notExists()
-          : FilterConditions.equalTo(
-              publicationVersion(publication.sequence, publication.pending),
-            ),
-      );
-    if (publication)
-      conditions.and(
-        "revision",
-        publication.revision === undefined
-          ? FilterConditions.notExists()
-          : FilterConditions.equalTo(publication.revision),
-      );
     const revision = randomUUID();
     const {
       workdown: _workdown,
@@ -389,15 +415,7 @@ export const exchangeStore: ExchangeStore = {
       {
         version,
         revision,
-        ...(value.publishedSequence === undefined &&
-        value.notificationPending === undefined
-          ? {}
-          : {
-              publication: publicationVersion(
-                value.publishedSequence,
-                value.notificationPending,
-              ),
-            }),
+        ...(stored === undefined ? {} : { publication: stored }),
         payload: metadata,
       },
       { entityName, conditions },
@@ -435,14 +453,7 @@ export const exchangeStore: ExchangeStore = {
       // A timeout may have committed. Confirm through retained state, never
       // classify arbitrary SDK failures as conditional conflicts.
       const current = await this.read(key);
-      if (
-        current &&
-        (current.updateSequenceNumber > previous ||
-          (publication &&
-            (current.publishedSequence !== publication.sequence ||
-              current.notificationPending !== publication.pending ||
-              current.revision !== publication.revision)))
-      )
+      if (current && writeWasSuperseded(current, previous, publication))
         return false;
       throw error;
     }
