@@ -5,10 +5,10 @@ import { expect, it } from "vitest";
 import {
   createExchangeCommands,
   exchangeDocumentKey,
-  type ExchangeStore,
   type RetainedDocument,
 } from "../../src/exchange";
 import { type IngestionFailure, stageStatus } from "../../src/retry";
+import { memory } from "./exchange-fixtures";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const document = `ari:cloud:jira:${cloudId}:issue/10042`;
@@ -35,17 +35,8 @@ const workdown = readFileSync(
 function fixture(
   failure: IngestionFailure = { kind: "rate-limited", retryAfter: "5" },
 ) {
-  const records = new Map<string, RetainedDocument>();
   const queued: Array<{ body: unknown; delay: number }> = [];
-  const store: ExchangeStore = {
-    read: async (key) => structuredClone(records.get(key)),
-    compareAndSet: async (key, previous, value) => {
-      if ((records.get(key)?.updateSequenceNumber ?? 0) !== previous)
-        return false;
-      records.set(key, structuredClone(value));
-      return true;
-    },
-  };
+  const store = memory({ cloneOnRead: true, guardPublication: false });
   let now = Date.parse("2026-11-20T14:00:00.000Z");
   let calls = 0;
   let authorized = true;

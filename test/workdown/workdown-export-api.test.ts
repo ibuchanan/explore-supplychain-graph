@@ -1,0 +1,258 @@
+import "../logging/audit-runtime";
+
+import { readFileSync } from "node:fs";
+import { err, ok } from "@forge-ahead/errors";
+import { createWebDispatcher } from "@forge-ahead/rpc";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { options } from "../../src/rpc";
+import { descriptionText } from "../../src/workdown/workdown-description";
+import { call, cloudId, epic } from "./workdown-export-harness";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe("workdown.export", () => {
+  it("escapes literal Markdown in titles", async () => {
+    const response = await call({
+      issue: {
+        ...epic,
+        fields: { ...epic.fields, summary: "*Literal* <tag>" },
+      },
+    });
+    expect(response.result).toContain("\n# \\*Literal\\* \\<tag\\>\n");
+  });
+  it.each([
+    ["root content", "unreadable"],
+    ["nested content", [{ type: "paragraph", content: "unreadable" }]],
+    ["nested node", [{ type: "paragraph", content: [null] }]],
+    ["text node", [{ type: "paragraph", content: [{ type: "text" }] }]],
+  ])("fails closed for malformed description %s", async (_label, content) => {
+    const description = { type: "doc", version: 1, content };
+    expect(
+      descriptionText(description, "https://example.atlassian.net"),
+    ).toEqual(err("invalid-description"));
+    const response = await call({
+      issue: {
+        ...epic,
+        fields: {
+          ...epic.fields,
+          description,
+        },
+      },
+    });
+    expect(response).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32603, message: "Internal error" },
+    });
+  });
+  it("returns identical bytes with reordered fields and labels", async () => {
+    const a = { ...epic, fields: { ...epic.fields, labels: ["b", "a"] } };
+    const b = {
+      ...epic,
+      fields: {
+        ...Object.fromEntries(Object.entries(epic.fields).reverse()),
+        labels: ["a", "b"],
+      },
+    } as typeof epic;
+    expect(await call({ issue: a })).toEqual(await call({ issue: b }));
+    expect(await call({ issue: a })).toEqual(await call({ issue: a }));
+  });
+  it.each([
+    ["format_version: 1", "format_version: 2"],
+    ['title: "Publish partner availability"', "title: null"],
+    ['work_type: "Epic"\n', ""],
+    [
+      'updated_at: "2026-11-15T10:30:00.000Z"',
+      'updated_at: "2026-02-30T10:30:00.000Z"',
+    ],
+    ["generated:", 'due_date: "2026-02-30"\ngenerated:'],
+    ["generated:", "priority: null\ngenerated:"],
+    ['format: "workdown"', "format: workdown"],
+    ['format: "workdown"', 'format: &format "workdown"'],
+    ['format: "workdown"', 'format: !!str "workdown"'],
+    ['format: "workdown"', 'format: "workdown"\nformat: "workdown"'],
+    ['type: "WorkItem"', "type: *missing"],
+    ["generated:", "---\n---\ngenerated:"],
+  ])("rejects invalid produced Frontmatter: %s", async (from, to) => {
+    const fixture = readFileSync(
+      new URL(
+        "../fixtures/workdown-export/epic-empty-description.workdown",
+        import.meta.url,
+      ),
+      "utf8",
+    );
+    const dispatcher = createWebDispatcher({
+      ...options,
+      handlers: {
+        "workdown.export": async () => ok(fixture.replace(from, to)),
+      },
+    });
+    const response = await dispatcher.dispatch(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "workdown.export",
+        params: { profile: "jira-epic", issue: "DEMO-42" },
+      },
+      {
+        installation: { cloudId, apiBase: "https://api.atlassian.com" },
+        principal: { accountId: "reader", authorization: "Basic dGVzdDpmYWtl" },
+      },
+    );
+    expect(response).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32603, message: "Internal error" },
+    });
+  });
+  it.each(["", "   "])("rejects a blank issue %j", async (issue) => {
+    expect(
+      (await call({ params: { profile: "jira-epic", issue } })).error.code,
+    ).toBe(-32602);
+  });
+  it("rejects an unknown profile", async () => {
+    expect(
+      (await call({ params: { profile: "unknown", issue: "DEMO-42" } })).error
+        .code,
+    ).toBe(-32602);
+  });
+  it.each([403, 404])(
+    "does not reveal an unreadable or missing issue (%s)",
+    async (status) => {
+      expect((await call({ status: status })).error).toEqual({
+        code: -32001,
+        message: "Forbidden",
+      });
+    },
+  );
+  it("rejects a readable issue-secured Epic without disclosing its content", async () => {
+    const output = vi.spyOn(console, "info").mockImplementation(() => {});
+    try {
+      const response = await call({
+        issue: {
+          ...epic,
+          fields: {
+            ...epic.fields,
+            summary: "private-secured-summary",
+            security: { id: "10001", name: "private-security-level" },
+          },
+        },
+      });
+      expect(response).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        error: { code: -32005, message: "Issue ineligible" },
+      });
+      expect(JSON.stringify(output.mock.calls)).not.toContain("private-");
+    } finally {
+      output.mockRestore();
+    }
+  });
+  it.each([undefined, {}, [], "", { id: 12 }, { id: "" }])(
+    "fails closed when security is absent or ambiguous (case %#)",
+    async (security) => {
+      const response = await call({
+        issue: {
+          ...epic,
+          fields: { ...epic.fields, security },
+        },
+      });
+      expect(response).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        error: { code: -32006, message: "Eligibility undetermined" },
+      });
+    },
+  );
+  it("requests security explicitly and fails fast as the caller", async () => {
+    let checked = false;
+    await call({
+      route: (url) => {
+        if (url.pathname.includes("/issue/")) {
+          expect(url.searchParams.get("fields")?.split(",")).toContain(
+            "security",
+          );
+          expect(url.searchParams.get("failFast")).toBe("true");
+          checked = true;
+        }
+        return undefined;
+      },
+    });
+    expect(checked).toBe(true);
+  });
+  it.each([{}, { simplified: true }, { simplified: "false" }])(
+    "does not authorize an unverified project type (case %#)",
+    async (project) => {
+      const response = await call({
+        issue: {
+          ...epic,
+          fields: { ...epic.fields, project: { id: "10000", ...project } },
+        },
+      });
+      expect(response.error).toEqual({
+        code: -32006,
+        message: "Eligibility undetermined",
+      });
+      expect(response).not.toHaveProperty("result");
+    },
+  );
+  it("classifies a failed eligibility read without exposing response content", async () => {
+    const response = await call({
+      route: (url) =>
+        url.pathname.includes("/issue/")
+          ? new Response("private-upstream-error", { status: 500 })
+          : undefined,
+    });
+    expect(response.error).toEqual({
+      code: -32006,
+      message: "Eligibility undetermined",
+    });
+  });
+  it.each(["transport", "json", "fields"])(
+    "fails closed on an invalid eligibility response (%s)",
+    async (failure) => {
+      const response = await call({
+        route: (url) => {
+          if (!url.pathname.includes("/issue/")) return undefined;
+          if (failure === "transport")
+            throw new Error("private-transport-detail");
+          return failure === "json"
+            ? new Response("private-invalid-json")
+            : Response.json({ fields: null });
+        },
+      });
+      expect(response.error).toEqual({
+        code: -32006,
+        message: "Eligibility undetermined",
+      });
+    },
+  );
+  it("rejects a readable non-Epic", async () => {
+    expect(
+      (
+        await call({
+          issue: {
+            ...epic,
+            fields: {
+              ...epic.fields,
+              issuetype: { name: "Task", hierarchyLevel: 0 },
+            },
+          },
+        })
+      ).error.code,
+    ).toBe(-32002);
+  });
+  it("rejects missing required source data without returning a document", async () => {
+    const response = await call({
+      issue: {
+        ...epic,
+        fields: { ...epic.fields, summary: "" },
+      },
+    });
+    expect(response.error.code).toBe(-32603);
+    expect(response).not.toHaveProperty("result");
+  });
+});
