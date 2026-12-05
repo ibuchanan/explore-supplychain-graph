@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   createGraphPublisher,
   createPublicationDispatcher,
@@ -417,4 +417,143 @@ it("classifies failures by kind and extracts Retry-After header only", async () 
     },
   })(record, binding);
   expect(failures).toContainEqual({ kind: "unavailable" });
+});
+
+it.each([null, false, "malformed"])(
+  "treats a non-object SDK response %j as unavailable",
+  async (response) => {
+    const report = vi.fn();
+    const failure = vi.fn();
+    const publish = createGraphPublisher({
+      connectionId: async () => "test-connection",
+      setObjects: async () => response,
+      report,
+      failure,
+    });
+    expect(await publish(record, binding)).toBe(false);
+    expect(report.mock.calls).toEqual([["not-acknowledged"]]);
+    expect(failure.mock.calls).toEqual([[{ kind: "unavailable" }]]);
+  },
+);
+
+it.each([[null], { length: 1 }] as const)(
+  "reports malformed accepted entries as a classified exception (%j)",
+  async (accepted) => {
+    const report = vi.fn();
+    const failure = vi.fn();
+    const publish = createGraphPublisher({
+      connectionId: async () => "test-connection",
+      setObjects: async () => ({ success: true, results: { accepted } }),
+      report,
+      failure,
+    });
+    expect(await publish(record, binding)).toBe(false);
+    expect(report.mock.calls).toEqual([["exception"]]);
+    expect(failure.mock.calls).toEqual([[{ kind: "unknown" }]]);
+  },
+);
+
+it("reports a matching acceptance with diagnostic metadata without treating it as a failure", async () => {
+  const report = vi.fn();
+  const failure = vi.fn();
+  const traceId = "ABCDEF0123456789ABCDEF0123456789";
+  const publish = createGraphPublisher({
+    connectionId: async () => "test-connection",
+    setObjects: async () => ({
+      success: true,
+      results: {
+        accepted: [
+          {
+            entityType: "atlassian:document",
+            entityId: { id: record.document },
+          },
+        ],
+      },
+      originalError: { status: 599, traceId, body: "private" },
+    }),
+    report,
+    failure,
+  });
+  expect(await publish(record, binding)).toBe(true);
+  expect(report.mock.calls).toEqual([
+    [
+      "acknowledged",
+      {
+        sdkSuccess: true,
+        acceptedCount: 1,
+        rejectedCount: 0,
+        matchingAccepted: true,
+        traceId,
+        httpStatus: 599,
+      },
+    ],
+  ]);
+  expect(failure).not.toHaveBeenCalled();
+});
+
+it.each([99, 600, "403", 403.5])(
+  "omits out-of-contract HTTP status %j from the report",
+  async (status) => {
+    const report = vi.fn();
+    const publish = createGraphPublisher({
+      connectionId: async () => "test-connection",
+      setObjects: async () => ({ success: false, originalError: { status } }),
+      report,
+    });
+    expect(await publish(record, binding)).toBe(false);
+    expect(report.mock.calls).toEqual([
+      [
+        "not-acknowledged",
+        {
+          sdkSuccess: false,
+          acceptedCount: 0,
+          rejectedCount: 0,
+          matchingAccepted: false,
+        },
+      ],
+    ]);
+  },
+);
+
+it("uses the creation time only when the update time is absent", async () => {
+  const report = vi.fn();
+  const failure = vi.fn();
+  const setObjects = vi.fn(async () => undefined);
+  const publish = createGraphPublisher({
+    connectionId: async () => "test-connection",
+    setObjects,
+    report,
+    failure,
+  });
+  const timestamp = "2026-11-15T10:30:00.000Z";
+  const withoutUpdate = {
+    ...record,
+    workdown: `---\ntitle: Test\nresource: https://example.com\ncreated_at: "${timestamp}"\n---\n`,
+  };
+  await publish(withoutUpdate, binding);
+  expect(setObjects).toHaveBeenCalledWith(
+    expect.objectContaining({
+      objects: [
+        expect.objectContaining({
+          createdAt: timestamp,
+          lastUpdatedAt: timestamp,
+        }),
+      ],
+    }),
+  );
+  setObjects.mockClear();
+  report.mockClear();
+  failure.mockClear();
+  expect(
+    await publish(
+      {
+        ...withoutUpdate,
+        workdown: withoutUpdate.workdown.replace("created_at:", "unused:"),
+      },
+      binding,
+    ),
+  ).toBe(false);
+  expect(setObjects).not.toHaveBeenCalled();
+  expect(report.mock.calls).toEqual([["source-time-unavailable"]]);
+  expect(failure.mock.calls).toEqual([[{ kind: "validation" }]]);
 });
