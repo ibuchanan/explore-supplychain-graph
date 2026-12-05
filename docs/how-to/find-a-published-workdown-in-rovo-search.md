@@ -113,7 +113,7 @@ observing the document in Rovo Search. Search success here does not establish
 ranking quality, all-user visibility, freshness after Jira edits, deletion,
 standalone-document support, or cross-site delivery.
 
-See the [verification record](../../specs/workdown-publication-verification.md)
+See the [verification record](../../specs/evidence/publication.md)
 for the implementation evidence and remaining checks.
 
 [connector-setup]: create-the-workdown-connector-connection.md

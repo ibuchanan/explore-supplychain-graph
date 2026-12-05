@@ -1,5 +1,8 @@
 # Workdown Specification
 
+<!-- cspell:words Workdown Frontmatter Threaddown blockquotes -->
+<!-- cspell:words customfield issuetype duedate -->
+
 Status: format approved by Ian Buchanan on 2026-11-15. Source-profile approval
 and implementation readiness are documented separately; see
 [Source profiles](#source-profiles).
@@ -15,131 +18,17 @@ or bug. A Workdown document has one primary work item and may include a bounded
 set of related work-item summaries. It is a snapshot, not an event log, issue
 backup, workflow definition, or command to change the source.
 
-Plain Markdown with Frontmatter keeps documents diffable and friendly to Git
-tooling, but Workdown does not define a Git-resident work-item store, authoring
-workflow, or tracker synchronization.
+Markdown with Frontmatter is easy to compare with Git tooling. Workdown does
+not define a Git-resident work-item store, authoring workflow, or tracker
+synchronization.
 
 The format is independent of transport, indexing, and sharing policy.
 Platform-specific profiles define narrower content rules; see [Source profiles](#source-profiles).
-The [parent specification](supplychain-graph.md) continues to govern Exchanges,
-document identity, sequencing, and Publications.
+See [Exchange](exchange.md) and [Publication](publication.md) for document
+sequencing, delivery, and ingestion. They are not format requirements.
 
-## Relationship to Threaddown
-
-[Threaddown](threaddown.md) models a discussion as a summary followed by
-chronological posts. Workdown models work as current structured state followed
-by descriptive content. A description is not a first post, a child is not a
-reply, and workflow status is not discussion status.
-
-| Threaddown convention | Workdown treatment |
-| --- | --- |
-| Markdown with YAML Frontmatter | Retain. |
-| Human- and LLM-readable content | Retain; do not require generated prose. |
-| `title`, `resource`, `source_id`, `tags`, `sources` | Reuse their broad meanings. |
-| `type: Discussion` | Use `type: WorkItem`. |
-| `thread_status` separate from knowledge status | Use `work_status`; do not emit top-level `status`. |
-| H1 summary and H6 chronological posts | H1 title and named H2 sections. |
-| Full discussion and participant statistics | Not part of the core work-item format. |
-| Additional unmapped platform fields | Namespaced [extension](#extension) fields; no automatic passthrough, and a profile must allow each field. |
-| `generated: { by, at }` | Retain `by` as `workdown/<format_version>`; omit conversion-time `at` to avoid artificial changes. |
-| `sources` entries `{ id, resource, title }` | Retain; the primary entry adds the source's `last_modified`. |
-| Reasonably reversible conversion | Explicitly lossy, curated snapshot; no round-trip promise. |
-
-## Alignment with OKF
-
-Like Threaddown, Workdown is shaped to be an
-[Open Knowledge Format](https://github.com/GoogleCloudPlatform/open-knowledge-format)
-(OKF) v0.2 concept, so an OKF consumer can ingest a Workdown document without a
-Workdown-specific adapter. This section was checked against OKF's `SPEC.md`
-(version 0.2); it is not an endorsement by OKF's maintainers.
-
-OKF §11 requires only parseable YAML Frontmatter and a non-empty `type`. OKF
-types are free strings that consumers must accept when unknown, so `WorkItem`
-needs no registration. A Workdown document that meets this specification
-therefore satisfies OKF v0.2 conformance for its Frontmatter. Four commitments
-carry over from Threaddown:
-
-1. **One type.** Every document declares `type: "WorkItem"`.
-2. **Inherited provenance and trust.** Use OKF's `sources` and `generated`
-   instead of parallel fields.
-3. **Separated lifecycle.** A work item's workflow state is `work_status`, kept
-   distinct from OKF's knowledge-lifecycle `status`.
-4. **Extensible by producer.** Fields OKF has no word for are producer-defined
-   extension keys (OKF §4.1): `format`, `format_version`, `source_id`,
-   `work_type`, `key`, `work_status`, `resolution`, `priority`, `created_at`,
-   `updated_at`, `start_date`, `due_date`, `parent`, and `children`.
-   Workdown [extension](#extension) namespaces are further producer-defined
-   keys, which OKF consumers must not reject.
-
-| Workdown field | OKF field | Treatment |
-| --- | --- | --- |
-| `type` | `type` | Always `WorkItem`. |
-| `title` | `title` | Current work-item summary. |
-| `resource` | `resource` | Canonical source item URL. |
-| `tags` | `tags` | Source labels. |
-| `sources` | `sources` (§5.1) | `{ id, resource, title }` per entry. OKF requires only `resource`; Workdown also requires `id` and `title`. The primary entry adds `last_modified`. |
-| `generated` | `generated` (§5.2) | `by` is `workdown/<format_version>`. `at` is omitted: OKF does not require it, and a conversion time would change bytes without changing content. |
-| `status` | `status` (§5.4) | Not emitted. Absent means OKF's default, `stable`, which a snapshot does not otherwise assert. |
-| — | `verified`, `stale_after` | Not emitted. Workdown makes no verification or staleness claim; freshness is event-driven and may lag. |
-| — | `description` | Not emitted. A summary would be generated prose. |
-
-`last_modified` (OKF §5.1: when the source itself last changed) carries the
-primary item's source modification time. OKF distinguishes it from
-`generated.at`, which records the content's last meaningful change. OKF
-timestamps are ISO 8601 with an explicit UTC offset, which Workdown's
-`...Z` strings satisfy; they are quoted strings under the safe YAML subset.
-
-The alignment is compositional: a downstream pass can emit further OKF concepts
-whose `sources` point back at the `WorkItem` by `source_id`. Workdown claims
-conformance for its own documents only, not for any bundle, `index.md`, or
-`log.md` that stores them.
-
-## Prior art
-
-Workdown is a generated snapshot, which distinguishes it from plain-text
-trackers that are edited in place. Primary sources consulted (each checked
-against its own documentation; none establishes conformance):
-
-- [git-issue](https://github.com/dspinellis/git-issue) stores each issue as a
-  directory of plain-text files (`description`, `tags`, `comments/`,
-  `attachments/`) inside the repository, with optional GitHub and GitLab
-  integration.
-- [git-bug](https://github.com/git-bug/git-bug) stores bugs in Git objects, not
-  working-tree files, and offers bridges to Jira, GitHub, GitLab, and Launchpad.
-  Its on-disk format is defined in its own specification.
-- [Backlog.md](https://github.com/MrLesk/Backlog.md) stores each task as a
-  Markdown file in a project-local folder and advises editing through its
-  tooling to keep metadata consistent.
-- [MADR](https://adr.github.io/madr/) shows the pattern of YAML Frontmatter
-  (`status`, `date`, participants) plus fixed Markdown sections.
-- [Org mode property drawers](https://orgmode.org/manual/Property-Syntax.html)
-  are an earlier example of per-item key-value metadata in plain text.
-
-Two lifecycle-integration lineages inform the design of the metadata, not its
-encoding:
-
-- [OSLC Change Management 3.0](https://docs.oasis-open-projects.org/oslc-op/cm/v3.0/ps01/change-mgt-spec.html)
-  (OASIS Open Services for Lifecycle Collaboration,
-  [open-services.net](https://open-services.net/)) defines a Change Request
-  resource for defects and enhancement requests. It deprecates the free-text
-  `oslc_cm:status` in favor of `oslc_cm:state`, standard state predicates (such
-  as `oslc_cm:closed` and `oslc_cm:inProgress`) that map server-specific
-  statuses to common meanings, and models relationships as typed links. Workdown
-  borrows the separation of the source's status label from a normalized
-  category. It does not adopt RDF, the OSLC vocabulary, or OSLC conformance.
-- Software Lifecycle Integration (SLI), as described in Tasktop's
-  [architecture whitepaper](https://www.tasktop.com/blog/software-lifecycle-integration-architecture/),
-  uses a common data model of tasks and assets, related by containment (parent
-  and child) and linking, and maps artifacts between systems of record. Workdown
-  borrows the containment vocabulary behind `parent` and `children`. Mapping
-  between systems is out of scope: Workdown is a one-way snapshot.
-
-Workdown differs in being one-way and lossy: it does not keep a store, does not
-round-trip, and discloses only an allowlist (see the Explore profile). Its
-`work_status.category` follows the convention of Jira's status categories
-(`todo`, `in_progress`, `done`); additional states such as `blocked` or
-`canceled` are not defined. Issue links and typed relationships beyond
-`parent` and `children` are excluded from version 1.
+For the comparison with Threaddown, OKF alignment, and prior art, see the
+[format rationale](design-history/workdown-format-rationale.md).
 
 ## Document structure
 
@@ -223,8 +112,8 @@ and round-trip editing rules do not apply; a tool that edits a document and
 re-emits it does not thereby produce a conformant Workdown document, and the
 source system remains authoritative. The section name `## Comments` is reserved
 for a possible future comments section and is not permitted in version 1. A
-discussion-style comment record belongs to [Threaddown](threaddown.md), not to
-the core work-item format.
+discussion-style comment record belongs to
+[Threaddown](design-history/threaddown.md), not to the core format.
 
 ### Extension
 
@@ -255,7 +144,6 @@ sprint name, out of the core while letting a profile carry it.
   identity from one. Unsupported `format_version` is still rejected.
 - **Versioning.** Adopting an extension field in a profile does not change
   `format_version`. A core change does.
-
 
 ### Identity and dates
 
@@ -349,7 +237,7 @@ or disclosed. Malformed required document/text/container shapes fail the export.
 | `link` mark | Explicit label only; HTTP(S), explicit `mailto:`, or relative destination resolved against the source-site origin. Reject controls/whitespace and embedded credentials. Encode Markdown destination delimiters and pipes. |
 | `mention` | Supplied `attrs.text` only, escaped; missing display text uses the unsupported marker. |
 | `bulletList`, `orderedList`, `listItem` | Nested Markdown lists; ordered lists retain a nonnegative integer start, default 1. |
-| `blockquote` | Prefix each contained line with `> `; retain block separation. |
+| `blockquote` | Prefix each contained line with `>` and a space; retain block separation. |
 | `codeBlock` | Backtick fence of at least three, longer than every source backtick run; preserve code text and Unicode after LF normalization. Retain only a language token containing letters, digits, `_`, `+`, or `-`. |
 | `table`, `tableRow`, `tableHeader`, `tableCell` | Rectangular pipe table without merged cells. Use the first all-header row as its header, otherwise add an empty header. Paragraphs/headings in cells become inline spans separated by spaces; escape literal pipes, including inline code pipes. |
 | `rule` | Markdown thematic break `---`. |
@@ -380,11 +268,46 @@ and which ones qualify is a profile decision, not a format-level assumption.
 
 ## Source profiles
 
-Source-specific content rules and identity construction are documented in
-companion files. Source-profile approval and implementation readiness are
-separate from approval of this core format and are recorded in each profile.
+A profile supplies source identity, readable fields, eligibility, and disclosure
+policy. Format validation is not authorization. The current exporter in
+[`src/workdown/`](../src/workdown/) implements only `jira-epic` through the
+[Jira adapter](../src/adapters/jira/); it is not a source-neutral API.
 
-- [Jira mapping research and profile](workdown-jira.md)
+### Jira Epic profile
+
+| Semantic content | Jira mapping | Workdown location |
+| --- | --- | --- |
+| Source identity and URL | Installation cloud ID, immutable issue ID, current key and canonical browse URL | `source_id`, `key`, `resource` |
+| Summary and type | `summary`, `issuetype.name` | `title`, `work_type` |
+| Description | `description` ADF | Description section |
+| Workflow state | `status.name`, supported Jira status category | `work_status` |
+| Resolution and priority | `resolution.name`, `priority.name` | `resolution`, `priority` |
+| Labels | `labels` | `tags` |
+| Source timestamps | `created`, `updated` | `created_at`, `updated_at` |
+| Planned dates | Semantic Start date, system `duedate` | `start_date`, `due_date` |
+| Direct child summaries | Parent relationship and the child-record allowlist | `children` and Children table |
+
+- A primary item must be an eligible readable Epic without issue-level security.
+  The profile emits neither `parent` nor extensions. Non-allowlisted fields
+  (including comments, attachments, people, links, and arbitrary custom fields)
+  are not copied. Text in allowed fields is not redacted. See
+  [ADR 0002](adr/0002-workdown-disclosure-boundary.md).
+- The source ARI uses trusted installation cloud ID and immutable numeric
+  issue ID. Keys and URLs can change without changing identity. Treat an ARI
+  as opaque in consumers. Numeric ID stability on same-site project moves
+  is an accepted premise, not a live move experiment.
+- Resolve Start date through a unique compatible `stableId`, then validate the
+  exact resolved field in the issue's project. Do not match by display name,
+  substitute Target start, or hard-code field IDs. Omit a known absent optional
+  value; do not infer absence from an incomplete or ambiguous result.
+- Use the system `parent` relationship for readable, eligible direct children,
+  including completed ones. Do not recurse or fall back to Epic Link. Exclude
+  secured children without disclosing their presence. Require complete paging
+  and sort child records by immutable native issue ID. Fail the whole candidate
+  rather than silently truncating or proceeding after an uncertain required read.
+
+See the [Jira export evidence](evidence/jira-export.md) for implementation gates
+and what was actually checked on an installed site.
 
 ## Complete example
 
@@ -466,8 +389,8 @@ All Workdown producers MUST verify:
   bytes.
 - **Safe text handling:** Headings, mentions, unsafe links, media, and
   unsupported source nodes are handled as specified. Raw HTML is never emitted.
-- **Extension discipline:** Unadopted extension fields are never emitted; adopted
-  fields sort deterministically. Consumers ignore unknown namespaces.
+- **Extension discipline:** Emit only extensions adopted by the profile. Sort
+  their fields deterministically. Consumers ignore unknown namespaces.
 - **Validation and limits:** Unknown format versions, invalid timestamps,
   duplicate identities, and size-limit violations are rejected without silent
   truncation.
@@ -482,71 +405,27 @@ Markdown, and its final newline, not JavaScript string length or source text.
 Excluded children do not consume the child allowance or alter its outcome.
 These are application-profile policies, not universal Workdown format limits.
 
-Rationale and official sources (consulted 2026-11-18):
+The [platform limits review](evidence/platform-limits.md) explains the
+headroom behind these caps. They are not documented Teamwork Graph limits,
+and local storage sizing does not establish worst-case installed behavior.
+See [Publication](publication.md) for the ingestion contract and its evidence.
 
-- [Forge invocation limits](https://developer.atlassian.com/platform/forge/limits-invocation/)
-  document a 5 MB invocation payload ceiling;
-  [web trigger events](https://developer.atlassian.com/platform/forge/events-reference/web-trigger/)
-  explain that serialized request/response metadata also consumes the function
-  payload allowance. The conservative 256 KiB document cap leaves headroom for
-  JSON-RPC and nested webtrigger JSON escaping. It is an application choice
-  below that ceiling, not a documented TWG text-size allowance or a storage
-  capacity claim.
-- [TWG connector rate limits](https://developer.atlassian.com/platform/teamwork-graph/rate-limits/)
-  allow 100 objects per `setObject` request. Use 100 as a conservative initial
-  child-work budget, independently of Jira pagination and the byte cap. Child
-  summaries are embedded in one document, not individual TWG objects: that
-  batch limit does **not** impose an actual 100-child ingestion restriction.
+## Reuse question
 
-Both values remain provisional for operational capacity. The
-[2026-11-20 platform boundary review](workdown-platform-boundaries.md) supports
-keeping them unchanged based on storage and invocation-envelope sizing. Normal
-deployed TWG ingestion is verified, but acceptance at the byte cap and worst-case
-cloud runtime are not. No numeric TWG text-size ceiling was found in the consulted
-references. The child cap does not bound metadata/child pagination or the total
-egress/time budget; that app-controlled risk is recorded separately in the review.
-Async events must carry references rather than assuming that a full document fits
-their separate event payload limits.
+- **Share the format only:** a consumer can use the schema and sample documents
+  without taking a runtime dependency. The [Frontmatter schema][schema] is
+  generated into runtime validators. Text structure and metadata/body
+  consistency need separate tests; the schema alone is insufficient.
+- **Evaluate a codec or validator:** [`workdown-validation.ts`][validator] is
+  closer to a reusable seam than the exporter, but check profile assumptions
+  and dependency direction first. Compare canonical byte fixtures, malformed
+  text and safe Markdown expectations, metadata ordering, and version handling
+  across at least one other writer or reader before extracting.
+- **Keep Jira export in the app unless a second exporter needs the same policy.**
+  The current code binds Jira field resolution, authority and disclosure limits
+  to rendering. A normalized work-item input is a possible interface, not an
+  API that exists. A shared formatter must not choose the sharing principal,
+  tenant, eligible fields, refresh behavior, or Destination audience.
 
-Limit errors contain only their stable code/message and no document, source
-values, counts, or diagnostics. Other incomplete or invalid candidates also
-fail whole. Repeating an unchanged successful export yields identical canonical
-bytes; no hash, retry timestamp, or new revision field is required. Storage and
-retention of the previous successful document on failure belong to the Exchange and document-storage work.
-
-Source-specific test suites, fixtures, and acceptance gates are documented in
-companion profiles; see [Source profiles](#source-profiles).
-
-### Ingestion evidence and accepted scope — 2026-11-20
-
-The destination adapter submits the full canonical Workdown, including
-Frontmatter, as `atlassian:document` content with `mimeType: text/plain`.
-Development-installation ingestion acknowledgment and Publication status were
-verified on 2026-11-19. Status advances only after a matching accepted-object
-acknowledgment with no rejections; retained bytes remain readable when ingestion
-fails. Local tests cover rejection, mismatched identity, and concurrent updates.
-
-The user found the Epic Workdown through Rovo Search with Type: Document,
-including searches for parent-body phrases, a configured Start date value, and
-included child-title words. On 2026-11-20 the user accepted acknowledgment and
-Search discovery as sufficient ingestion evidence. Additional Search feature
-characterization, exact downstream byte/Frontmatter readback, standalone coverage,
-and measured indexing latency are not Publication completion gates. No Markdown
-rendering, structured Frontmatter indexing, indexing-time guarantee, or exact
-TWG byte retention is claimed.
-
-There is no destination-local viewer in this backend slice; the Search result
-currently links to the source Epic. This is a provisional navigation limitation,
-not proof of source-independent viewing or viewer HTML/link safety. A future
-viewer must still satisfy this specification's untrusted-content requirements;
-building it is not required to complete Publication. Deletion API characterization
-and object mapping were explicitly deferred to later withdrawal work on 2026-11-20;
-withdrawal is not implemented or verified by Publication.
-
-The 256 KiB document and 100-child limits remain unchanged and provisional for
-operational capacity after the
-[Forge/TWG boundary review](workdown-platform-boundaries.md). Local storage
-round-trip tests cover the byte bound;
-no new worst-case cloud payload test is implied. See
-[Publication implementation and verification](workdown-publication-verification.md)
-for the permission review, evidence boundaries, and limits findings.
+[schema]: ../src/workdown/workdown-frontmatter.schema.json
+[validator]: ../src/workdown/workdown-validation.ts

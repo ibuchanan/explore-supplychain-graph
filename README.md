@@ -24,7 +24,7 @@ It is not a complete cross-site supply-chain integration.
   Publication test passes, and manual Rovo Search checks find the Workdown
   using parent-description text, a Start date value, and included child-title
   words. See [what Search can do][search-guide] and the
-  [verification record](specs/workdown-publication-verification.md).
+  [verification record](specs/evidence/publication.md).
 - **Refresh policy:** only updates to the shared Epic itself trigger automatic
   republishing. Child creation, edits, deletion, and reparenting do not trigger
   refresh. Children are snapshots refreshed on the next Epic update or an
@@ -102,17 +102,24 @@ through the disconnected connector.
 
 ## Documentation
 
+- [Why Supplychain Graph shares work packages][explanation]: the problem,
+  design trade-offs, trust boundaries, and what Explore has verified.
+- [Publish your first Workdown][first-workdown]: single-site tutorial from
+  an approved Epic to retention, Publication, and Rovo Search.
 - [Demo flow][demo-runbook]: presenter runbook for the current
   local rehearsal and the proposed two-site pilot, with separate evidence gates.
-- [End-user acceptance checklist][acceptance-checklist]:
-  repeatable checks, expected outcomes, evidence, feedback, and pilot decisions.
+- [Evaluate a shared Workdown on one development site][acceptance-checklist]:
+  repeatable content, visibility, and usability checks for loopback.
+- [Evaluate a two-site Workdown pilot][pilot-checklist]: separate acceptance
+  gates for remote delivery and Destination-owned Automation.
 - [Development guide](DEVELOPMENT.md): edit/check loop, contracts, authentication,
   cloud-test boundaries, and troubleshooting.
 - [Admin connection guide][connector-setup]: create and verify UI setup.
 - [JSON-RPC contract](src/rpc/openrpc.json): supported Commands and internal
   `publication.published` notification (`x-notifications`), not Forge App Events.
-- [Workdown specification](specs/workdown-spec.md) and
-  [glossary](GLOSSARY.md): document format and domain vocabulary.
+- [Package specifications](specs/README.md): source ownership, current
+  contracts, evidence, and options to evaluate for library reuse.
+- [Glossary](GLOSSARY.md): domain vocabulary.
 
 ## Contributing and security
 
@@ -124,9 +131,12 @@ follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities using
 
 Apache License 2.0. See [LICENSE](LICENSE).
 
+[explanation]: docs/explanation/why-supplychain-graph-shares-work-packages.md
+[first-workdown]: docs/tutorials/publish-your-first-workdown.md
+[pilot-checklist]: docs/how-to/evaluate-a-two-site-workdown-pilot.md
 [search-guide]: docs/how-to/find-a-published-workdown-in-rovo-search.md
 [connector-setup]: docs/how-to/create-the-workdown-connector-connection.md
 [demo-runbook]: docs/tutorials/demo-a-shared-epic-in-development.md
 [acceptance-checklist]: docs/how-to/evaluate-a-shared-workdown-artifact.md
-[peer-delivery]: specs/workdown-peer-delivery.md
-[automation]: specs/workdown-publication-verification.md#destination-automation-webhook--2026-12-03
+[peer-delivery]: specs/peer-connection.md
+[automation]: specs/evidence/publication.md#destination-automation-webhook--2026-12-03

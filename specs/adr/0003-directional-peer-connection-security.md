@@ -354,7 +354,7 @@ release gate. No real bundles or endpoints belong in verification notes.
 
 ## References
 
-- [Overall specification](../supplychain-graph.md)
+- [Peer Connection](../peer-connection.md)
 - [Destination visibility](0001-unrestricted-destination-visibility.md)
 - [Development invocation and credentials](../../DEVELOPMENT.md)
 - [Forge web triggers and authentication](https://developer.atlassian.com/platform/forge/runtime-reference/web-trigger/)

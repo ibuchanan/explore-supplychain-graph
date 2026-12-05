@@ -10,7 +10,7 @@ not a claim that document ingestion currently succeeds.
 developer has found the Workdown through manual Rovo Search checks. Creating a
 connection or seeing **Connected** alone still proves neither result. Follow
 the [manual Search guide][search-guide] after publication and the
-[verification record](../../specs/workdown-publication-verification.md)
+[verification record](../../specs/evidence/publication.md)
 for the evidence and remaining limitations.
 
 ## Before you start

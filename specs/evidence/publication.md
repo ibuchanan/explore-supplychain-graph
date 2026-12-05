@@ -1,5 +1,8 @@
 # Publication implementation and verification
 
+This record preserves earlier decisions or dated observations. For current
+behavior, see the [package specification](../publication.md).
+
 <!-- cspell:words openrpc reingesting workdown Workdown Frontmatter -->
 <!-- cspell:words readback devb stargate webtrigger Rovo -->
 
@@ -26,11 +29,17 @@ the actual sequence. Live Automation delivery remains to be verified.
 ## Native retry implementation — 2026-11-20
 
 The local implementation now adds safe stage progress and Forge-native retries;
-see [the current retry specification](workdown-retries.md). This supersedes the
-historical statements below that no failure enum exists and automatic scheduling
+see [the current retry specification](../exchange.md#retries-and-status). This
+supersedes the historical statements that no failure enum exists and scheduling
 is unimplemented. Unchanged starts no longer bypass retry backoff, and an empty
 notification dispatcher reports disabled. Existing cloud evidence below predates
 these changes and does not verify the new consumer or status fields.
+
+On 2026-12-03, the user accepted local Command, consumer, and storage evidence
+for retries without installed verification. Cloud queue timing, authorization
+under the retained principal, transient recovery, and exhaustion reported by
+status Commands were not verified. This closure did not authorize live faults
+or deployment.
 
 ## Current evidence
 
@@ -308,7 +317,7 @@ performed or authorized by that deferral. Real peer delivery remains
 disabled/unverified.
 
 The Forge/TWG limits and quotas review is now documented in
-[Workdown platform boundaries](workdown-platform-boundaries.md). It keeps the
+[Workdown platform boundaries](platform-limits.md). It keeps the
 current byte/child caps unchanged provisionally, distinguishes billable allowances
 from hard limits, and identifies the missing invocation-wide request/deadline
 budget and storage amplification. This is not a cloud capacity test or a runtime
@@ -431,4 +440,4 @@ erasure, revocation, or two-site convergence.
   five operations; local round-trip coverage reaches the 256 KiB UTF-8 app cap.
   This does not establish a TWG content-text limit.
 
-[search-guide]: ../docs/how-to/find-a-published-workdown-in-rovo-search.md
+[search-guide]: ../../docs/how-to/find-a-published-workdown-in-rovo-search.md

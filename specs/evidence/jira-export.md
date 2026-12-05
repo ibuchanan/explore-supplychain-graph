@@ -1,13 +1,16 @@
 # Workdown Jira mapping and profile
 
+This record preserves earlier decisions or dated observations. For current
+behavior, see the [package specification](../workdown-spec.md#jira-epic-profile).
+
 This document contains Jira-specific profile rules, identity construction, and
-implementation research extracted from [workdown-spec.md](workdown-spec.md). The
+implementation research extracted from [workdown-spec.md](../workdown-spec.md). The
 Explore Jira Epic profile's disclosure allowlist and child-inclusion rules were
 approved on 2026-11-15 by Ian Buchanan; approval and implementation readiness are
-documented separately. See [ADR 0002](adr/0002-workdown-disclosure-boundary.md)
+documented separately. See [ADR 0002](../adr/0002-workdown-disclosure-boundary.md)
 for the disclosure decision, [Event and ingestion implementation
 gates](#event-and-ingestion-implementation-gates) for research findings, and
-[workdown-spec.md](workdown-spec.md) for the core format. Remaining
+[workdown-spec.md](../workdown-spec.md) for the core format. Remaining
 implementation gates and field-mapping resolution are documented below as
 research findings, distinct from the approved profile. Approval does not satisfy
 the implementation gates or settle the byte and child-count numeric limits,
@@ -391,7 +394,7 @@ installed integration rerun remain pending approval.
 The Jira profile adopts no extension fields in this draft. Candidates
 such as sprint or story points need explicit disclosure approval first, with the
 same rigor as core-field additions. Adoption in a profile does not change
-`format_version` in the [core specification](workdown-spec.md). If an extension
+`format_version` in the [core specification](../workdown-spec.md). If an extension
 field is adopted in a future revision, it MUST be listed here with its meaning,
 source field, and type; use semantic names and never emit Jira field identifiers
 such as `customfield_10042` as keys.
@@ -476,7 +479,7 @@ restrictions do not relax ADR 0002 or declare every classic project verified.
 
 **Republish-on-change local implementation (2026-11-20):** principal retention and offline
 user reads are now implemented, with installed verification still pending. See
-[Jira product event intake](workdown-jira-events.md) for routing, explicit
+[Jira product event intake](jira-events.md) for routing, explicit
 freshness limitations, scope review, and remaining approval-gated checks. This
 supersedes the historical statement below that no principal is persisted.
 
@@ -631,7 +634,7 @@ and is checked with the public document validator.
 The approved `workdown.export` contract adds non-retryable
 `document-too-large` (-32008) and `too-many-children` (-32009). The provisional
 caps and platform-source rationale are recorded in
-[the format specification](workdown-spec.md#provisional-explore-export-limits):
+[the format specification](../workdown-spec.md#provisional-explore-export-limits):
 262144 canonical UTF-8 bytes and 100 eligible direct children, inclusive.
 Only eligible children consume the count allowance, accumulated across pages;
 secured children remain silently excluded. The reader stops with failure as
@@ -713,7 +716,7 @@ verified Epic Workdown discovery through Rovo Search on 2026-11-19. On 2026-11-2
 the user accepted this ingestion evidence without further Search feature or exact
 Frontmatter-readback characterization. Do not infer Markdown rendering, structured
 YAML indexing, or byte-preserving TWG readback. See the
-[accepted ingestion scope](workdown-spec.md#ingestion-evidence-and-accepted-scope--2026-11-20).
+[accepted ingestion scope](publication.md#accepted-closure-scope--2026-11-20).
 A destination-local viewer remains absent and is not Publication work; the current
 Search URL points to the source Epic. Source-independent viewing is not established.
 When a viewer is added, use a destination-local read URL and preserve `resource`

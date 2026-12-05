@@ -1,5 +1,8 @@
 # Workdown platform boundaries
 
+This record preserves earlier decisions or dated observations. For current
+behavior, see the [package specification](../README.md).
+
 <!-- cspell:words Workdown webtrigger multibyte uncontended readback -->
 
 Reviewed 2026-11-20 against current official documentation and the local

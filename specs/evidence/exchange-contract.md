@@ -1,7 +1,10 @@
 # Exchange Commands
 
+This record preserves earlier decisions or dated observations. For current
+behavior, see the [package specification](../exchange.md).
+
 The user approved the singular method names and contract on 2026-11-19.
-The binding declaration is now [`src/rpc/openrpc.json`](../src/rpc/openrpc.json).
+The binding declaration is now [`src/rpc/openrpc.json`](../../src/rpc/openrpc.json).
 The former draft JSON has been removed; this document records implementation
 choices and evidence, not another contract source.
 

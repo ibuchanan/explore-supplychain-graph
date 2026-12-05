@@ -1,12 +1,12 @@
 # Workdown — Scope and Decision Outline
 
-Status: agreed scope; see the approved [Workdown specification](workdown-spec.md) for the format.
+Status: agreed scope; see the approved [Workdown specification](../workdown-spec.md) for the format.
 
-The [Workdown specification](workdown-spec.md) builds on
+The [Workdown specification](../workdown-spec.md) builds on
 [Threaddown](threaddown.md). It defines a reusable work-item format with
 platform-specific profiles. The Explore Jira Epic profile's disclosure allowlist
 and child-inclusion rules were approved on 2026-11-15, as documented in
-[workdown-jira.md](workdown-jira.md). This outline records the earlier agreed scope.
+[workdown-jira.md](../evidence/jira-export.md). This outline records the earlier agreed scope.
 
 ## Problem Statement
 
@@ -65,4 +65,4 @@ Define Workdown as Markdown with Frontmatter designed for work items. Supplychai
 
 ## Further Notes
 
-Resolve the open decisions through a focused Workdown design session. Do not treat this outline as authorization to invent format details during implementation. The [overall Explore specification](supplychain-graph.md) governs Exchange lifecycle, identity, sequencing, storage, and delivery.
+Resolve the open decisions through a focused Workdown design session. Do not treat this outline as authorization to invent format details during implementation. The [overall Explore specification](project-scope.md) governs Exchange lifecycle, identity, sequencing, storage, and delivery.

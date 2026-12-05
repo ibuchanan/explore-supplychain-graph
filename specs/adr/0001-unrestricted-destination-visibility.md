@@ -34,6 +34,6 @@ Describe the audience clearly when enabling sharing. Treat unrestricted access a
 
 ## Related
 
-- [Overall specification](../supplychain-graph.md)
-- [Workdown scope](../workdown.md)
+- [Publication](../publication.md)
+- [Workdown scope](../design-history/workdown-scope.md)
 - [Domain glossary](../../GLOSSARY.md)

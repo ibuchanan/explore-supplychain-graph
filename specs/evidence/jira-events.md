@@ -1,5 +1,8 @@
 # Jira product event intake
 
+This record preserves earlier decisions or dated observations. For current
+behavior, see the [package specification](../exchange.md#refresh).
+
 ## Current policy — Epic-only update reasons (2026-11-20)
 
 The user explicitly chose to ignore child-only changes as reasons to update an

@@ -301,8 +301,8 @@ A single-topic export (`threaddown topic`) writes to an explicit `--output`
 path; a category export (`threaddown category`) writes these files into a
 per-category directory, so the directory name carries the category and the
 filename carries the id and title. The naming rule is defined in
-[`threaddown.cli.topic_filename`](../src/threaddown/cli.py), and the cross-tool
-data layout is documented in [CONVENTIONS.md](../../../CONVENTIONS.md).
+`threaddown.cli.topic_filename`, and the cross-tool data layout is documented
+in `CONVENTIONS.md`. Both refer to the original project, not this repository.
 
 ### Error Handling
 

@@ -1,5 +1,8 @@
 # UI Specification: Demonstration UI for Supplychain Graph Logs
 
+This record preserves earlier decisions or dated observations. For current
+behavior, see the [package specification](../logging.md).
+
 **Status:** Ticket 41 closed on 2026-12-03. The user approved the UI spec
 on 2026-11-23; the implementation is in `1e81455`.
 

@@ -1,11 +1,21 @@
-# Authenticated Workdown delivery
+# Peer Connection and authenticated delivery
+
+<!-- cspell:words Workdown -->
+
+[`src/peer-connection/`](../src/peer-connection/) implements Connection
+Commands, persistence, cursors, and wire helpers. [`src/peer-handshake.ts`](../src/peer-handshake.ts)
+composes the lifecycle and transport. [ADR 0003](adr/0003-directional-peer-connection-security.md)
+is the authority for trust and audit. Each side administers its own lifecycle;
+reverse sharing requires a distinct Connection.
+
+## Delivery
 
 A real Exchange sends initial and updated Workdown from the Source to a ready
 Destination using the pinned Forge peer trigger and the operational credential
 for that Peer Connection. The public Command shapes are unchanged. Destination
 readers use local Jira authentication and never contact the Source. A local
 revocation blocks reads immediately; removal from app storage and TWG is
-separate [withdrawal work](workdown-withdrawal.md).
+separate [withdrawal](exchange.md#withdrawal).
 
 ## Retention and Publication
 
@@ -37,3 +47,12 @@ Local tests use synthetic peer identities, Forge adapters, and TWG responses.
 They do not establish installed transaction, queue, endpoint binding, or TWG
 behavior. Actual remote transfer needs separate approval and a targeted
 verification of both installation bindings and the scoped TWG acknowledgment.
+
+## Reuse question
+
+A signing, claim, or receipt helper is not a reusable trust policy by itself.
+Keep the current protocol local unless a second caller needs the same trust
+and versioning model. Any proposed primitive needs independent tests for
+installation/endpoint binding, replay rejection, credential separation,
+revocation races, and receipt semantics. A Forge-specific transport or
+storage adapter could be evaluated separately from lifecycle authority.

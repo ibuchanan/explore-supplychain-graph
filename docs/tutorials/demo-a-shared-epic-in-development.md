@@ -3,7 +3,9 @@
 <!-- cspell:words Workdown workdown Schaeffler Rovo Frontmatter -->
 
 **Status:** Proposed facilitator runbook. Not an execution record.
-Use with the [end-user test checklist][acceptance-checklist].
+Use the [single-site checklist][acceptance-checklist] for Mode A and the
+[two-site pilot checklist][pilot-checklist] for Mode B. For a learner-led
+first run, see [Publish your first Workdown][tutorial].
 
 ## Purpose and success claim
 
@@ -277,8 +279,8 @@ credible. This is not approval of cross-site or automation acceptance.
 both teams, remote content is useful and appropriately bounded, automation
 creates useful local work with usable traceability, and responsibilities are
 agreed. Any failed or blocked mandatory criterion means address that gap before
-expanding. Use the checklist to record the decision and owner, not just a demo
-impression.
+expanding. Use the [pilot checklist][pilot-checklist] to record the decision
+and owner, not just a demo impression.
 
 | Failure                                    | First owner                               | Immediate response                                                                              |
 | ------------------------------------------ | ----------------------------------------- | ----------------------------------------------------------------------------------------------- |
@@ -299,5 +301,7 @@ separate cleanup approval and verify its actual effects.
 [acceptance-checklist]: ../how-to/evaluate-a-shared-workdown-artifact.md
 [connector-setup]: ../how-to/create-the-workdown-connector-connection.md
 [search-guide]: ../how-to/find-a-published-workdown-in-rovo-search.md
-[peer-delivery]: ../../specs/workdown-peer-delivery.md
-[automation]: ../../specs/workdown-publication-verification.md#destination-automation-webhook--2026-12-03
+[peer-delivery]: ../../specs/peer-connection.md
+[automation]: ../../specs/evidence/publication.md#destination-automation-webhook--2026-12-03
+[pilot-checklist]: ../how-to/evaluate-a-two-site-workdown-pilot.md
+[tutorial]: publish-your-first-workdown.md

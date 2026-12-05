@@ -383,7 +383,7 @@ checks to make a test pass.
 ## Verify native retry changes
 
 Retry policy and evidence limits are specified in
-[Native retries and safe status](specs/workdown-retries.md). The
+[Native retries and safe status](specs/exchange.md#retries-and-status). The
 `workdown-retries` consumer invokes `retry-trigger.onRetry`; it resolves the
 retained sharing principal and delegates to the shared Exchange consumer.
 `exchange.status` reads source delivery progress; `publication.status` adds
@@ -429,20 +429,16 @@ checks. Do not introduce an authentication bypass or test-only public Command.
 - `src/rpc/openrpc.json`, `scripts/`, `src/rpc/generated/`: RPC contract source, generation,
   and generated runtime artifacts.
 - `test/`: local tests, opt-in deployed checks, and public example scenarios.
-- `docs/`: admin and learning guides. `specs/`: design decisions and evidence.
-- [Jira export specification](specs/workdown-jira.md): historical export gates,
-  including Start date compatibility and cloud evidence.
-- [Exchange contract review](specs/workdown-exchange-contract-review.md) and
-  [Publication evidence](specs/workdown-publication-verification.md): current
-  boundaries, limitations, and platform verification still outstanding.
+- `docs/`: admin and learning guides. The [package specs](specs/README.md)
+  map current contracts to source, with separate design and verification records.
 
 Ticket-era anonymous discovery examples and obsolete setup instructions are
 not the supported workflow. Consult Git history for those earlier guide
 versions; do not reuse their unauthenticated invocation or no-storage claims.
 
 [connector-setup]: docs/how-to/create-the-workdown-connector-connection.md
-[peer-delivery]: specs/workdown-peer-delivery.md
-[publication-verification]: specs/workdown-publication-verification.md#publication-and-rovo-search-verified--2026-11-19
+[peer-delivery]: specs/peer-connection.md
+[publication-verification]: specs/evidence/publication.md#publication-and-rovo-search-verified--2026-11-19
 [fence-rider]: https://github.com/ibuchanan/ranch-rig-fence-rider
 [installation]: https://github.com/ibuchanan/ranch-rig-fence-rider/blob/main/docs/how-to/installation.md
 [forge-setup]: https://developer.atlassian.com/platform/forge/getting-started/
