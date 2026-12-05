@@ -48,6 +48,10 @@ modules:
       function: jira-change
       events:
         - avi:jira:updated:issue
+      filter:
+        # Prevent feedback if this app starts writing Jira issues.
+        ignoreSelf: true
+        # No expression: matching registered subjects requires a KVS lookup in the handler.
   consumer:
     - key: workdown-retry-consumer
       queue: workdown-retries
@@ -78,6 +82,11 @@ permissions:
     read:object:jira: {}
     delete:object:jira: {}
     read:jira-work:
+      # Accepted risk: background republication needs Jira reads without an active session.
+      # Only this read scope permits impersonation. The trigger uses the stored sharing
+      # principal, never the event actor, and rechecks Project Admin and issue access
+      # before republication. Denied reads do not fall back to app access.
+      # ast-grep-ignore: review-privileged-manifest-capabilities
       allowImpersonation: true
   external:
     fetch:

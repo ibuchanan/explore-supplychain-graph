@@ -1,5 +1,5 @@
 import ForgeReconciler, { Tab, TabList, TabPanel, Tabs } from "@forge/react";
-import { useState } from "react";
+import React, { useState } from "react";
 import { ConnectionWizard } from "./connection-wizard";
 import { LogViewer } from "./log-viewer";
 
@@ -17,4 +17,8 @@ function WorkdownAdmin() {
   );
 }
 
-ForgeReconciler.render(<WorkdownAdmin />);
+ForgeReconciler.render(
+  <React.StrictMode>
+    <WorkdownAdmin />
+  </React.StrictMode>,
+);
