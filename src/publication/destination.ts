@@ -79,7 +79,7 @@ function destinationPolicies(
         sequence: number,
       ): Promise<StageOutcome> =>
         deps.notificationEnabled === false || !deps.notify
-          ? Promise.resolve(ok("disabled"))
+          ? Promise.resolve(ok("disabled" as const))
           : deps.notify({
               jsonrpc: "2.0",
               method: "publication.published",
