@@ -271,9 +271,9 @@ and which ones qualify is a profile decision, not a format-level assumption.
 A profile supplies source identity, readable fields, eligibility, and disclosure
 policy. Format validation is not authorization. The current exporter in
 [`src/workdown/`](../src/workdown/) implements `jira-epic`, `jira-bug`,
-`jira-test`, and `jira-test-set` through the [Jira adapter](../src/adapters/jira/);
-it is not a source-neutral
-API. Only `jira-epic` is eligible for Exchange and Jira-triggered refresh.
+`jira-test`, `jira-test-set`, and `jira-test-plan` through the
+[Jira adapter](../src/adapters/jira/); it is not a source-neutral API. Only
+`jira-epic` is eligible for Exchange and Jira-triggered refresh.
 
 ### Jira Epic profile
 
@@ -375,6 +375,24 @@ Xray Test Set issue-type IDs (strings). It uses the same configuration format
 and verification process as the Xray Test profile, but never falls back to
 `WORKDOWN_XRAY_TEST_TYPE_IDS`. Without a valid pin for the source site, the
 profile refuses export; a same-named issue type with a different ID is refused.
+
+### Xray Test Plan profile
+
+`workdown.export` accepts `jira-test-plan` with a Jira issue key or ID and
+returns one read-only Workdown v1 snapshot with `work_type: Test Plan`. It uses
+the Bug profile's field allowlist, description rendering, caller authorization,
+and fail-closed eligibility rules. It does not read or export subtasks, Tests,
+Test Executions, or their IDs. Fields such as assignee, due date, Sprint, and
+attachments are not allowlisted. Exchange and Jira-triggered refresh stay
+Epic-only.
+
+The Jira issue must be named `Test Plan` at hierarchy level `0` and must not be
+a subtask. Set `WORKDOWN_XRAY_TEST_PLAN_TYPE_IDS` in the Forge deployment
+environment to a JSON object mapping Jira cloud IDs to separately verified
+Xray Test Plan issue-type IDs (strings). It uses the Xray Test profile's
+verification process but does not fall back to another profile's pin. Without
+a valid pin for the source site, the profile refuses export; a same-named issue
+type with a different ID is refused.
 
 ## Complete example
 

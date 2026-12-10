@@ -218,6 +218,7 @@ const standaloneTypes = {
   "jira-bug": "Bug",
   "jira-test": "Test",
   "jira-test-set": "Test Set",
+  "jira-test-plan": "Test Plan",
 } as const;
 
 type StandaloneType = NonNullable<
@@ -251,14 +252,17 @@ function isJiraId(value: unknown): value is string {
   return typeof value === "string" && /^\d+$/.test(value);
 }
 
+const testTypeIdEnv = {
+  Test: "WORKDOWN_XRAY_TEST_TYPE_IDS",
+  "Test Set": "WORKDOWN_XRAY_TEST_SET_TYPE_IDS",
+  "Test Plan": "WORKDOWN_XRAY_TEST_PLAN_TYPE_IDS",
+} as const satisfies Record<Exclude<StandaloneType, "Bug">, string>;
+
 function configuredTestTypeId(
   cloudId: string,
-  type: "Test" | "Test Set",
+  type: keyof typeof testTypeIdEnv,
 ): string | undefined {
-  const configured =
-    type === "Test Set"
-      ? process.env["WORKDOWN_XRAY_TEST_SET_TYPE_IDS"]
-      : process.env["WORKDOWN_XRAY_TEST_TYPE_IDS"];
+  const configured = process.env[testTypeIdEnv[type]];
   if (!configured) return undefined;
   try {
     const ids: unknown = JSON.parse(configured);
