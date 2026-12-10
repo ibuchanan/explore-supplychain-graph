@@ -4,6 +4,7 @@ import { checkJiraDeadline } from "../adapters/jira/jira-budget";
 import type { HandlerMap } from "../rpc/generated/contract";
 import { resolveStartDate } from "./start-date";
 import {
+  type Child,
   childLines,
   childrenTable,
   escapeMarkdown,
@@ -19,7 +20,7 @@ type Epic = {
   fields: {
     summary: string;
     updated: string;
-    issuetype: { name: string; hierarchyLevel: number };
+    issuetype: { name: string; hierarchyLevel: number; subtask?: boolean };
     description: unknown;
     security?: unknown;
     project?: { simplified?: unknown; id?: unknown } | null;
@@ -86,7 +87,10 @@ function validScalars(fields: Epic["fields"]): boolean {
   return !category || isNonblank(category.key);
 }
 
-function scalarFields(fields: Epic["fields"]): string[] {
+type ScalarFields = Pick<Epic["fields"], ScalarField>;
+type ScalarField = "status" | "priority" | "resolution" | "labels" | "created";
+
+function scalarFields(fields: ScalarFields): string[] {
   const result: string[] = [];
   if (fields.status?.name.trim()) {
     result.push("work_status:", `  name: ${quote(fields.status.name)}`);
@@ -204,7 +208,44 @@ const eligibilityRules: readonly EligibilityRule[] = [
   [(fields) => !validScalars(fields), "field-unreadable"],
 ];
 
-function decodeEpic(body: unknown): Result<Epic, ReadFailure> {
+function bugTypeFailure(type: Epic["fields"]["issuetype"]) {
+  if (!isNonblank(type?.name)) return err("eligibility-undetermined" as const);
+  if (type.name !== "Bug") return err("profile-mismatch" as const);
+  if (
+    !Number.isInteger(type.hierarchyLevel) ||
+    typeof type.subtask !== "boolean"
+  )
+    return err("eligibility-undetermined" as const);
+  if (type.hierarchyLevel !== 0 || type.subtask)
+    return err("profile-mismatch" as const);
+  return undefined;
+}
+
+function checkBug(fields: Epic["fields"]) {
+  const failure = bugTypeFailure(fields.issuetype);
+  if (failure) return failure;
+  if (hasSecurityId(fields.security)) return err("issue-ineligible" as const);
+  if (fields.security !== null || fields.project?.simplified !== false)
+    return err("eligibility-undetermined" as const);
+  return bugFieldsAreReadable(fields)
+    ? ok(undefined)
+    : err("field-unreadable" as const);
+}
+
+function bugFieldsAreReadable({
+  description,
+  status,
+  priority,
+}: Epic["fields"]): boolean {
+  return (
+    description !== undefined &&
+    (status === null ||
+      (hasDisplayName(status) && isNonblank(status?.statusCategory?.key))) &&
+    (priority === null || hasDisplayName(priority))
+  );
+}
+
+function decodeIssue(body: unknown): Result<Epic, ReadFailure> {
   const issue = body as Epic | null;
   return issue?.fields && typeof issue.fields === "object"
     ? ok(issue)
@@ -255,28 +296,37 @@ function sourceFieldsAreReadable({ id, key, fields }: Epic): boolean {
   );
 }
 
+async function readEpicStartDate(context: CommandContext, issue: Epic) {
+  const failedRule = eligibilityRules.find(([reject]) => reject(issue.fields));
+  if (failedRule) return err(failedRule[1]);
+  const mapping = await resolveStartDate(context, issue.fields.project?.id);
+  return mapping.error
+    ? err(mapping.error)
+    : readStartDate(context, issue.id, mapping.id);
+}
+
 export const exportWorkdown: HandlerMap<
   CommandContext,
   string
 >["workdown.export"] = async (params, context) => {
   if (!params.issue.trim()) return err("invalid-params");
+  const isBug = params.profile === "jira-bug";
+  const requestedFields = isBug
+    ? "summary,issuetype,updated,description,status,priority,project,security"
+    : "summary,issuetype,updated,description,status,resolution,priority,labels,created,duedate,project,security";
   const subject = await readJiraJson(
     context,
     () =>
-      `issue/${encodeURIComponent(params.issue)}?fields=summary,issuetype,updated,description,status,resolution,priority,labels,created,duedate,project,security&failFast=true`,
+      `issue/${encodeURIComponent(params.issue)}?fields=${requestedFields}&failFast=true`,
     subjectRead,
-    decodeEpic,
+    decodeIssue,
   );
   if ("error" in subject) return err(subject.error);
   const issue = subject.value;
-  const failedRule = eligibilityRules.find(([reject]) => reject(issue.fields));
-  if (failedRule) return err(failedRule[1]);
-
-  const mapping = await resolveStartDate(context, issue.fields.project?.id);
-  if (mapping.error) return err(mapping.error);
-  const start = await readStartDate(context, issue.id, mapping.id);
+  const start = isBug
+    ? checkBug(issue.fields)
+    : await readEpicStartDate(context, issue);
   if ("error" in start) return err(start.error);
-  const startDate = start.value;
   const site = await readJiraJson(context, "serverInfo", fieldRead, decodeSite);
   if ("error" in site) return err(site.error);
 
@@ -286,21 +336,78 @@ export const exportWorkdown: HandlerMap<
   const { origin } = siteUrl;
   const sourceId = `ari:cloud:jira:${context.installation.cloudId}:issue/${issue.id}`;
   const resource = `${origin}/browse/${encodeURIComponent(issue.key)}`;
-  const title = issue.fields.summary;
   const updated = new Date(issue.fields.updated).toISOString();
   const sourceDate = issue.fields.updated.slice(0, 10);
   if (new Date(sourceDate).toISOString().slice(0, 10) !== sourceDate)
     return err("internal-error");
-  const childrenResult = await readChildren(context, issue.id, origin).catch(
-    () => err("children-unreadable" as const),
-  );
+  const childrenResult = isBug
+    ? ok([])
+    : await readChildren(context, issue.id, origin).catch(() =>
+        err("children-unreadable" as const),
+      );
   if ("error" in childrenResult) return err(childrenResult.error);
   const children = childrenResult.value;
+  const { scalars, dueDate } = disclosureFields(issue.fields, isBug);
   const description = descriptionText(issue.fields.description, origin);
   if ("error" in description) return err("internal-error");
+  const document = renderWorkdown(
+    issue,
+    { sourceId, resource, updated },
+    description.value,
+    scalars,
+    children,
+    start.value,
+    dueDate,
+  );
+  return checkDocumentLimits(document, isBug);
+};
+
+function disclosureFields(fields: Epic["fields"], isBug: boolean) {
+  return isBug
+    ? {
+        scalars: {
+          status: fields.status ?? null,
+          priority: fields.priority ?? null,
+        },
+        dueDate: undefined,
+      }
+    : { scalars: fields, dueDate: fields.duedate };
+}
+
+function checkDocumentLimits(
+  document: string,
+  isBug: boolean,
+): Result<
+  string,
+  "document-too-large" | "field-unreadable" | "children-unreadable"
+> {
+  if (Buffer.byteLength(document, "utf8") > 262144)
+    return err("document-too-large");
+  try {
+    checkJiraDeadline();
+  } catch {
+    return err(isBug ? "field-unreadable" : "children-unreadable");
+  }
+  return ok(document);
+}
+
+function renderWorkdown(
+  issue: Epic,
+  {
+    sourceId,
+    resource,
+    updated,
+  }: { sourceId: string; resource: string; updated: string },
+  description: string,
+  scalars: ScalarFields,
+  children: Child[],
+  startDate: string | undefined,
+  dueDate: string | null | undefined,
+): string {
+  const title = issue.fields.summary;
   const dates = [
     ["start_date", startDate],
-    ["due_date", issue.fields.duedate],
+    ["due_date", dueDate],
   ] as const;
   const childSections = children.length
     ? {
@@ -308,7 +415,7 @@ export const exportWorkdown: HandlerMap<
         markdown: ["", childrenTable(children)],
       }
     : { frontmatter: [], markdown: [] };
-  const document = [
+  return [
     "---",
     'format: "workdown"',
     "format_version: 1",
@@ -318,7 +425,7 @@ export const exportWorkdown: HandlerMap<
     `resource: ${quote(resource)}`,
     `work_type: ${quote(issue.fields.issuetype.name)}`,
     `key: ${quote(issue.key)}`,
-    ...scalarFields(issue.fields),
+    ...scalarFields(scalars),
     `updated_at: ${quote(updated)}`,
     ...dates.flatMap(([field, value]) =>
       value ? [`${field}: ${quote(value)}`] : [],
@@ -342,16 +449,8 @@ export const exportWorkdown: HandlerMap<
     "",
     "## Description",
     "",
-    description.value,
+    description,
     ...childSections.markdown,
     "",
   ].join("\n");
-  if (Buffer.byteLength(document, "utf8") > 262144)
-    return err("document-too-large");
-  try {
-    checkJiraDeadline();
-  } catch {
-    return err("children-unreadable");
-  }
-  return ok(document);
-};
+}

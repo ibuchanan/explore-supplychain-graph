@@ -51,6 +51,7 @@ type RouteOverride = (
 type ExportCallOptions = {
   issue?: typeof epic & { fields: Record<string, unknown> };
   params?: unknown;
+  method?: "workdown.export" | "exchange.start";
   status?: number;
   catalog?: unknown[];
   site?: string;
@@ -60,6 +61,7 @@ type ExportCallOptions = {
 export async function call({
   issue = epic,
   params = { profile: "jira-epic", issue: "DEMO-42" },
+  method = "workdown.export",
   status = 200,
   catalog = [],
   site = cloudId,
@@ -118,7 +120,7 @@ export async function call({
       body: JSON.stringify({
         jsonrpc: "2.0",
         id: 1,
-        method: "workdown.export",
+        method,
         params,
       }),
     },

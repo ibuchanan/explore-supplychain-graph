@@ -1,4 +1,4 @@
-# ADR 0002: Workdown disclosure boundary for the Explore Jira Epic profile
+# ADR 0002: Workdown disclosure boundaries for Jira source profiles
 
 ## Context
 
@@ -18,6 +18,16 @@ as the disclosure boundary, including:
 
 The field allowlist is not PII or secret redaction. Text inside an allowed description is disclosed as written.
 
+The [Jira Bug profile](../workdown-spec.md#jira-bug-profile) is approved for
+caller-scoped, read-only export only. It discloses a Bug's stable source ID,
+current key and browse URL, summary, work type, description, workflow state,
+priority, and modification time, plus required Workdown metadata. It does not
+traverse related work or look up Start date. Eligibility requires a readable
+standard Bug in a company-managed project with confirmed absence of issue-level
+security. Missing, unreadable, secured, or uncertain inputs fail closed.
+The description renderer is not a redaction mechanism. This decision does not
+extend Exchange, event-driven refresh, or approval to any other work type.
+
 ## Alternatives Considered
 
 - Configurable per-project field profiles: more flexible, but moves the disclosure decision to each administrator and out of reviewed code; excluded by the agreed scope.
@@ -27,7 +37,9 @@ The field allowlist is not PII or secret redaction. Text inside an allowed descr
 ## Consequences
 
 - Source Project Admins must understand that the description is shared verbatim.
-- Changing the allowlist, child rule, or eligibility rule requires a new review and an update to this ADR and [the Jira Epic profile](../workdown-spec.md#jira-epic-profile).
+- Changing an allowlist, child rule, or eligibility rule requires a new review
+  and an update to this ADR and the affected
+  [source profile](../workdown-spec.md#source-profiles).
 - Source permission changes and missed events can leave stale content at the destination; withdrawal and freshness limits remain as in the [Exchange specification](../exchange.md).
 - Approval of the disclosure boundary does not satisfy the event and ingestion implementation gates, resolve field-mapping ambiguities, or fix the byte and child-count numeric limits.
 

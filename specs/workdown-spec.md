@@ -270,8 +270,9 @@ and which ones qualify is a profile decision, not a format-level assumption.
 
 A profile supplies source identity, readable fields, eligibility, and disclosure
 policy. Format validation is not authorization. The current exporter in
-[`src/workdown/`](../src/workdown/) implements only `jira-epic` through the
-[Jira adapter](../src/adapters/jira/); it is not a source-neutral API.
+[`src/workdown/`](../src/workdown/) implements `jira-epic` and `jira-bug`
+through the [Jira adapter](../src/adapters/jira/); it is not a source-neutral
+API. Only `jira-epic` is eligible for Exchange and Jira-triggered refresh.
 
 ### Jira Epic profile
 
@@ -308,6 +309,35 @@ policy. Format validation is not authorization. The current exporter in
 
 See the [Jira export evidence](evidence/jira-export.md) for implementation gates
 and what was actually checked on an installed site.
+
+### Jira Bug profile
+
+`workdown.export` accepts `jira-bug` with an issue key or ID and returns a
+read-only, single-work-item Workdown v1 snapshot. It does not store, share,
+refresh, or otherwise synchronize the Bug. Other work types, including Xray
+Test, Test Set, Test Plan, and Test Execution, are not enabled by this profile.
+
+| Semantic content | Jira mapping | Workdown location |
+| --- | --- | --- |
+| Source identity and URL | Installation cloud ID, immutable issue ID, current key and canonical browse URL | `source_id`, `key`, `resource` |
+| Summary and type | `summary`, `issuetype.name` | `title`, `work_type: Bug` |
+| Description | `description` ADF | Description section |
+| Workflow state | `status.name`, supported Jira status category | `work_status` |
+| Priority | `priority.name` | `priority` |
+| Source modification time | `updated` | `updated_at`, primary source `last_modified` |
+
+- Use existing Command authorization and read as the caller. Require a standard
+  work type named `Bug` (hierarchy level `0`, not a subtask), a company-managed
+  project, and explicit evidence that issue-level security is absent.
+- Return the same `Forbidden` error for missing and unreadable work items.
+  Refuse known secured work items, unknown eligibility, and incomplete or
+  invalid required reads without returning a partial document.
+- Emit only the listed content plus required Workdown metadata. Do not query
+  parents, children, linked items, or Start date. Exclude all other fields,
+  including people fields, comments, attachments, and custom fields.
+- Reuse the Workdown description renderer: supported links and mention display
+  text may be included, embedded media is omitted, and the text is not redacted
+  for sensitive content. See [ADR 0002](adr/0002-workdown-disclosure-boundary.md).
 
 ## Complete example
 
