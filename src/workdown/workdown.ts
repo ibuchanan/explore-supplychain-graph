@@ -20,7 +20,12 @@ type Epic = {
   fields: {
     summary: string;
     updated: string;
-    issuetype: { name: string; hierarchyLevel: number; subtask?: boolean };
+    issuetype: {
+      id?: unknown;
+      name: string;
+      hierarchyLevel: number;
+      subtask?: boolean;
+    };
     description: unknown;
     security?: unknown;
     project?: { simplified?: unknown; id?: unknown } | null;
@@ -208,9 +213,19 @@ const eligibilityRules: readonly EligibilityRule[] = [
   [(fields) => !validScalars(fields), "field-unreadable"],
 ];
 
-function bugTypeFailure(type: Epic["fields"]["issuetype"]) {
+function standaloneTypeFailure(
+  type: Epic["fields"]["issuetype"],
+  expectedName: "Bug" | "Test",
+  cloudId: string,
+) {
   if (!isNonblank(type?.name)) return err("eligibility-undetermined" as const);
-  if (type.name !== "Bug") return err("profile-mismatch" as const);
+  if (type.name !== expectedName) return err("profile-mismatch" as const);
+  if (expectedName === "Test") {
+    const testTypeId = configuredTestTypeId(cloudId);
+    if (!testTypeId || !isJiraId(type.id))
+      return err("eligibility-undetermined" as const);
+    if (type.id !== testTypeId) return err("profile-mismatch" as const);
+  }
   if (
     !Number.isInteger(type.hierarchyLevel) ||
     typeof type.subtask !== "boolean"
@@ -221,18 +236,44 @@ function bugTypeFailure(type: Epic["fields"]["issuetype"]) {
   return undefined;
 }
 
-function checkBug(fields: Epic["fields"]) {
-  const failure = bugTypeFailure(fields.issuetype);
+function isJiraId(value: unknown): value is string {
+  return typeof value === "string" && /^\d+$/.test(value);
+}
+
+function configuredTestTypeId(cloudId: string): string | undefined {
+  const configured = process.env["WORKDOWN_XRAY_TEST_TYPE_IDS"];
+  if (!configured) return undefined;
+  try {
+    const ids: unknown = JSON.parse(configured);
+    if (!ids || typeof ids !== "object" || !Object.hasOwn(ids, cloudId))
+      return undefined;
+    const id = (ids as Record<string, unknown>)[cloudId];
+    return isJiraId(id) ? id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function checkStandalone(
+  fields: Epic["fields"],
+  expectedName: "Bug" | "Test",
+  cloudId: string,
+) {
+  const failure = standaloneTypeFailure(
+    fields.issuetype,
+    expectedName,
+    cloudId,
+  );
   if (failure) return failure;
   if (hasSecurityId(fields.security)) return err("issue-ineligible" as const);
   if (fields.security !== null || fields.project?.simplified !== false)
     return err("eligibility-undetermined" as const);
-  return bugFieldsAreReadable(fields)
+  return standaloneFieldsAreReadable(fields)
     ? ok(undefined)
     : err("field-unreadable" as const);
 }
 
-function bugFieldsAreReadable({
+function standaloneFieldsAreReadable({
   description,
   status,
   priority,
@@ -286,7 +327,7 @@ function decodeSite(body: unknown): Result<string, ReadFailure> {
 
 function sourceFieldsAreReadable({ id, key, fields }: Epic): boolean {
   return (
-    /^\d+$/.test(id) &&
+    isJiraId(id) &&
     typeof key === "string" &&
     !!key.trim() &&
     typeof fields.summary === "string" &&
@@ -310,8 +351,13 @@ export const exportWorkdown: HandlerMap<
   string
 >["workdown.export"] = async (params, context) => {
   if (!params.issue.trim()) return err("invalid-params");
-  const isBug = params.profile === "jira-bug";
-  const requestedFields = isBug
+  const standaloneType =
+    params.profile === "jira-test"
+      ? "Test"
+      : params.profile === "jira-bug"
+        ? "Bug"
+        : undefined;
+  const requestedFields = standaloneType
     ? "summary,issuetype,updated,description,status,priority,project,security"
     : "summary,issuetype,updated,description,status,resolution,priority,labels,created,duedate,project,security";
   const subject = await readJiraJson(
@@ -323,8 +369,13 @@ export const exportWorkdown: HandlerMap<
   );
   if ("error" in subject) return err(subject.error);
   const issue = subject.value;
-  const start = isBug
-    ? checkBug(issue.fields)
+  const isStandalone = standaloneType !== undefined;
+  const start = standaloneType
+    ? checkStandalone(
+        issue.fields,
+        standaloneType,
+        context.installation.cloudId,
+      )
     : await readEpicStartDate(context, issue);
   if ("error" in start) return err(start.error);
   const site = await readJiraJson(context, "serverInfo", fieldRead, decodeSite);
@@ -340,14 +391,14 @@ export const exportWorkdown: HandlerMap<
   const sourceDate = issue.fields.updated.slice(0, 10);
   if (new Date(sourceDate).toISOString().slice(0, 10) !== sourceDate)
     return err("internal-error");
-  const childrenResult = isBug
+  const childrenResult = isStandalone
     ? ok([])
     : await readChildren(context, issue.id, origin).catch(() =>
         err("children-unreadable" as const),
       );
   if ("error" in childrenResult) return err(childrenResult.error);
   const children = childrenResult.value;
-  const { scalars, dueDate } = disclosureFields(issue.fields, isBug);
+  const { scalars, dueDate } = disclosureFields(issue.fields, isStandalone);
   const description = descriptionText(issue.fields.description, origin);
   if ("error" in description) return err("internal-error");
   const document = renderWorkdown(
@@ -359,11 +410,11 @@ export const exportWorkdown: HandlerMap<
     start.value,
     dueDate,
   );
-  return checkDocumentLimits(document, isBug);
+  return checkDocumentLimits(document, isStandalone);
 };
 
-function disclosureFields(fields: Epic["fields"], isBug: boolean) {
-  return isBug
+function disclosureFields(fields: Epic["fields"], isStandalone: boolean) {
+  return isStandalone
     ? {
         scalars: {
           status: fields.status ?? null,
@@ -376,7 +427,7 @@ function disclosureFields(fields: Epic["fields"], isBug: boolean) {
 
 function checkDocumentLimits(
   document: string,
-  isBug: boolean,
+  isStandalone: boolean,
 ): Result<
   string,
   "document-too-large" | "field-unreadable" | "children-unreadable"
@@ -386,7 +437,7 @@ function checkDocumentLimits(
   try {
     checkJiraDeadline();
   } catch {
-    return err(isBug ? "field-unreadable" : "children-unreadable");
+    return err(isStandalone ? "field-unreadable" : "children-unreadable");
   }
   return ok(document);
 }

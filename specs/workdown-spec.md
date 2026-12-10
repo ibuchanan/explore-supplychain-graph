@@ -270,7 +270,7 @@ and which ones qualify is a profile decision, not a format-level assumption.
 
 A profile supplies source identity, readable fields, eligibility, and disclosure
 policy. Format validation is not authorization. The current exporter in
-[`src/workdown/`](../src/workdown/) implements `jira-epic` and `jira-bug`
+[`src/workdown/`](../src/workdown/) implements `jira-epic`, `jira-bug`, and `jira-test`
 through the [Jira adapter](../src/adapters/jira/); it is not a source-neutral
 API. Only `jira-epic` is eligible for Exchange and Jira-triggered refresh.
 
@@ -338,6 +338,25 @@ Test, Test Set, Test Plan, and Test Execution, are not enabled by this profile.
 - Reuse the Workdown description renderer: supported links and mention display
   text may be included, embedded media is omitted, and the text is not redacted
   for sensitive content. See [ADR 0002](adr/0002-workdown-disclosure-boundary.md).
+
+### Xray Test profile
+
+`workdown.export` accepts `jira-test` with a Jira issue key or ID and returns
+one read-only Workdown v1 snapshot with `work_type: Test`. It uses the same
+field allowlist, description rendering, caller authorization, and fail-closed
+rules as `jira-bug`. It does not read or export TestSteps, attachments,
+requirement IDs, or related work. Only Epic remains eligible for Exchange and
+Jira-triggered refresh.
+
+The Jira issue must be named `Test` at hierarchy level `0` and must not be a
+subtask. Its Jira issue-type ID must also match the Xray Test type pinned for
+its source site. Set `WORKDOWN_XRAY_TEST_TYPE_IDS` in the Forge deployment
+environment to a JSON object mapping Jira cloud IDs to verified Xray Test
+issue-type IDs (strings), for example
+`{"00000000-0000-4000-8000-000000000001":"10420"}`. The deployment operator
+must verify the ID against that site's Xray configuration and reverify it if
+Xray is reconfigured. An absent, malformed, or missing site mapping does not
+enable export. A same-named issue type with a different ID is refused.
 
 ## Complete example
 

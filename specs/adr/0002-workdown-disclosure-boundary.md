@@ -28,6 +28,14 @@ security. Missing, unreadable, secured, or uncertain inputs fail closed.
 The description renderer is not a redaction mechanism. This decision does not
 extend Exchange, event-driven refresh, or approval to any other work type.
 
+The [Xray Test profile](../workdown-spec.md#xray-test-profile) is separately
+approved for the same single-item allowlist and caller-scoped eligibility as
+Bug. A trusted deployment operator must pin the verified Xray Test Jira
+issue-type ID for each enabled source site; the display name alone is not
+evidence of identity. The export does not read or include TestSteps,
+requirements, attachments, or related work. Approval does not extend to other
+Xray types, Exchange, or event-driven refresh.
+
 ## Alternatives Considered
 
 - Configurable per-project field profiles: more flexible, but moves the disclosure decision to each administrator and out of reviewed code; excluded by the agreed scope.
