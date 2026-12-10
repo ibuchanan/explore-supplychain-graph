@@ -213,15 +213,26 @@ const eligibilityRules: readonly EligibilityRule[] = [
   [(fields) => !validScalars(fields), "field-unreadable"],
 ];
 
+const standaloneTypes = {
+  "jira-epic": undefined,
+  "jira-bug": "Bug",
+  "jira-test": "Test",
+  "jira-test-set": "Test Set",
+} as const;
+
+type StandaloneType = NonNullable<
+  (typeof standaloneTypes)[keyof typeof standaloneTypes]
+>;
+
 function standaloneTypeFailure(
   type: Epic["fields"]["issuetype"],
-  expectedName: "Bug" | "Test",
+  expectedName: StandaloneType,
   cloudId: string,
 ) {
   if (!isNonblank(type?.name)) return err("eligibility-undetermined" as const);
   if (type.name !== expectedName) return err("profile-mismatch" as const);
-  if (expectedName === "Test") {
-    const testTypeId = configuredTestTypeId(cloudId);
+  if (expectedName !== "Bug") {
+    const testTypeId = configuredTestTypeId(cloudId, expectedName);
     if (!testTypeId || !isJiraId(type.id))
       return err("eligibility-undetermined" as const);
     if (type.id !== testTypeId) return err("profile-mismatch" as const);
@@ -240,8 +251,14 @@ function isJiraId(value: unknown): value is string {
   return typeof value === "string" && /^\d+$/.test(value);
 }
 
-function configuredTestTypeId(cloudId: string): string | undefined {
-  const configured = process.env["WORKDOWN_XRAY_TEST_TYPE_IDS"];
+function configuredTestTypeId(
+  cloudId: string,
+  type: "Test" | "Test Set",
+): string | undefined {
+  const configured =
+    type === "Test Set"
+      ? process.env["WORKDOWN_XRAY_TEST_SET_TYPE_IDS"]
+      : process.env["WORKDOWN_XRAY_TEST_TYPE_IDS"];
   if (!configured) return undefined;
   try {
     const ids: unknown = JSON.parse(configured);
@@ -256,7 +273,7 @@ function configuredTestTypeId(cloudId: string): string | undefined {
 
 function checkStandalone(
   fields: Epic["fields"],
-  expectedName: "Bug" | "Test",
+  expectedName: StandaloneType,
   cloudId: string,
 ) {
   const failure = standaloneTypeFailure(
@@ -351,12 +368,7 @@ export const exportWorkdown: HandlerMap<
   string
 >["workdown.export"] = async (params, context) => {
   if (!params.issue.trim()) return err("invalid-params");
-  const standaloneType =
-    params.profile === "jira-test"
-      ? "Test"
-      : params.profile === "jira-bug"
-        ? "Bug"
-        : undefined;
+  const standaloneType = standaloneTypes[params.profile];
   const requestedFields = standaloneType
     ? "summary,issuetype,updated,description,status,priority,project,security"
     : "summary,issuetype,updated,description,status,resolution,priority,labels,created,duedate,project,security";

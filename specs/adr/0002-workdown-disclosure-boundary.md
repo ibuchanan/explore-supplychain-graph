@@ -33,8 +33,14 @@ approved for the same single-item allowlist and caller-scoped eligibility as
 Bug. A trusted deployment operator must pin the verified Xray Test Jira
 issue-type ID for each enabled source site; the display name alone is not
 evidence of identity. The export does not read or include TestSteps,
-requirements, attachments, or related work. Approval does not extend to other
-Xray types, Exchange, or event-driven refresh.
+requirements, attachments, or related work.
+
+The [Xray Test Set profile](../workdown-spec.md#xray-test-set-profile) is
+separately approved for the same single-item allowlist and caller-scoped
+eligibility as Bug and Test, with a separate verified Xray Test Set Jira
+issue-type ID pinned for each enabled source site. It does not read or export
+member Tests, membership IDs, or other related data. These approvals do not
+extend to other Xray types, Exchange, or event-driven refresh.
 
 ## Alternatives Considered
 
