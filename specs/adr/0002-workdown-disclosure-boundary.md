@@ -45,8 +45,14 @@ The [Xray Test Plan profile](../workdown-spec.md#xray-test-plan-profile) is
 separately approved for the same single-item allowlist and caller-scoped
 eligibility, with its own verified Xray Test Plan Jira issue-type ID pinned
 for each enabled source site. It does not read or export subtasks, Tests,
-Test Executions, or their IDs. These approvals do not extend to other Xray
-types, Exchange, or event-driven refresh.
+Test Executions, or their IDs.
+
+The [Xray Test Execution profile](../workdown-spec.md#xray-test-execution-profile)
+is separately approved for the same single-item allowlist and caller-scoped
+eligibility, with its own verified Xray Test Execution Jira issue-type ID
+pinned for each enabled source site. It does not read or export Test Runs,
+evidence, linked defects, or their IDs. These approvals do not extend to
+other Xray types, Exchange, or event-driven refresh.
 
 ## Alternatives Considered
 

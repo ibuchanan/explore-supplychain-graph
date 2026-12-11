@@ -271,7 +271,7 @@ and which ones qualify is a profile decision, not a format-level assumption.
 A profile supplies source identity, readable fields, eligibility, and disclosure
 policy. Format validation is not authorization. The current exporter in
 [`src/workdown/`](../src/workdown/) implements `jira-epic`, `jira-bug`,
-`jira-test`, `jira-test-set`, and `jira-test-plan` through the
+`jira-test`, `jira-test-set`, `jira-test-plan`, and `jira-test-execution` through the
 [Jira adapter](../src/adapters/jira/); it is not a source-neutral API. Only
 `jira-epic` is eligible for Exchange and Jira-triggered refresh.
 
@@ -393,6 +393,24 @@ Xray Test Plan issue-type IDs (strings). It uses the Xray Test profile's
 verification process but does not fall back to another profile's pin. Without
 a valid pin for the source site, the profile refuses export; a same-named issue
 type with a different ID is refused.
+
+### Xray Test Execution profile
+
+`workdown.export` accepts `jira-test-execution` with a Jira issue key or ID
+and returns one read-only Workdown v1 snapshot with `work_type: Test Execution`.
+It uses the Bug profile's field allowlist, description rendering, caller
+authorization, and fail-closed eligibility rules. It does not read or export
+Test Runs, evidence, linked defects, or their IDs. Comments, attachments, people
+fields, Sprint, and custom fields are not allowlisted. Exchange and
+Jira-triggered refresh stay Epic-only; no destination writes occur.
+
+The Jira issue must be named `Test Execution` at hierarchy level `0` and must
+not be a subtask. Set `WORKDOWN_XRAY_TEST_EXECUTION_TYPE_IDS` in the Forge
+deployment environment to a JSON object mapping Jira cloud IDs to separately
+verified Xray Test Execution issue-type IDs (strings). Follow the Xray Test
+profile's verification process. No other profile's pin can enable this export.
+A missing or invalid source-site pin or a same-named type with a different ID
+is refused.
 
 ## Complete example
 

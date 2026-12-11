@@ -219,6 +219,7 @@ const standaloneTypes = {
   "jira-test": "Test",
   "jira-test-set": "Test Set",
   "jira-test-plan": "Test Plan",
+  "jira-test-execution": "Test Execution",
 } as const;
 
 type StandaloneType = NonNullable<
@@ -256,6 +257,7 @@ const testTypeIdEnv = {
   Test: "WORKDOWN_XRAY_TEST_TYPE_IDS",
   "Test Set": "WORKDOWN_XRAY_TEST_SET_TYPE_IDS",
   "Test Plan": "WORKDOWN_XRAY_TEST_PLAN_TYPE_IDS",
+  "Test Execution": "WORKDOWN_XRAY_TEST_EXECUTION_TYPE_IDS",
 } as const satisfies Record<Exclude<StandaloneType, "Bug">, string>;
 
 function configuredTestTypeId(
