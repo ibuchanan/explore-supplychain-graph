@@ -145,6 +145,12 @@ npm run lint:check:contract
 The drift check is included in linting. Runtime validators are distinct from
 OpenRPC lint and the meta-schema checks in the local contract tests.
 
+During `forge deploy`, Babel may note that it disabled styling optimization for
+`src/rpc/generated/validators.js` because the generated file exceeds 500 KB.
+This is an informational code-generation note, not a deployment failure. The
+app uses Ajv standalone JavaScript validators, and the Forge bundler processes
+the generated module as part of normal packaging; this warning is accepted.
+
 ## Deploy an authorized development change
 
 Deployment and installation are remote writes. Confirm the target app, site,
