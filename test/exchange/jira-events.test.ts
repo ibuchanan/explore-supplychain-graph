@@ -1,12 +1,9 @@
 import { readFileSync } from "node:fs";
 import { ok } from "@forge-ahead/errors";
 import { describe, expect, it } from "vitest";
-import {
-  createExchangeCommands,
-  type ExchangeStore,
-  type RetainedDocument,
-} from "../../src/exchange";
+import { createExchangeCommands } from "../../src/exchange";
 import { createJiraEventHandler } from "../../src/exchange/jira-events";
+import { memory } from "./exchange-fixtures";
 
 const workdown = readFileSync(
   new URL(
@@ -128,17 +125,7 @@ describe("Jira product event intake", () => {
     expect(selected).toEqual([]);
   });
   it("ignores child-only changes but refreshes their snapshot on the next Subject update without duplicate Publications", async () => {
-    const records = new Map<string, RetainedDocument>();
-    const store: ExchangeStore = {
-      readProgress: async () => undefined,
-      read: async (key) => records.get(key),
-      compareAndSet: async (key, previous, value) => {
-        if ((records.get(key)?.updateSequenceNumber ?? 0) !== previous)
-          return false;
-        records.set(key, structuredClone(value));
-        return true;
-      },
-    };
+    const store = memory();
     let bytes = workdown;
     let publications = 0;
     const commands = createExchangeCommands({

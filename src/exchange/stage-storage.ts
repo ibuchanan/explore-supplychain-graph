@@ -1,10 +1,10 @@
-import type { ExchangeStore, RetainedDocument } from "../exchange";
+import type { ExchangeStore, RetainedProgress } from "../exchange";
 
 export async function saveStage(
   store: ExchangeStore,
   storageKey: string,
-  record: RetainedDocument,
-  next: RetainedDocument,
+  record: RetainedProgress,
+  next: RetainedProgress,
   fence?: { connection: string; revision: string },
 ) {
   return store.compareAndSet(

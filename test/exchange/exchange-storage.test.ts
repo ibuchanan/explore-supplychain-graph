@@ -192,21 +192,33 @@ it("advances publication progress without rewriting Workdown bytes", async () =>
     /:\d$/.test(key),
   );
   state.expectedWrites = 1;
-  const revision = (await exchangeStore.read("progress"))?.revision;
+  const progress = await exchangeStore.readProgress("progress");
+  if (!progress) throw new Error("Missing retained progress");
   const progressed = {
-    ...record,
+    ...progress,
     publishedSequence: 1,
     notificationPending: true,
   };
+  const reads: string[] = [];
+  state.onRead = (key, value) => {
+    reads.push(key);
+    return value;
+  };
+  const guard = { revision: progress.revision };
   expect(
-    await exchangeStore.compareAndSet("progress", 1, progressed, { revision }),
+    await exchangeStore.compareAndSet("progress", 1, progressed, guard),
   ).toBe(true);
-  expect(await exchangeStore.read("progress")).toMatchObject(progressed);
+  expect(
+    await exchangeStore.compareAndSet("progress", 1, progressed, guard),
+  ).toBe(false);
+  expect(reads.filter((key) => /:\d$/.test(key))).toEqual([]);
+  expect(await exchangeStore.read("progress")).toMatchObject({
+    publishedSequence: 1,
+    notificationPending: true,
+    workdown: record.workdown,
+  });
   for (const [key, row] of chunkWrites)
     expect(state.records.get(key)).toEqual(row);
-  expect(
-    await exchangeStore.compareAndSet("progress", 1, progressed, { revision }),
-  ).toBe(false);
 });
 it("reads publication progress without loading Workdown chunks", async () => {
   await exchangeStore.compareAndSet("light", 0, {
@@ -227,6 +239,49 @@ it("reads publication progress without loading Workdown chunks", async () => {
   expect(progress).not.toHaveProperty("workdown");
   expect(reads.filter((key) => /:\d$/.test(key))).toEqual([]);
   expect(await exchangeStore.readProgress("absent")).toBeUndefined();
+});
+it("advances fenced notification progress without loading retained Workdown", async () => {
+  const { retryDestination } = await import(
+    "../../src/publication/destination"
+  );
+  const { stageStatus } = await import("../../src/retry");
+  const fence = { connection: "peer", revision: "active" };
+  state.lifecycle.set(fence.connection, { revision: fence.revision });
+  const snapshot = {
+    ...record,
+    publishedSequence: 1,
+    notificationPending: true,
+    notification: stageStatus("pending", 1, null, 0),
+  };
+  await exchangeStore.compareAndSet("notify", 0, snapshot);
+  state.expectedWrites = 1;
+  const current = await exchangeStore.read("notify");
+  if (!current) throw new Error("Missing retained document");
+  const reads: string[] = [];
+  state.onRead = (key, value) => {
+    reads.push(key);
+    return value;
+  };
+  const notify = vi.fn(async () => ok("delivered" as const));
+  await retryDestination(
+    exchangeStore,
+    { notify },
+    current,
+    { cloudId: "destination", connection: fence.connection },
+    "notify",
+    {
+      stage: "notification",
+      sequence: 1,
+      retryCount: 0,
+      access: { fence, stillCurrent: async () => true },
+    },
+  );
+  expect(notify).toHaveBeenCalledOnce();
+  expect(await exchangeStore.readProgress("notify")).toMatchObject({
+    notificationPending: false,
+    notification: { state: "succeeded", sequence: 1 },
+  });
+  expect(reads.filter((key) => /:\d$/.test(key))).toEqual([]);
 });
 it("rejects corrupt publication metadata rather than exposing a false acknowledgment", async () => {
   await exchangeStore.compareAndSet("corrupt", 0, record);

@@ -29,7 +29,7 @@ import {
 import { validateWorkdown } from "./workdown/workdown-validation";
 
 export type StageStatus = RetryStageStatus;
-export type RetainedDocument = {
+export type RetainedProgress = {
   delivery?: StageStatus;
   peerDelivery?: {
     operationId: string;
@@ -41,19 +41,18 @@ export type RetainedDocument = {
   revision?: string;
   document: string;
   updateSequenceNumber: number;
-  workdown: string;
   publishedSequence?: number;
   notificationPending?: boolean;
 };
+export type RetainedDocument = RetainedProgress & { workdown: string };
 export type ExchangeStore = {
   read(key: string): Promise<RetainedDocument | undefined>;
-  readProgress(
-    key: string,
-  ): Promise<Omit<RetainedDocument, "workdown"> | undefined>;
+  readProgress(key: string): Promise<RetainedProgress | undefined>;
+  // Workdown is required for a version change; same-version writes leave it intact.
   compareAndSet(
     key: string,
     previous: number,
-    value: RetainedDocument,
+    value: RetainedProgress & { workdown?: string },
     publication?: {
       sequence?: number | undefined;
       pending?: boolean | undefined;
@@ -119,15 +118,15 @@ export { valid as validRetainedDocument };
 const exportableWorkdown = (workdown: string) =>
   validateWorkdown(workdown) && Buffer.byteLength(workdown, "utf8") <= 262144;
 
-function valid(record: RetainedDocument): boolean {
+function validProgress(record: RetainedProgress): boolean {
   return (
     typeof record === "object" &&
     record !== null &&
+    validateDocumentId(record.document) &&
     [record.delivery, record.ingestion, record.notification].every(
       (status) =>
         status === undefined ||
         (validateRetryStageStatus(status) &&
-          validateDocumentId(record.document) &&
           (status.nextAttemptAt === null ||
             (Number.isFinite(Date.parse(status.nextAttemptAt)) &&
               new Date(status.nextAttemptAt).toISOString() ===
@@ -146,7 +145,13 @@ function valid(record: RetainedDocument): boolean {
         record.publishedSequence <= record.updateSequenceNumber)) &&
     (record.notificationPending === undefined ||
       typeof record.notificationPending === "boolean") &&
-    (!record.notificationPending || record.publishedSequence !== undefined) &&
+    (!record.notificationPending || record.publishedSequence !== undefined)
+  );
+}
+
+function valid(record: RetainedDocument): boolean {
+  return (
+    validProgress(record) &&
     exportableWorkdown(record.workdown) &&
     identity(record.workdown) === record.document
   );
@@ -521,9 +526,26 @@ export function createExchangeCommands(deps: Dependencies) {
     return latest ? nativeRetry(latest, deps.now?.() ?? Date.now()) : undefined;
   }
 
-  async function readRecord(
+  async function readRetryRecord(
+    storageKey: string,
+    document: string,
+    stage: "ingestion" | "notification",
+  ) {
+    if (stage === "notification") {
+      const progress = await deps.store.readProgress(storageKey);
+      return progress?.document === document && validProgress(progress)
+        ? progress
+        : undefined;
+    }
+    const record = await deps.store.read(storageKey);
+    return record?.document === document && valid(record) ? record : undefined;
+  }
+
+  async function readDestination<T extends RetainedProgress>(
     params: Commands["document.get"]["params"],
     context: CommandContext,
+    read: (key: string) => Promise<T | undefined>,
+    validate: (record: T) => boolean,
   ) {
     if (!authenticated(context)) return err("forbidden");
     const binding = {
@@ -534,13 +556,11 @@ export function createExchangeCommands(deps: Dependencies) {
     const available = () => loopback || deps.canReadIncoming?.(binding);
     try {
       if (!(await available())) return err("connection-unavailable");
-      const record = await deps.store.read(
-        key("destination", binding, params.document),
-      );
+      const record = await read(key("destination", binding, params.document));
       if (!loopback && !(await available()))
         return err("connection-unavailable");
       if (!record) return err("document-unavailable");
-      if (!valid(record) || record.document !== params.document)
+      if (!validate(record) || record.document !== params.document)
         return err("internal-error");
       return ok({ record, loopback });
     } catch {
@@ -630,8 +650,8 @@ export function createExchangeCommands(deps: Dependencies) {
       const revision = await deps.incomingRevision?.(binding);
       if (!revision) return;
       const storageKey = key("destination", binding, document);
-      const record = await deps.store.read(storageKey);
-      if (!record || !valid(record) || record.document !== document) return;
+      const record = await readRetryRecord(storageKey, document, stage);
+      if (!record) return;
       return toInvocationRetry(
         await retryDestination(deps.store, deps, record, binding, storageKey, {
           stage,
@@ -665,11 +685,10 @@ export function createExchangeCommands(deps: Dependencies) {
         binding,
         document,
       );
-      const record = await deps.store.read(storageKey);
-      if (!record || !valid(record) || record.document !== document) return;
-
       const retryCount = event.retryContext?.retryCount ?? 0;
-      if (stage === "delivery")
+      if (stage === "delivery") {
+        const record = await deps.store.read(storageKey);
+        if (!record || !valid(record) || record.document !== document) return;
         return retrySourceDelivery(
           record,
           binding,
@@ -678,6 +697,9 @@ export function createExchangeCommands(deps: Dependencies) {
           retryCount,
           authorized,
         );
+      }
+      const record = await readRetryRecord(storageKey, document, stage);
+      if (!record) return;
       return toInvocationRetry(
         await retryDestination(deps.store, deps, record, binding, storageKey, {
           stage,
@@ -706,7 +728,7 @@ export function createExchangeCommands(deps: Dependencies) {
           }))
         )
           return err("connection-unavailable");
-        const record = await deps.store.read(
+        const record = await deps.store.readProgress(
           key(
             "source",
             {
@@ -717,7 +739,7 @@ export function createExchangeCommands(deps: Dependencies) {
           ),
         );
         if (!record) return err("document-unavailable");
-        if (!valid(record) || record.document !== params.document)
+        if (!validProgress(record) || record.document !== params.document)
           return err("internal-error");
         return ok({
           ...params,
@@ -740,7 +762,12 @@ export function createExchangeCommands(deps: Dependencies) {
       params: Commands["publication.status"]["params"],
       context: CommandContext,
     ) {
-      const result = await readRecord(params, context);
+      const result = await readDestination(
+        params,
+        context,
+        (key) => deps.store.readProgress(key),
+        validProgress,
+      );
       if ("error" in result)
         return result.error === "internal-error"
           ? err("storage-unavailable")
@@ -769,7 +796,12 @@ export function createExchangeCommands(deps: Dependencies) {
       params: Commands["document.get"]["params"],
       context: CommandContext,
     ) {
-      const result = await readRecord(params, context);
+      const result = await readDestination(
+        params,
+        context,
+        (key) => deps.store.read(key),
+        valid,
+      );
       if ("error" in result) return result;
       const { document, updateSequenceNumber, workdown } = result.value.record;
       return ok({

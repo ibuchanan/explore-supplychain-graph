@@ -8,7 +8,7 @@ import {
   type RetainedDocument,
 } from "../../src/exchange";
 import { type IngestionFailure, stageStatus } from "../../src/retry";
-import { memory } from "./exchange-fixtures";
+import { memory, progressOf, withWorkdown } from "./exchange-fixtures";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const document = `ari:cloud:jira:${cloudId}:issue/10042`;
@@ -222,12 +222,13 @@ it.each(["peer", "loopback"] as const)(
     let clock = now;
     const commands = createExchangeCommands({
       store: {
-        readProgress: async () => undefined,
+        readProgress: async (id) =>
+          id === key ? progressOf(record) : undefined,
         read: async (id) => (id === key ? structuredClone(record) : undefined),
         compareAndSet: async (id, previous, value) => {
           if (id !== key || previous !== record.updateSequenceNumber)
             return false;
-          record = structuredClone(value);
+          record = structuredClone(withWorkdown(value, record));
           return true;
         },
       },
@@ -328,8 +329,8 @@ function deliveryFixture({
       async compareAndSet(key, previous, next) {
         if (key !== storageKey || previous !== record.updateSequenceNumber)
           return false;
-        writes.push(next);
-        record = next;
+        record = withWorkdown(next, record);
+        writes.push(record);
         return true;
       },
     },
@@ -465,7 +466,8 @@ it.each(["claim rejected", "claim superseded"] as const)(
     const ingested: unknown[] = [];
     const commands = createExchangeCommands({
       store: {
-        readProgress: async () => undefined,
+        readProgress: async (key) =>
+          key === storageKey ? progressOf(record) : undefined,
         read: async (key) =>
           key === storageKey ? structuredClone(record) : undefined,
         async compareAndSet(key, previous, next, _publication, peer) {
@@ -475,7 +477,7 @@ it.each(["claim rejected", "claim superseded"] as const)(
           fences.push(peer);
           if (scenario === "claim rejected") return false;
           record = {
-            ...next,
+            ...withWorkdown(next, record),
             updateSequenceNumber: 2,
             ingestion: stageStatus("pending", 2, null, 0),
           };
@@ -528,7 +530,11 @@ it.each([
     const failure = new Error("local storage simulation");
     const commands = createExchangeCommands({
       store: {
-        readProgress: async () => undefined,
+        async readProgress(key) {
+          expect(key).toBe(storageKey);
+          reads++;
+          return progressOf(record);
+        },
         async read(key) {
           expect(key).toBe(storageKey);
           reads++;
@@ -536,7 +542,7 @@ it.each([
         },
         async compareAndSet(_key, _previous, next) {
           if (next.ingestion?.state === "retrying" && throws) throw failure;
-          record = next;
+          record = withWorkdown(next, record);
           return true;
         },
       },

@@ -361,7 +361,7 @@ function writeConditions(previous: number, guard?: PublicationGuard) {
 }
 
 function writeWasSuperseded(
-  current: RetainedDocument,
+  current: Omit<RetainedDocument, "workdown">,
   previous: number,
   guard?: PublicationGuard,
 ) {
@@ -371,6 +371,16 @@ function writeWasSuperseded(
     current.publishedSequence !== guard.sequence ||
     current.notificationPending !== guard.pending ||
     current.revision !== guard.revision
+  );
+}
+
+function encodeChunks(workdown: string | undefined) {
+  if (workdown === undefined)
+    throw new Error("Version change requires Workdown");
+  const bytes = Buffer.from(workdown, "utf8");
+  if (bytes.length > 262144) throw new Error("Document exceeds storage bound");
+  return [0, 1, 2, 3].map((i) =>
+    bytes.subarray(i * 65536, (i + 1) * 65536).toString("base64"),
   );
 }
 
@@ -400,13 +410,7 @@ export const exchangeStore: ExchangeStore = {
     const row = await entity().get(baseKey(key));
     return row && retainedMetadata(row);
   },
-  async compareAndSet(
-    key,
-    previous,
-    value: RetainedDocument,
-    publication,
-    peer,
-  ) {
+  async compareAndSet(key, previous, value, publication, peer) {
     const base = baseKey(key);
     const version = String(value.updateSequenceNumber);
     const conditions = writeConditions(previous, publication);
@@ -443,29 +447,20 @@ export const exchangeStore: ExchangeStore = {
         );
       }
     }
-    const bytes = Buffer.from(value.workdown, "utf8");
-    if (bytes.length > 262144)
-      throw new Error("Document exceeds storage bound");
     // The same version means the same bytes: progress leaves the chunks alone.
-    const chunks = previous === value.updateSequenceNumber ? 0 : 4;
-    for (let i = 0; i < chunks; i++)
-      transaction.set(
-        `${base}:${i}`,
-        {
-          version,
-          payload: bytes
-            .subarray(i * 65536, (i + 1) * 65536)
-            .toString("base64"),
-        },
-        { entityName },
-      );
+    const chunks =
+      previous === value.updateSequenceNumber
+        ? []
+        : encodeChunks(value.workdown);
+    for (const [i, payload] of chunks.entries())
+      transaction.set(`${base}:${i}`, { version, payload }, { entityName });
     try {
       await transaction.execute();
       return true;
     } catch (error) {
       // A timeout may have committed. Confirm through retained state, never
       // classify arbitrary SDK failures as conditional conflicts.
-      const current = await this.read(key);
+      const current = await this.readProgress(key);
       if (current && writeWasSuperseded(current, previous, publication))
         return false;
       throw error;

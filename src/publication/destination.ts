@@ -4,6 +4,7 @@ import type {
   ExchangeStore,
   PublicationNotification,
   RetainedDocument,
+  RetainedProgress,
   StageStatus,
 } from "../exchange";
 import { saveStage } from "../exchange/stage-storage";
@@ -57,51 +58,24 @@ type StageOutcome =
   | Result<void, IngestionFailure>
   | Result<"delivered" | "disabled", IngestionFailure>;
 
-function destinationPolicies(
+function notifyPublication(
   deps: PublicationDependencies,
   binding: Binding,
-  peerFence?: PeerFence,
-) {
-  return {
-    ingestion: {
-      execute: (record: RetainedDocument): Promise<StageOutcome> =>
-        deps.ingest
-          ? deps.ingest(record, binding, peerFence)
-          : Promise.resolve(err<void, IngestionFailure>({ kind: "unknown" })),
-      onSuccess: (sequence: number) => ({
-        publishedSequence: sequence,
-        notificationPending: true,
-      }),
-    },
-    notification: {
-      execute: (
-        record: RetainedDocument,
-        sequence: number,
-      ): Promise<StageOutcome> =>
-        deps.notificationEnabled === false || !deps.notify
-          ? Promise.resolve(ok("disabled" as const))
-          : deps.notify({
-              jsonrpc: "2.0",
-              method: "publication.published",
-              params: {
-                connection: binding.connection,
-                loopback: binding.connection === "development-loopback",
-                document: record.document,
-                updateSequenceNumber: sequence,
-              },
-            }),
-      onSuccess: () => ({ notificationPending: false }),
-    },
-  } satisfies Record<
-    DestinationStage,
-    {
-      execute: (
-        record: RetainedDocument,
-        sequence: number,
-      ) => Promise<StageOutcome>;
-      onSuccess: (sequence: number) => Partial<RetainedDocument>;
-    }
-  >;
+  document: string,
+  sequence: number,
+): Promise<StageOutcome> {
+  return deps.notificationEnabled === false || !deps.notify
+    ? Promise.resolve(ok("disabled" as const))
+    : deps.notify({
+        jsonrpc: "2.0",
+        method: "publication.published",
+        params: {
+          connection: binding.connection,
+          loopback: binding.connection === "development-loopback",
+          document,
+          updateSequenceNumber: sequence,
+        },
+      });
 }
 
 type AttemptPlan =
@@ -138,18 +112,17 @@ function planAttempt(
 async function runDestination(
   store: ExchangeStore,
   deps: PublicationDependencies,
-  original: RetainedDocument,
+  original: RetainedProgress & { workdown?: string },
   binding: Binding,
   storageKey: string,
   only?: DestinationStage,
   retryCount?: number,
   peerFence?: PeerFence,
 ) {
-  let record = original;
+  let record: RetainedProgress = original;
   const now = () => deps.now?.() ?? Date.now();
-  const policies = destinationPolicies(deps, binding, peerFence);
   async function claim(
-    record: RetainedDocument,
+    record: RetainedProgress,
     stage: DestinationStage,
     status: StageStatus,
   ) {
@@ -164,22 +137,48 @@ async function runDestination(
       ))
     )
       return undefined;
-    const current = await store.read(storageKey);
+    const current = await store.readProgress(storageKey);
     return current?.updateSequenceNumber === record.updateSequenceNumber
       ? current
       : undefined;
   }
 
+  async function ingest(
+    record: RetainedProgress,
+  ): Promise<Result<void, IngestionFailure>> {
+    if (!deps.ingest) return err({ kind: "unknown" });
+    // Chunks are immutable within a version, even as the revision changes.
+    if (
+      original.workdown !== undefined &&
+      original.updateSequenceNumber === record.updateSequenceNumber
+    )
+      return deps.ingest(
+        { ...record, workdown: original.workdown },
+        binding,
+        peerFence,
+      );
+    const current = await store.read(storageKey);
+    if (
+      !current ||
+      current.updateSequenceNumber !== record.updateSequenceNumber ||
+      current.revision !== record.revision
+    )
+      return err({ kind: "unknown" });
+    return deps.ingest(current, binding, peerFence);
+  }
+
   async function execute(
     stage: DestinationStage,
     sequence: number,
-    record: RetainedDocument,
+    record: RetainedProgress,
     prior: StageStatus | undefined,
   ): Promise<
-    { outcome: StageOutcome } | { disabled: RetainedDocument | undefined }
+    { outcome: StageOutcome } | { disabled: RetainedProgress | undefined }
   > {
     try {
-      const outcome = await policies[stage].execute(record, sequence);
+      const outcome = await (stage === "ingestion"
+        ? ingest(record)
+        : notifyPublication(deps, binding, record.document, sequence));
       if (
         stage !== "notification" ||
         "error" in outcome ||
@@ -199,7 +198,7 @@ async function runDestination(
       };
       if (!(await saveStage(store, storageKey, record, next, peerFence)))
         return { disabled: undefined };
-      return { disabled: (await store.read(storageKey)) ?? next };
+      return { disabled: (await store.readProgress(storageKey)) ?? next };
     } catch (error) {
       return { outcome: err<void, IngestionFailure>(classifyFailure(error)) };
     }
@@ -238,17 +237,20 @@ async function runDestination(
           )
         : stageStatus("succeeded", sequence, sequence, plan.attempts);
     const succeeded = status.state === "succeeded";
-    const next: RetainedDocument = {
+    const next: RetainedProgress = {
       ...record,
       [stage]: status,
-      ...(succeeded ? policies[stage].onSuccess(sequence) : {}),
+      ...(succeeded &&
+        (stage === "ingestion"
+          ? { publishedSequence: sequence, notificationPending: true }
+          : { notificationPending: false })),
     };
     if (!(await saveStage(store, storageKey, record, next, peerFence))) {
       deps.reportPublication?.("acknowledgment-storage", "conflict");
       return false;
     }
     deps.reportPublicationSummary?.(stage, succeeded ? "succeeded" : "failed");
-    record = (await store.read(storageKey)) ?? next;
+    record = (await store.readProgress(storageKey)) ?? next;
     if (!succeeded && only !== stage)
       await scheduleStage(deps, status, {
         connection: binding.connection,
@@ -337,7 +339,7 @@ const earlyRetryPolicy = {
 export async function retryDestination(
   store: ExchangeStore,
   deps: PublicationDependencies,
-  record: RetainedDocument,
+  record: RetainedProgress & { workdown?: string },
   binding: Binding,
   storageKey: string,
   retry: {
@@ -348,7 +350,7 @@ export async function retryDestination(
   },
 ) {
   const { stage, sequence, retryCount, access } = retry;
-  const currentStage = (item: RetainedDocument | undefined) => {
+  const currentStage = (item: RetainedProgress | undefined) => {
     const status = item?.[stage];
     return status?.sequence === sequence ? status : undefined;
   };
@@ -390,6 +392,6 @@ export async function retryDestination(
   }
   if (peer && !(await peer.stillCurrent())) return;
   if (failure) throw failure.error;
-  const latest = currentStage(await store.read(storageKey));
+  const latest = currentStage(await store.readProgress(storageKey));
   return latest ? retryDirective(latest, now()) : undefined;
 }

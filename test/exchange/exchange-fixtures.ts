@@ -13,6 +13,25 @@ const cloudId = "00000000-0000-4000-8000-000000000001";
 export const document =
   "ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10042";
 
+export function withWorkdown(
+  next: Parameters<ExchangeStore["compareAndSet"]>[2],
+  current?: RetainedDocument,
+): RetainedDocument {
+  const workdown =
+    current?.updateSequenceNumber === next.updateSequenceNumber
+      ? current.workdown
+      : next.workdown;
+  if (workdown === undefined)
+    throw new Error("Version change requires Workdown");
+  return { ...next, workdown };
+}
+
+export function progressOf(record?: RetainedDocument) {
+  if (!record) return undefined;
+  const { workdown: _workdown, ...progress } = record;
+  return progress;
+}
+
 type MemoryStoreOptions = {
   cloneOnRead?: boolean;
   guardPublication?: boolean;
@@ -29,10 +48,7 @@ export function memory({
       return cloneOnRead ? structuredClone(record) : record;
     },
     async readProgress(key) {
-      const { workdown: _workdown, ...progress } = records.get(key) ?? {};
-      return records.has(key)
-        ? (structuredClone(progress) as Omit<RetainedDocument, "workdown">)
-        : undefined;
+      return structuredClone(progressOf(records.get(key)));
     },
     async compareAndSet(key, previous, value, publication) {
       const current = records.get(key);
@@ -44,7 +60,7 @@ export function memory({
           current?.notificationPending !== publication.pending)
       )
         return false;
-      records.set(key, structuredClone(value));
+      records.set(key, structuredClone(withWorkdown(value, current)));
       return true;
     },
   };

@@ -45,6 +45,14 @@ vi.mock("@forge/events", async (original) => ({
 vi.mock("../src/exchange-storage", () => ({
   exchangeStore: {
     read: async (key: string) => structuredClone(state.records.get(key)),
+    readProgress: async (key: string) => {
+      const current = state.records.get(key) as
+        | Record<string, unknown>
+        | undefined;
+      if (!current) return undefined;
+      const { workdown: _workdown, ...progress } = current;
+      return structuredClone(progress);
+    },
     compareAndSet: async (
       key: string,
       previous: number,
@@ -54,7 +62,14 @@ vi.mock("../src/exchange-storage", () => ({
         | { updateSequenceNumber: number }
         | undefined;
       if ((current?.updateSequenceNumber ?? 0) !== previous) return false;
-      state.records.set(key, structuredClone(value));
+      state.records.set(
+        key,
+        structuredClone(
+          previous === value.updateSequenceNumber
+            ? { ...current, ...value }
+            : value,
+        ),
+      );
       return true;
     },
   },

@@ -345,13 +345,63 @@ describe("Exchange publication", () => {
       ...defaults(),
       store: {
         ...memory(),
-        read: async () => {
+        readProgress: async () => {
           throw new Error("private diagnostics");
         },
       },
     });
     expect(await failed.status(read, context)).toEqual({
       error: "storage-unavailable",
+    });
+  });
+  it("reports source and destination progress without reading the document body", async () => {
+    const store = memory();
+    const commands = createExchangeCommands({
+      ...defaults(),
+      store,
+      ingest: async () => ok(undefined),
+    });
+    expect(await commands.start(params, context)).toHaveProperty("value");
+    store.read = async () => {
+      throw new Error("Workdown chunks unavailable");
+    };
+    expect(await commands.sourceStatus(read, context)).toMatchObject({
+      value: { preparedSequence: 1, delivery: { state: "succeeded" } },
+    });
+    expect(await commands.status(read, context)).toMatchObject({
+      value: { retainedSequence: 1, publishedSequence: 1 },
+    });
+    expect(await commands.get(read, context)).toEqual({
+      error: "storage-unavailable",
+    });
+  });
+  it("retries a pending notification without loading retained Workdown", async () => {
+    const store = memory();
+    let now = 0;
+    const notify = vi.fn(async () =>
+      now === 0
+        ? err({ kind: "rate-limited" as const })
+        : ok("delivered" as const),
+    );
+    const commands = createExchangeCommands({
+      ...defaults(),
+      store,
+      now: () => now,
+      ingest: async () => ok(undefined),
+      notify,
+    });
+    await commands.start(params, context);
+    now = 60000;
+    store.read = async () => {
+      throw new Error("Workdown chunks unavailable");
+    };
+    await commands.consume(
+      { body: { ...read, stage: "notification", sequence: 1 } },
+      context,
+    );
+    expect(notify).toHaveBeenCalledTimes(2);
+    expect(await commands.status(read, context)).toMatchObject({
+      value: { notification: { state: "succeeded", sequence: 1 } },
     });
   });
   it("reports accepted content as unpublished until TWG acknowledges it", async () => {
