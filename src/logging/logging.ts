@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createForgeLogger, getLogContext } from "@forge-ahead/logging";
-import { persistEvent, runtimeIdentity } from "./log-events";
+import { persistEvent, readLogEvent, runtimeIdentity } from "./log-events";
 
 type CapturedEvent = {
   specversion: "1.0";
@@ -9,7 +9,7 @@ type CapturedEvent = {
   source: "urn:workdown:operational";
   type: `com.workdown.log.${"info" | "warn" | "error" | "fatal"}`;
   time: string;
-  data: Record<string, string>;
+  data: Record<string, unknown>;
 };
 type BufferState = {
   events: CapturedEvent[];
@@ -67,7 +67,10 @@ const validCorrelationId = (value: unknown): value is string =>
 const encodedSize = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value), "utf8");
 
-function dataFor(record: Record<string, unknown>, level: string) {
+function dataFor(
+  record: Record<string, unknown>,
+  level: string,
+): Record<string, unknown> | undefined {
   let identity: { installationId: string; environment: string };
   try {
     identity = runtimeIdentity();
@@ -81,6 +84,18 @@ function dataFor(record: Record<string, unknown>, level: string) {
   };
   const requestId = getLogContext()["requestId"];
   if (validCorrelationId(requestId)) base["correlationId"] = requestId;
+  if (record["msg"] === "workdown.connection.setup") {
+    const { stage, outcome, connectionId, reason } = record;
+    return {
+      ...base,
+      event: "workdown.connection.setup",
+      stage,
+      outcome,
+      correlationId: connectionId ?? requestId,
+      invocationId: requestId,
+      ...(reason === undefined ? {} : { reason }),
+    };
+  }
   if (record["msg"] === "workdown.publication") {
     if (
       publicationStages.has(String(record["stage"])) &&
@@ -130,7 +145,11 @@ function captureRecord(line: string) {
   if (!data) return;
   const event: CapturedEvent = {
     specversion: "1.0",
-    id: randomUUID(),
+    id:
+      data["event"] === "workdown.connection.setup" &&
+      typeof data["invocationId"] === "string"
+        ? `${data["invocationId"]}-${state.events.length}`
+        : randomUUID(),
     source: "urn:workdown:operational",
     type: `com.workdown.log.${level}`,
     time: new Date().toISOString(),
@@ -138,6 +157,11 @@ function captureRecord(line: string) {
   };
   const bytes = encodedSize(event);
   if (bytes > 2048 || state.events.length >= 5 || state.bytes + bytes > 10240)
+    return;
+  if (
+    data["event"] === "workdown.connection.setup" &&
+    !readLogEvent("operational", event)
+  )
     return;
   state.events.push(event);
   state.bytes += bytes;
@@ -158,6 +182,40 @@ export const logger = createForgeLogger(
   { name: "workdown", pretty: false },
   destination,
 );
+
+export function connectionSetupLog(
+  stage:
+    | "invite"
+    | "import"
+    | "accept-outbound"
+    | "accept-peer"
+    | "ready-outbound"
+    | "ready-peer",
+  outcome:
+    | "started"
+    | "pending"
+    | "accepted"
+    | "ready"
+    | "refused"
+    | "unconfirmed"
+    | "failed",
+  connectionId?: string,
+  reason?:
+    | "authorization"
+    | "invitation"
+    | "binding"
+    | "storage"
+    | "peer-unconfirmed"
+    | "audit",
+) {
+  const fields = { stage, outcome, connectionId, reason };
+  try {
+    if (reason) logger.warn(fields, "workdown.connection.setup");
+    else logger.info(fields, "workdown.connection.setup");
+  } catch {
+    // Operational logging must not affect Connection setup.
+  }
+}
 
 export async function withOperationalLogs<T>(
   callback: () => T | Promise<T>,

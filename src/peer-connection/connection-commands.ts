@@ -3,6 +3,7 @@ import { getAppContext, webTrigger } from "@forge/api";
 import { err, ok } from "@forge-ahead/errors";
 import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
 import { publishConnectionAudit } from "../logging/audit";
+import { connectionSetupLog } from "../logging/logging";
 import {
   acceptPeer,
   isForgeEndpoint,
@@ -57,6 +58,16 @@ function binding(context: CommandContext) {
 async function authorizedBinding(context: CommandContext) {
   if (!(await isSameSiteAdmin(context))) return err("forbidden");
   return binding(context);
+}
+
+function reportSetupBindingFailure(
+  stage: "import" | "accept-outbound",
+  reason: "forbidden" | "connection-binding-unavailable",
+) {
+  if (reason === "forbidden")
+    connectionSetupLog(stage, "refused", undefined, "authorization");
+  else connectionSetupLog(stage, "failed", undefined, "binding");
+  return err(reason);
 }
 
 const unknownWithdrawalStage = {
@@ -137,18 +148,31 @@ export const connectionCommands = {
     context: CommandContext,
   ) {
     const identity = await authorizedBinding(context);
-    if ("error" in identity) return err(identity.error);
+    if ("error" in identity)
+      return reportSetupBindingFailure("accept-outbound", identity.error);
     const local = identity.value;
     try {
-      const lifecycle = await readLifecycle(connectionId);
-      if (!lifecycle) return err("invitation-rejected");
-      const record = lifecycle.payload.record;
+      const lifecycle = await readLifecycle(connectionId).catch(
+        (error: unknown) => {
+          connectionSetupLog("accept-outbound", "failed", undefined, "storage");
+          throw error;
+        },
+      );
+      const record = lifecycle?.payload.record;
       if (
+        !lifecycle ||
         record?.connectionId !== connectionId ||
         record.direction !== "incoming" ||
         record.state === "revoked"
-      )
+      ) {
+        connectionSetupLog(
+          "accept-outbound",
+          "refused",
+          undefined,
+          "invitation",
+        );
         return err("invitation-rejected");
+      }
       if (record.readiness === "confirmed") {
         if (lifecycle.payload.completedAt !== undefined)
           await publishConnectionAudit(
@@ -156,12 +180,24 @@ export const connectionCommands = {
             record,
             lifecycle.payload.completedAt,
           );
+        connectionSetupLog(
+          "ready-outbound",
+          "refused",
+          record.connectionId,
+          "invitation",
+        );
         return err("invitation-rejected");
       }
       let destination: Awaited<ReturnType<typeof localDescriptor>>;
       try {
         destination = await localDescriptor(local);
       } catch {
+        connectionSetupLog(
+          record.state === "active" ? "ready-outbound" : "accept-outbound",
+          "failed",
+          record.connectionId,
+          "binding",
+        );
         return err("connection-binding-unavailable");
       }
       const result = await acceptPeer(lifecycle, destination);
@@ -210,7 +246,8 @@ export const connectionCommands = {
     context: CommandContext,
   ) {
     const identity = await authorizedBinding(context);
-    if ("error" in identity) return err(identity.error);
+    if ("error" in identity)
+      return reportSetupBindingFailure("import", identity.error);
     const local = identity.value;
     const {
       source,
@@ -234,8 +271,10 @@ export const connectionCommands = {
       expiry <= now ||
       expiry > now + invitationLifetime ||
       !isForgeEndpoint(source.peerEndpoint, source.installationId)
-    )
+    ) {
+      connectionSetupLog("import", "refused", undefined, "invitation");
       return err("invitation-rejected");
+    }
     const record = {
       connectionId,
       direction: "incoming",
@@ -250,10 +289,14 @@ export const connectionCommands = {
       withdrawalTracked: true,
     } satisfies ConnectionRecord;
     try {
-      return (await insertConnection(record, bootstrapSecret))
-        ? ok(summary(record))
-        : err("invitation-already-recorded");
+      if (!(await insertConnection(record, bootstrapSecret))) {
+        connectionSetupLog("import", "refused", undefined, "invitation");
+        return err("invitation-already-recorded");
+      }
+      connectionSetupLog("import", "pending", record.connectionId);
+      return ok(summary(record));
     } catch {
+      connectionSetupLog("import", "failed", undefined, "storage");
       return err("storage-unavailable");
     }
   },
@@ -261,19 +304,30 @@ export const connectionCommands = {
     { destination }: Commands["connections.invite"]["params"],
     context: CommandContext,
   ) {
-    if (!(await isSameSiteAdmin(context))) return err("forbidden");
-    if (context.installation.cloudId === destination.cloudId)
+    if (!(await isSameSiteAdmin(context))) {
+      connectionSetupLog("invite", "refused", undefined, "authorization");
+      return err("forbidden");
+    }
+    if (context.installation.cloudId === destination.cloudId) {
+      connectionSetupLog("invite", "refused", undefined, "invitation");
       return err("invalid-params");
+    }
     const identity = binding(context);
-    if ("error" in identity) return err(identity.error);
+    if ("error" in identity) {
+      connectionSetupLog("invite", "failed", undefined, "binding");
+      return err(identity.error);
+    }
     const local = identity.value;
     let source: Commands["connections.invite"]["result"]["source"];
     try {
       const peerEndpoint = await webTrigger.getUrl("workdown-peer");
-      if (!isForgeEndpoint(peerEndpoint, local.installationId))
+      if (!isForgeEndpoint(peerEndpoint, local.installationId)) {
+        connectionSetupLog("invite", "failed", undefined, "binding");
         return err("connection-binding-unavailable");
+      }
       source = { ...local, peerEndpoint };
     } catch {
+      connectionSetupLog("invite", "failed", undefined, "binding");
       return err("connection-binding-unavailable");
     }
     const bundle = {
@@ -295,14 +349,19 @@ export const connectionCommands = {
         },
         bundle.bootstrapSecret,
       );
-      if (!created) return err("storage-unavailable");
+      if (!created) {
+        connectionSetupLog("invite", "failed", undefined, "storage");
+        return err("storage-unavailable");
+      }
       await publishConnectionAudit(
         "invitation-created",
         { connectionId: bundle.connectionId, direction: "outgoing" },
         Date.now(),
       );
+      connectionSetupLog("invite", "pending", bundle.connectionId);
       return ok(bundle);
     } catch {
+      connectionSetupLog("invite", "failed", undefined, "storage");
       return err("storage-unavailable");
     }
   },

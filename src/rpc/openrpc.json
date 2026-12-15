@@ -2399,6 +2399,10 @@
           }
         }
       },
+      "SetupTraceId": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
+      },
       "StoredOperationalEvent": {
         "type": "object",
         "additionalProperties": false,
@@ -2524,6 +2528,77 @@
                   "outcome": {
                     "type": "string",
                     "enum": ["succeeded", "failed"]
+                  }
+                }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "installationId",
+                  "environment",
+                  "level",
+                  "event",
+                  "stage",
+                  "outcome",
+                  "correlationId",
+                  "invocationId"
+                ],
+                "properties": {
+                  "installationId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "environment": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "level": { "type": "string", "enum": ["info", "warn"] },
+                  "event": {
+                    "type": "string",
+                    "enum": ["workdown.connection.setup"]
+                  },
+                  "stage": {
+                    "type": "string",
+                    "enum": [
+                      "invite",
+                      "import",
+                      "accept-outbound",
+                      "accept-peer",
+                      "ready-outbound",
+                      "ready-peer"
+                    ]
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "started",
+                      "pending",
+                      "accepted",
+                      "ready",
+                      "refused",
+                      "unconfirmed",
+                      "failed"
+                    ]
+                  },
+                  "correlationId": {
+                    "$ref": "#/components/schemas/SetupTraceId"
+                  },
+                  "invocationId": {
+                    "$ref": "#/components/schemas/SetupTraceId"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "authorization",
+                      "invitation",
+                      "binding",
+                      "storage",
+                      "peer-unconfirmed",
+                      "audit"
+                    ]
                   }
                 }
               }

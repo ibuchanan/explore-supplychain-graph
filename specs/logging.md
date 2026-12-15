@@ -50,6 +50,49 @@ Logs use the existing 90-day audit read window.
 Local fault-injection tests cover both installations' simulated behavior;
 installed cross-site completion behavior has not been verified.
 
+## Peer Connection setup diagnostics
+
+The existing Operational viewer reads `workdown.connection.setup` events from
+wizard Commands, the development JSON-RPC endpoint, and the peer handler. The
+closed schema distinguishes `invite`, `import`, `accept-outbound`,
+`accept-peer`, `ready-outbound`, and `ready-peer`. An invitation at `pending`
+is not a Connection ready for delivery. `accepted` is intermediate; `ready`
+means the reporting installation confirmed readiness. A `started` outbound
+phase includes local preparation and is not proof of network delivery. The
+Destination records success only after validating the peer reply and storing its
+local outcome. A signed refusal reported by the Source may still be unconfirmed
+on the Destination if the Destination cannot settle that phase.
+
+Failure reasons are allowlisted categories, not exception messages. `invitation`
+means review the invitation or Connection state; `binding` means check the
+installation pairing; `authorization` means check Site Admin or peer authority;
+`storage` and `audit` mean investigate the corresponding service. An outbound
+`peer-unconfirmed` means inspect both installations and use the supported retry
+flow if available; it can also mean the local result could not be settled after
+sending. Never infer that the peer failed or that a mutation was rolled back.
+
+`invocationId` is generated locally. `correlationId` is the Connection ID after
+committed invite/import, an authorized local lookup, or peer authentication;
+before that boundary it is the invocation ID. Use the existing correlation filter
+in `logs.list`, or inspect the fields on the Operational tab. The same Connection
+ID can be compared manually across sites; access, clocks, and writes are local,
+so there is no authoritative cross-site event order. Invitation contents,
+credentials, endpoints, payloads, and exception text are excluded.
+
+Capture is best-effort: at most five events and 10 KiB per invocation, 2 KiB per
+event, and 250 ms waiting for flush. The standard seven-day Operational window
+applies. Missing or dropped diagnostics do not imply that a stage did not run.
+Requests rejected before a setup phase can be identified, and delivery or
+revocation, are not traced here. Required audit remains independent.
+
+For a safe demonstration, run
+`npm test -- test/peer-connection/connection-operational.test.ts`.
+The two simulated installations show pending import, intermediate acceptance,
+and confirmed readiness, including a lost reply that leaves the Destination
+unconfirmed. The wizard test reads the resulting invitation trace through the
+Site Admin resolver and checks denial for a non-admin. No installed two-site
+behavior is verified by these tests.
+
 ## Reuse question
 
 - **Keep it local** if only Workdown needs these events. This keeps policy near

@@ -8,6 +8,7 @@ import {
 } from "@forge/api";
 import { Queue } from "@forge/events";
 import { err, ok } from "@forge-ahead/errors";
+import { withLogContext } from "@forge-ahead/logging";
 import { installation } from "./adapters/jira/jira";
 import {
   exchangeDocumentKey,
@@ -23,6 +24,7 @@ import {
 } from "./exchange-storage";
 import { audit, publishConnectionAudit } from "./logging/audit";
 import { runtimeIdentity } from "./logging/log-events";
+import { connectionSetupLog, withOperationalLogs } from "./logging/logging";
 import {
   claimPeerNonce,
   deletePeerSecret,
@@ -198,6 +200,14 @@ const outboundPhases = {
   },
 } satisfies Record<OutboundPhase["name"], OutboundPhase>;
 
+const outboundFailures = {
+  "acceptance-unconfirmed": ["unconfirmed", "peer-unconfirmed"],
+  "readiness-unconfirmed": ["unconfirmed", "peer-unconfirmed"],
+  "invitation-rejected": ["refused", "invitation"],
+  "storage-unavailable": ["failed", "storage"],
+  "connection-binding-unavailable": ["failed", "binding"],
+} as const;
+
 export async function acceptPeer(before: Lifecycle, destination: Descriptor) {
   const record = before.payload.record;
   const source = peerDescriptor(destination, record);
@@ -205,8 +215,15 @@ export async function acceptPeer(before: Lifecycle, destination: Descriptor) {
     !source ||
     source.installationId === destination.installationId ||
     source.cloudId === destination.cloudId
-  )
+  ) {
+    connectionSetupLog(
+      record.state === "active" ? "ready-outbound" : "accept-outbound",
+      "failed",
+      record.connectionId,
+      "binding",
+    );
     return { error: "connection-binding-unavailable" } as const;
+  }
 
   // Once acceptance is durable, retry readiness without using bootstrap again.
   const phases =
@@ -215,8 +232,28 @@ export async function acceptPeer(before: Lifecycle, destination: Descriptor) {
       : [outboundPhases.accept, outboundPhases.ready];
   let current = before;
   for (const phase of phases) {
-    const result = await runOutboundPhase(phase, current, source, destination);
-    if (result.error) return { error: result.error } as const;
+    const stage = `${phase.name}-outbound` as const;
+    const id = record.connectionId;
+    connectionSetupLog(stage, "started", id);
+    const result = await runOutboundPhase(
+      phase,
+      current,
+      source,
+      destination,
+    ).catch((error: unknown) => {
+      connectionSetupLog(stage, "failed", id, "storage");
+      throw error;
+    });
+    if (result.error) {
+      const [outcome, reason] = outboundFailures[result.error];
+      connectionSetupLog(stage, outcome, id, reason);
+      return { error: result.error } as const;
+    }
+    connectionSetupLog(
+      stage,
+      phase.name === "accept" ? "accepted" : "ready",
+      id,
+    );
     current = result.lifecycle;
   }
   return { record: current.payload.record } as const;
@@ -1274,25 +1311,49 @@ async function replayCompletionAudit(
 }
 
 async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
-  const authenticated = await authenticateHandshake(message, phase);
-  if (!authenticated) return notFound;
+  const stage = phase.receiptField === "readied" ? "ready-peer" : "accept-peer";
+  const authenticated = await authenticateHandshake(message, phase).catch(
+    (error: unknown) => {
+      connectionSetupLog(stage, "failed", undefined, "storage");
+      throw error;
+    },
+  );
+  if (!authenticated) {
+    connectionSetupLog(stage, "refused", undefined, "authorization");
+    return notFound;
+  }
   const { key, receipt, bodyDigest, exact, reply } = authenticated;
   const { connectionId: id, operationId, nonce } = message.decoded.metadata;
+  const refuse = () => {
+    connectionSetupLog(stage, "refused", id, "invitation");
+    return reply(409, rejected);
+  };
+  const succeed = () => {
+    connectionSetupLog(
+      stage,
+      stage === "ready-peer" ? "ready" : "accepted",
+      id,
+    );
+    return reply(200, phase.successBody);
+  };
   try {
     await claimPeerNonce(id, nonce);
   } catch {
     return notFound;
   }
-  if (!phase.eligibleAfterNonce()) return reply(409, rejected);
+  if (!phase.eligibleAfterNonce()) return refuse();
   if (receipt) {
-    if (!exact) return reply(409, rejected);
-    if (Date.now() >= receipt.committedAt + windowMs) return unavailable;
+    if (!exact) return refuse();
+    if (Date.now() >= receipt.committedAt + windowMs) {
+      connectionSetupLog(stage, "unconfirmed", id, "invitation");
+      return unavailable;
+    }
     const latest = await readLifecycle(id);
-    if (latest?.payload.record.state !== "active") return reply(409, rejected);
+    if (latest?.payload.record.state !== "active") return refuse();
     await replayCompletionAudit(latest, phase);
-    return reply(200, phase.successBody);
+    return succeed();
   }
-  if (!phase.canCommit()) return reply(409, rejected);
+  if (!phase.canCommit()) return refuse();
   const identity = runtimeIdentity();
   const auditEvent: Parameters<typeof audit.publish>[0] = {
     specversion: "1.0" as const,
@@ -1307,14 +1368,24 @@ async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
       reason: "started",
     },
   };
-  await audit.publish(auditEvent);
-  const outcome = await phase.commit(
-    { operationId, digest: bodyDigest, committedAt: Date.now() },
-    key,
-  );
-  if (outcome === "rejected") return reply(409, rejected);
-  if (outcome === "unavailable") return unavailable;
-  return reply(200, phase.successBody);
+  try {
+    await audit.publish(auditEvent);
+  } catch (error) {
+    connectionSetupLog(stage, "failed", id, "audit");
+    throw error;
+  }
+  const outcome = await phase
+    .commit({ operationId, digest: bodyDigest, committedAt: Date.now() }, key)
+    .catch((error: unknown) => {
+      connectionSetupLog(stage, "failed", id, "storage");
+      throw error;
+    });
+  if (outcome === "rejected") return refuse();
+  if (outcome === "unavailable") {
+    connectionSetupLog(stage, "failed", id, "storage");
+    return unavailable;
+  }
+  return succeed();
 }
 
 function operationalHandshake(body: string): "ready" | "revoke" | undefined {
@@ -1390,9 +1461,13 @@ export async function onPeer(
   request: WebTriggerRequest & { userPath?: string },
   context: { installContext?: string },
 ): Promise<WebTriggerResponse> {
-  try {
-    return await runPeer(request, context);
-  } catch {
-    return unavailable;
-  }
+  return withOperationalLogs(() =>
+    withLogContext({ operation: "peer", requestId: randomUUID() }, async () => {
+      try {
+        return await runPeer(request, context);
+      } catch {
+        return unavailable;
+      }
+    }),
+  );
 }

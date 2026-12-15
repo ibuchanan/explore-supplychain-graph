@@ -42,6 +42,7 @@ vi.mock("@forge/events", async (original) => ({
 
 const forge = vi.hoisted(() => ({
   audit: vi.fn(),
+  operational: vi.fn(),
   readAudit: vi.fn(),
   setObjects: vi.fn(),
   deleteObjects: vi.fn(),
@@ -107,6 +108,12 @@ vi.mock("@forge/api", async (original) => ({
     },
     environmentType: "DEVELOPMENT",
   }),
+  default: {
+    asUser: () => ({
+      requestJira: (path: string) => globalThis.fetch(String(path)),
+    }),
+  },
+  assumeTrustedRoute: (path: string) => path,
   webTrigger: { getUrl: forge.getUrl },
   fetch: forge.peerFetch,
 }));
@@ -123,7 +130,14 @@ vi.mock("@forge/kvs", async (original) => ({
     ...forge,
     entity: (name: string) =>
       name === "log-event"
-        ? { set: forge.audit, get: forge.readAudit }
+        ? {
+            set: (key: string, value: unknown, options: unknown) =>
+              (key.startsWith("operational:")
+                ? forge.operational
+                : forge.audit)(key, value, options),
+            get: forge.readAudit,
+            query: forge.query,
+          }
         : { get: forge.readEntity },
   },
 }));
