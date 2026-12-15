@@ -9,10 +9,17 @@ peer, manual story, or simulated receipt cannot pass these gates.
 
 ## Before the session
 
-- Use the [pilot prerequisites][pilot-prerequisites] to confirm both approved
-  installations, the directional Peer Connection setup, and the receiving
-  graph connector and Automation rule. Peer delivery is off by default; this
-  checklist does not authorize enabling it or running a pilot.
+- Confirm both organizations approve the two actual Jira sites and Forge
+  installations, app versions, content, audience, and planned side effects.
+  Identify a Site Admin on each site and an authorized Destination reader.
+  Confirm peer delivery is explicitly enabled for both approved installations;
+  it is off by default. This runbook is not approval to enable it, deploy,
+  install, or make live changes.
+- Confirm Blue has its own [Workdown graph connection][connector] and a
+  Destination-owned Jira Automation rule ready to configure. The graph
+  connection is separate from the directional Peer Connection established in
+  P1. Complete [webhook setup][automation] after P1 and before the first
+  publication in P2 so its notification can be observed in P3.
 - Label the Source **Green** and the Destination **Blue**. Agree on one safe
   Epic, the expected content and exclusions, an evidence location, and the
   intended action in Blue. Keep invitation bundles, webhook URLs, credentials,
@@ -33,16 +40,15 @@ check. Record the observed result and evidence for each check ID.
       Connection. Expected: both approvals, connection readiness on both
       installations, and setup effort are recorded without invitation bundles.
       One local Workdown graph connection is insufficient.
-- [ ] **P2 — Actual recipient artifact.** Blue receives the governed Green
-      resource through that connection. Expected: approved required content and
+- [ ] **P2 — Actual recipient artifact.** After configuring the webhook, have
+      the authorized Source Project Admin start the Exchange for the approved
+      Epic over the outgoing Peer Connection. Expected: required content and
       exclusions verified against the received version, with real recipient-side
       evidence. An authorized recipient reads the retained content in Blue
       through Destination-local `document.get` without source access. Record
       Blue's graph acknowledgment separately.
-- [ ] **P3 — Destination-owned Automation.** Configure a Jira Automation
-      incoming webhook for Blue's active incoming Peer Connection. Use the
-      [documented webhook configuration][automation], not a native Forge App
-      Event. Expected: actual webhook receipt after graph acknowledgment, rule
+- [ ] **P3 — Destination-owned Automation.** Inspect the configured Blue rule.
+      Expected: actual webhook receipt after graph acknowledgment, rule
       execution, and at least one useful Blue-local story without manual
       re-entry. Keep configuration evidence sanitized. An HTTP success alone
       does not prove rule execution or story creation.
@@ -50,13 +56,24 @@ check. Record the observed result and evidence for each check ID.
       Expected: it identifies the source artifact, version/sequence and business
       package, and offers a reference usable under that user's real permissions.
       Source/destination evidence correlates to the same resource/version.
-- [ ] **P5 — Repeated delivery safety.** Repeat the same delivery and an updated
-      resource under the agreed rule policy. Expected: destination automation
-      handles duplicate or stale notifications and does not create unintended
-      duplicate work. If the rule reads Workdown, check the version that
-      `document.get` actually returns; it may be newer than the notified
-      sequence. Record actual behavior, not an exactly-once guarantee inferred
-      from one success.
+- [ ] **P5a — App suppression.** After the first delivery and notification
+      have settled, repeat the authorized Exchange for the same Epic and
+      Connection with unchanged Workdown. Expected: the retained and
+      published sequences stay the same and the app sends no new notification.
+      Record the before and after sequences, the repeat attempt, and the
+      Destination notification evidence over the agreed observation window.
+- [ ] **P5b — Automation idempotency.** Separately, use an approved test of the
+      actual Blue rule to deliver a duplicate or stale notification for the
+      pilot document. For a duplicate, use an already processed sequence;
+      for a stale notification, first process a newer Publication. Record the
+      matching Automation run history as evidence of receipt (connection,
+      document, and notified sequence), the rule's decision, and the actual
+      Blue-local effects. Expected: no unintended duplicate work or stale
+      update. If the rule reads `document.get`, record the actual sequence it
+      returns, which can be newer than the notified sequence. If no qualifying
+      notification was exercised or receipt is not evidenced, mark P5b
+      **Unverified**. App suppression, HTTP success alone, and simulated
+      receipt do not pass P5b. This check is not an exactly-once guarantee.
 - [ ] **P6 — Two-sided accountability.** Both parties inspect their authorized
       local evidence and common identifiers. Expected: failure ownership and
       escalation are agreed without exposing private internal context.
@@ -70,11 +87,13 @@ check. Record the observed result and evidence for each check ID.
 Record **Pass**, **Fail**, or **Not yet proven** for the pilot, along with the
 failed, blocked, or deferred checks, next owners, and a review date. Do not mark
 the pilot **Pass** unless P1–P7 and the agreed mandatory content and usability
-checks pass on the actual two-site run. Broaden the pilot only if both teams
-agree the setup is acceptable, the received artifact respects the agreed
-sharing boundary, and the receiving rule creates useful local work with a
-usable reference. Assign any cleanup separately and verify what it removed.
+checks pass on the actual two-site run. P5a and P5b must both pass; an
+unverified P5b leaves the pilot **Not yet proven** unless another check fails.
+Broaden the pilot only if both teams agree the setup is acceptable, the
+received artifact respects the agreed sharing boundary, and the receiving rule
+creates useful local work with a usable reference. Assign any cleanup
+separately and verify what it removed.
 
 [local]: evaluate-a-shared-workdown-artifact.md
-[pilot-prerequisites]: ../tutorials/demo-a-shared-epic-in-development.md#mode-b-cross-site-acceptance-sequence
-[automation]: ../../specs/evidence/publication.md#destination-automation-webhook--2026-12-03
+[connector]: create-the-workdown-connector-connection.md
+[automation]: configure-a-destination-automation-webhook.md

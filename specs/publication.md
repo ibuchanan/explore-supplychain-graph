@@ -37,8 +37,9 @@ Notification retries do not repeat ingestion. Removing the configuration
 can disable outstanding notification delivery; replacing it does not replay
 old Publications. A pending older notification blocks newer Publication
 acknowledgment, including after terminal failure. The rule owns duplicate-effect
-handling. See [configuration and evidence][automation]; live Automation is
-not verified in that record.
+handling. See the [webhook configuration guide][automation-setup] and the
+[direct smoke-test evidence][automation]; Forge-to-Automation delivery was not
+verified by that test.
 
 ## Reuse question
 
@@ -55,4 +56,5 @@ local unless another workflow needs and can test those same guarantees.
 [exchange]: exchange.md
 [peer]: peer-connection.md
 [evidence]: evidence/publication.md#publication-and-rovo-search-verified--2026-11-19
+[automation-setup]: ../docs/how-to/configure-a-destination-automation-webhook.md
 [automation]: evidence/publication.md#destination-automation-webhook--2026-12-03

@@ -97,18 +97,11 @@ Record observed results and make the Mode A decision in the
 [single-site checklist][acceptance-checklist]. Use its checks rather than
 repeating them here.
 
-## Mode B: cross-site acceptance sequence
+## Mode B: hand off to the pilot runbook
 
-This is a preflight handoff, not approval to enable or run a pilot. Before
-scheduling one, confirm both organizations approve the sites, versions, content,
-and side effects; peer delivery is explicitly enabled for the intended
-installations; and Blue has its own Workdown graph connection and Destination
-Automation rule. Agree on the useful Blue-local action and evidence handling.
-
-Then use the [two-site pilot checklist][pilot-checklist] for the actual
-connection, recipient-side artifact, Automation, repeat-delivery safety,
-traceability, ownership, and joint value decision. A synthetic peer or a manual
-story does not pass those checks.
+Use the [two-site pilot checklist][pilot-checklist] for prerequisites,
+execution, and the pass decision. This demo does not authorize or verify
+an actual pilot.
 
 ## Close and clean up
 
