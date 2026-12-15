@@ -28,6 +28,12 @@ export function memory({
       const record = records.get(key);
       return cloneOnRead ? structuredClone(record) : record;
     },
+    async readProgress(key) {
+      const { workdown: _workdown, ...progress } = records.get(key) ?? {};
+      return records.has(key)
+        ? (structuredClone(progress) as Omit<RetainedDocument, "workdown">)
+        : undefined;
+    },
     async compareAndSet(key, previous, value, publication) {
       const current = records.get(key);
       if ((current?.updateSequenceNumber ?? 0) !== previous) return false;

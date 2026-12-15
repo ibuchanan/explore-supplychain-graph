@@ -222,6 +222,7 @@ it.each(["peer", "loopback"] as const)(
     let clock = now;
     const commands = createExchangeCommands({
       store: {
+        readProgress: async () => undefined,
         read: async (id) => (id === key ? structuredClone(record) : undefined),
         compareAndSet: async (id, previous, value) => {
           if (id !== key || previous !== record.updateSequenceNumber)
@@ -319,6 +320,7 @@ function deliveryFixture({
   let sends = 0;
   const commands = createExchangeCommands({
     store: {
+      readProgress: async () => undefined,
       async read(key) {
         reads.push(key);
         return key === storageKey ? structuredClone(record) : undefined;
@@ -463,6 +465,7 @@ it.each(["claim rejected", "claim superseded"] as const)(
     const ingested: unknown[] = [];
     const commands = createExchangeCommands({
       store: {
+        readProgress: async () => undefined,
         read: async (key) =>
           key === storageKey ? structuredClone(record) : undefined,
         async compareAndSet(key, previous, next, _publication, peer) {
@@ -525,6 +528,7 @@ it.each([
     const failure = new Error("local storage simulation");
     const commands = createExchangeCommands({
       store: {
+        readProgress: async () => undefined,
         async read(key) {
           expect(key).toBe(storageKey);
           reads++;
@@ -581,6 +585,7 @@ it.each([
     let samples = 0;
     const commands = createExchangeCommands({
       store: {
+        readProgress: async () => undefined,
         async read(key) {
           expect(key).toBe(expectedKey);
           return {

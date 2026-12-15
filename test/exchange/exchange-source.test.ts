@@ -345,7 +345,11 @@ describe("Exchange source preparation and delivery", () => {
       const commands = createExchangeCommands({
         ...defaults(),
         deliver,
-        store: { read: async () => record, compareAndSet },
+        store: {
+          readProgress: async () => undefined,
+          read: async () => record,
+          compareAndSet,
+        },
       });
       expect(await commands.start(params, context)).toEqual({ error });
       expect(compareAndSet).not.toHaveBeenCalled();

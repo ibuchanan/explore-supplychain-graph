@@ -47,6 +47,9 @@ export type RetainedDocument = {
 };
 export type ExchangeStore = {
   read(key: string): Promise<RetainedDocument | undefined>;
+  readProgress(
+    key: string,
+  ): Promise<Omit<RetainedDocument, "workdown"> | undefined>;
   compareAndSet(
     key: string,
     previous: number,

@@ -396,6 +396,10 @@ export const exchangeStore: ExchangeStore = {
     }
     throw new Error("Concurrent read unavailable");
   },
+  async readProgress(key) {
+    const row = await entity().get(baseKey(key));
+    return row && retainedMetadata(row);
+  },
   async compareAndSet(
     key,
     previous,
@@ -442,7 +446,9 @@ export const exchangeStore: ExchangeStore = {
     const bytes = Buffer.from(value.workdown, "utf8");
     if (bytes.length > 262144)
       throw new Error("Document exceeds storage bound");
-    for (let i = 0; i < 4; i++)
+    // The same version means the same bytes: progress leaves the chunks alone.
+    const chunks = previous === value.updateSequenceNumber ? 0 : 4;
+    for (let i = 0; i < chunks; i++)
       transaction.set(
         `${base}:${i}`,
         {

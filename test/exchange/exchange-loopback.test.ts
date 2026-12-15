@@ -79,7 +79,7 @@ describe("Exchange loopback", () => {
         const read = vi.fn(async () => undefined);
         const compareAndSet = vi.fn(async () => false);
         const receive = createLoopbackReceiver(
-          { read, compareAndSet },
+          { read, readProgress: async () => undefined, compareAndSet },
           () => env,
         );
         expect(await receive(record, scope)).toEqual({ error });
@@ -211,6 +211,7 @@ describe("Exchange loopback", () => {
           throw new Error("must not generate");
         },
         store: {
+          readProgress: async () => undefined,
           read: async () => {
             throw new Error("must not read");
           },

@@ -139,6 +139,7 @@ const chunkSize = 65536;
 const totalSizeBound = chunkSize * 4;
 it("persists publication metadata with atomic guards and carries it across newer receipts", async () => {
   await exchangeStore.compareAndSet("publication", 0, record);
+  state.expectedWrites = 1;
   const published = {
     ...record,
     publishedSequence: 1,
@@ -167,11 +168,13 @@ it("persists publication metadata with atomic guards and carries it across newer
       },
     ),
   ).toBe(true);
+  state.expectedWrites = 5;
   await exchangeStore.compareAndSet("publication", 1, {
     ...published,
     updateSequenceNumber: 2,
     notificationPending: false,
   });
+  state.expectedWrites = 1;
   expect(
     await exchangeStore.compareAndSet("publication", 1, published, {
       sequence: 1,
@@ -182,6 +185,48 @@ it("persists publication metadata with atomic guards and carries it across newer
     updateSequenceNumber: 2,
     publishedSequence: 1,
   });
+});
+it("advances publication progress without rewriting Workdown bytes", async () => {
+  await exchangeStore.compareAndSet("progress", 0, record);
+  const chunkWrites = [...state.records.entries()].filter(([key]) =>
+    /:\d$/.test(key),
+  );
+  state.expectedWrites = 1;
+  const revision = (await exchangeStore.read("progress"))?.revision;
+  const progressed = {
+    ...record,
+    publishedSequence: 1,
+    notificationPending: true,
+  };
+  expect(
+    await exchangeStore.compareAndSet("progress", 1, progressed, { revision }),
+  ).toBe(true);
+  expect(await exchangeStore.read("progress")).toMatchObject(progressed);
+  for (const [key, row] of chunkWrites)
+    expect(state.records.get(key)).toEqual(row);
+  expect(
+    await exchangeStore.compareAndSet("progress", 1, progressed, { revision }),
+  ).toBe(false);
+});
+it("reads publication progress without loading Workdown chunks", async () => {
+  await exchangeStore.compareAndSet("light", 0, {
+    ...record,
+    publishedSequence: 1,
+  });
+  const reads: string[] = [];
+  state.onRead = (key, value) => {
+    reads.push(key);
+    return value;
+  };
+  const progress = await exchangeStore.readProgress("light");
+  expect(progress).toMatchObject({
+    document: record.document,
+    updateSequenceNumber: 1,
+    publishedSequence: 1,
+  });
+  expect(progress).not.toHaveProperty("workdown");
+  expect(reads.filter((key) => /:\d$/.test(key))).toEqual([]);
+  expect(await exchangeStore.readProgress("absent")).toBeUndefined();
 });
 it("rejects corrupt publication metadata rather than exposing a false acknowledgment", async () => {
   await exchangeStore.compareAndSet("corrupt", 0, record);
@@ -380,6 +425,7 @@ it("reports a lost acknowledgment for a same-sequence commit via the changed rev
   await exchangeStore.compareAndSet(readKey, 0, snapshot);
   const before = await exchangeStore.read(readKey);
   const guard = { sequence: 1, pending: false, revision: before?.revision };
+  state.expectedWrites = 1;
   state.afterCommit = true;
   await expect(
     exchangeStore.compareAndSet(readKey, 1, snapshot, guard),

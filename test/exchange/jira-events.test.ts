@@ -130,6 +130,7 @@ describe("Jira product event intake", () => {
   it("ignores child-only changes but refreshes their snapshot on the next Subject update without duplicate Publications", async () => {
     const records = new Map<string, RetainedDocument>();
     const store: ExchangeStore = {
+      readProgress: async () => undefined,
       read: async (key) => records.get(key),
       compareAndSet: async (key, previous, value) => {
         if ((records.get(key)?.updateSequenceNumber ?? 0) !== previous)
