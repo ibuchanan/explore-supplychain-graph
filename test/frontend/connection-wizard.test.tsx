@@ -5,6 +5,7 @@ import {
   render,
   screen,
   waitFor,
+  within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
@@ -19,6 +20,23 @@ vi.mock("@forge/react", () => {
     Stack: Container,
     Inline: Container,
     Text: Container,
+    Lozenge: Container,
+    Heading: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
+    EmptyState: ({
+      header,
+      description,
+      primaryAction,
+    }: {
+      header: string;
+      description: string;
+      primaryAction: ReactNode;
+    }) => (
+      <section>
+        <h3>{header}</h3>
+        <p>{description}</p>
+        {primaryAction}
+      </section>
+    ),
     SectionMessage: Container,
     Spinner: () => <div role="status">Loading</div>,
     Button: ({
@@ -53,11 +71,22 @@ vi.mock("@forge/react", () => {
       onChange: React.ChangeEventHandler<HTMLInputElement>;
     }) => <input id={id} value={value} type={type} onChange={onChange} />,
     DynamicTable: ({
+      head,
       rows,
+      label,
     }: {
+      head: { cells: { key: string; content: ReactNode }[] };
       rows: { key: string; cells: { key: string; content: ReactNode }[] }[];
+      label: string;
     }) => (
-      <table>
+      <table aria-label={label}>
+        <thead>
+          <tr>
+            {head.cells.map((cell) => (
+              <th key={cell.key}>{cell.content}</th>
+            ))}
+          </tr>
+        </thead>
         <tbody>
           {rows.map((row) => (
             <tr key={row.key}>
@@ -83,6 +112,32 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("guides first-time setup without putting site copy controls on the main page", async () => {
+  invoke.mockImplementation(async (method: string) =>
+    method === "connections.siteDetails"
+      ? { ok: true, result: { cloudId, environmentId } }
+      : { ok: true, result: { connections: [] } },
+  );
+  render(<ConnectionWizard />);
+
+  expect(screen.getByRole("status")).toBeTruthy();
+  expect(screen.queryByText("No Peer Connections yet.")).toBeNull();
+  await screen.findByText("No Peer Connections yet.");
+  expect(screen.getByRole("heading", { name: "Connections" })).toBeTruthy();
+  expect(screen.getByText(/sharing back requires a separate/i)).toBeTruthy();
+  expect(
+    screen.getAllByRole("button", { name: "Create connection" }),
+  ).toHaveLength(1);
+  expect(
+    screen.queryByRole("button", { name: "Copy Jira cloud ID" }),
+  ).toBeNull();
+  click("Show site details");
+  expect(screen.getByText(`Jira cloud ID: ${cloudId}`)).toBeTruthy();
+  expect(
+    screen.getByRole("button", { name: "Copy Forge environment ID" }),
+  ).toBeTruthy();
 });
 
 it("authorizes an outgoing invitation, keeps it pending, and offers the bundle only until dismissal", async () => {
@@ -116,16 +171,19 @@ it("authorizes an outgoing invitation, keeps it pending, and offers the bundle o
   });
   render(<ConnectionWizard />);
   await screen.findByText("No Peer Connections yet.");
-  click("Add connector");
+  click("Create connection");
   click("Invite to send");
-  click("Next");
+  expect(
+    screen.getByRole("heading", { name: "Create an outgoing invitation" }),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Invitation bundle")).toBeNull();
   fireEvent.change(screen.getByLabelText("Destination Jira cloud ID"), {
     target: { value: cloudId },
   });
   fireEvent.change(screen.getByLabelText("Destination Forge environment ID"), {
     target: { value: environmentId },
   });
-  click("Authorize");
+  click("Create invitation");
   await screen.findByRole("button", { name: "Copy invitation" });
   expect(invoke).toHaveBeenCalledWith("connections.invite", {
     destination: { cloudId, environmentId },
@@ -165,11 +223,15 @@ it("imports a masked invitation without accepting until the admin selects the pe
       },
     };
   });
-  render(<ConnectionWizard />);
+  const openOperationalLogs = vi.fn();
+  render(<ConnectionWizard onOpenOperationalLogs={openOperationalLogs} />);
   await screen.findByText("No Peer Connections yet.");
-  click("Add connector");
+  click("Create connection");
   click("Import invitation to receive");
-  click("Next");
+  expect(
+    screen.getByRole("heading", { name: "Import an incoming invitation" }),
+  ).toBeTruthy();
+  expect(screen.queryByLabelText("Destination Jira cloud ID")).toBeNull();
   const input = screen.getByLabelText("Invitation bundle") as HTMLInputElement;
   expect(input.type).toBe("password");
   fireEvent.change(input, { target: { value: JSON.stringify(bundle) } });
@@ -183,11 +245,57 @@ it("imports a masked invitation without accepting until the admin selects the pe
     expect.anything(),
   );
   expect(screen.queryByLabelText("Invitation bundle")).toBeNull();
+  click("View details");
+  expect(screen.getByText(/not filtered by Connection/i)).toBeTruthy();
+  click("Open Operational logs");
+  expect(openOperationalLogs).toHaveBeenCalledOnce();
+  click("Close details");
   click("Accept");
-  expect(
-    await screen.findByText("Active — readiness unconfirmed"),
-  ).toBeTruthy();
+  expect(await screen.findByText("Readiness unconfirmed")).toBeTruthy();
+  expect(screen.queryByText("Ready")).toBeNull();
   expect(invoke).toHaveBeenCalledWith("connections.accept", { connectionId });
+});
+
+it("shows acceptance in progress and offers safe recovery if it is unconfirmed", async () => {
+  const openOperationalLogs = vi.fn();
+  let rejectAcceptance = (_error: Error) => {};
+  const acceptance = new Promise<never>((_, reject) => {
+    rejectAcceptance = reject;
+  });
+  let attempted = false;
+  invoke.mockImplementation(async (method: string) => {
+    if (method === "connections.siteDetails")
+      return { ok: true, result: { cloudId, environmentId } };
+    if (method === "connections.accept") {
+      attempted = true;
+      return acceptance;
+    }
+    return {
+      ok: true,
+      result: {
+        connections: [
+          {
+            connectionId,
+            peer: { cloudId, environmentId },
+            direction: "incoming",
+            state: "pending",
+            ...(attempted ? { acceptanceProgress: "unconfirmed" } : {}),
+          },
+        ],
+      },
+    };
+  });
+  render(<ConnectionWizard onOpenOperationalLogs={openOperationalLogs} />);
+  await screen.findByText("Pending");
+  click("Accept");
+  expect(screen.getByText("Accepting")).toBeTruthy();
+  rejectAcceptance(new Error("synthetic private peer failure"));
+  expect(await screen.findByText("Acceptance unconfirmed")).toBeTruthy();
+  expect(screen.getByText(/check the list before trying again/i)).toBeTruthy();
+  expect(screen.queryByText(/synthetic private peer failure/i)).toBeNull();
+  click("Open Operational logs");
+  expect(openOperationalLogs).toHaveBeenCalledOnce();
+  expect(screen.getByRole("button", { name: "Retry acceptance" })).toBeTruthy();
 });
 
 it("requires confirmation before revoking and reports cleanup separately", async () => {
@@ -221,7 +329,21 @@ it("requires confirmation before revoking and reports cleanup separately", async
     };
   });
   render(<ConnectionWizard />);
-  await screen.findByText("Active");
+  await screen.findByText("Ready");
+  const table = screen.getByRole("table", { name: "Peer Connections" });
+  expect(
+    within(table)
+      .getAllByRole("columnheader")
+      .map((cell) => cell.textContent),
+  ).toEqual(["Peer", "Direction", "Status", "Next action"]);
+  expect(
+    screen.queryByText(`Peer Forge environment ID: ${environmentId}`),
+  ).toBeNull();
+  click("View details");
+  expect(
+    screen.getByText(`Peer Forge environment ID: ${environmentId}`),
+  ).toBeTruthy();
+  click("Close details");
   click("Revoke");
   expect(invoke).not.toHaveBeenCalledWith(
     "connections.revoke",

@@ -11,7 +11,11 @@ function WorkdownAdmin() {
         <Tab>Connectors</Tab>
         <Tab>Logs</Tab>
       </TabList>
-      <TabPanel>{selected === 0 && <ConnectionWizard />}</TabPanel>
+      <TabPanel>
+        {selected === 0 && (
+          <ConnectionWizard onOpenOperationalLogs={() => setSelected(1)} />
+        )}
+      </TabPanel>
       <TabPanel>{selected === 1 && <LogViewer />}</TabPanel>
     </Tabs>
   );

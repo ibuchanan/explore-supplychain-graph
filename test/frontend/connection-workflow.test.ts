@@ -28,7 +28,6 @@ it("serializes invitation authorization and keeps the bundle only until dismissa
   await workflow.refresh();
   workflow.add();
   workflow.choose("send");
-  workflow.next();
   expect(workflow.authorize()).toBeUndefined();
   workflow.setCloudId(" cloud ");
   workflow.setEnvironmentId(" environment ");

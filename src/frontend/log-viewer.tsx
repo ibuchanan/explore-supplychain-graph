@@ -39,7 +39,7 @@ type Query = {
 
 const limit = 20;
 const oneHourMs = 60 * 60 * 1000;
-const tabKinds: LogKind[] = ["audit", "operational"];
+const tabKinds: LogKind[] = ["operational", "audit"];
 
 function newQuery(kind: LogKind): Query {
   const to = new Date();
@@ -161,7 +161,7 @@ export function LogViewer() {
     void load(newQuery(kind), false);
   };
 
-  const selectedTab = query.kind === "audit" ? 0 : 1;
+  const selectedTab = tabKinds.indexOf(query.kind);
   const rows = events.map((event: LogEvent) => ({
     key: event.id,
     cells: [
@@ -187,8 +187,8 @@ export function LogViewer() {
         onChange={(index: number) => restart(tabKinds[index] ?? "operational")}
       >
         <TabList>
-          <Tab>Audit</Tab>
           <Tab>Operational</Tab>
+          <Tab>Audit</Tab>
         </TabList>
         <TabPanel>{null}</TabPanel>
         <TabPanel>{null}</TabPanel>

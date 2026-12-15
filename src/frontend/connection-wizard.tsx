@@ -1,8 +1,11 @@
 import {
   Button,
   DynamicTable,
+  EmptyState,
+  Heading,
   Inline,
   Label,
+  Lozenge,
   SectionMessage,
   Spinner,
   Stack,
@@ -17,7 +20,18 @@ import {
   createConnectionWorkflow,
 } from "./connection-workflow";
 
-export function ConnectionWizard() {
+const setupHeading = {
+  choose: "Choose how to connect",
+  send: "Create an outgoing invitation",
+  receive: "Import an incoming invitation",
+  copy: "Invitation created",
+};
+
+export function ConnectionWizard({
+  onOpenOperationalLogs,
+}: {
+  onOpenOperationalLogs?: () => void;
+} = {}) {
   const [workflow] = useState(() =>
     createConnectionWorkflow({
       call: callPeer,
@@ -32,11 +46,11 @@ export function ConnectionWizard() {
     copyMessage,
     busy,
     step,
-    direction,
     cloudId,
     environmentId,
     bundle,
     rowError,
+    acceptingId,
     confirmId,
     canAdd,
     canActOnRow,
@@ -45,6 +59,19 @@ export function ConnectionWizard() {
     canImport,
   } = useSyncExternalStore(workflow.subscribe, workflow.getSnapshot);
   const [detailsId, setDetailsId] = useState<string>();
+  const [showSite, setShowSite] = useState(false);
+  const empty = !!page && page.connections.length === 0 && !listError;
+  const createAction = canAdd ? (
+    <Button appearance="primary" onClick={workflow.add}>
+      Create connection
+    </Button>
+  ) : undefined;
+  const diagnostics = onOpenOperationalLogs && (
+    <Stack space="space.050">
+      <Text>Operational logs are not filtered by Connection.</Text>
+      <Button onClick={onOpenOperationalLogs}>Open Operational logs</Button>
+    </Stack>
+  );
   const details = page?.connections.find(
     ({ connectionId }) => connectionId === detailsId,
   );
@@ -54,19 +81,20 @@ export function ConnectionWizard() {
 
   return (
     <Stack space="space.200">
-      <Inline space="space.100" shouldWrap>
-        <Button
-          appearance="primary"
-          isDisabled={!canAdd}
-          onClick={workflow.add}
-        >
-          Add connector
-        </Button>
-        <Button isDisabled={busy} onClick={() => void workflow.refresh()}>
-          Refresh
-        </Button>
-      </Inline>
+      <Heading as="h2" size="large">
+        Connections
+      </Heading>
+      <Text>
+        A Peer Connection shares Workdown in one direction. Sharing back
+        requires a separate Peer Connection.
+      </Text>
+      {!empty && createAction}
       {site && (
+        <Button appearance="subtle" onClick={() => setShowSite(!showSite)}>
+          {showSite ? "Hide site details" : "Show site details"}
+        </Button>
+      )}
+      {site && showSite && (
         <Stack space="space.050">
           <Text weight="bold">Site details</Text>
           <Text>Jira cloud ID: {site.cloudId}</Text>
@@ -85,35 +113,28 @@ export function ConnectionWizard() {
       {copyMessage && <SectionMessage>{copyMessage}</SectionMessage>}
       {step && (
         <Stack space="space.100">
-          <Text weight="bold">Peer Connection</Text>
-          <Text>
-            Sharing is one way. Sharing back requires a separate Peer
-            Connection.
-          </Text>
+          <Heading as="h3" size="medium">
+            {setupHeading[step]}
+          </Heading>
           {actionError && (
             <SectionMessage appearance="error">{actionError}</SectionMessage>
           )}
           {step === "choose" && (
             <Inline space="space.100" shouldWrap>
-              <Button
-                isSelected={direction === "send"}
-                onClick={() => workflow.choose("send")}
-              >
+              <Button onClick={() => workflow.choose("send")}>
                 Invite to send
               </Button>
-              <Button
-                isSelected={direction === "receive"}
-                onClick={() => workflow.choose("receive")}
-              >
+              <Button onClick={() => workflow.choose("receive")}>
                 Import invitation to receive
-              </Button>
-              <Button isDisabled={!direction} onClick={workflow.next}>
-                Next
               </Button>
             </Inline>
           )}
           {step === "send" && (
             <Stack space="space.100">
+              <Text>
+                Ask the Destination Site Admin for both IDs. Creating an
+                invitation does not complete the Connection.
+              </Text>
               <Label labelFor="peer-cloud-id">Destination Jira cloud ID</Label>
               <Textfield
                 id="peer-cloud-id"
@@ -135,7 +156,7 @@ export function ConnectionWizard() {
                 isDisabled={!canAuthorize}
                 onClick={() => void workflow.authorize()}
               >
-                Authorize
+                Create invitation
               </Button>
             </Stack>
           )}
@@ -183,49 +204,48 @@ export function ConnectionWizard() {
         <SectionMessage appearance="error">{listError}</SectionMessage>
       )}
       {rowError && (
-        <SectionMessage appearance="error">{rowError}</SectionMessage>
+        <SectionMessage appearance="error">
+          <Stack space="space.100">
+            <Text>{rowError}</Text>
+            {diagnostics}
+          </Stack>
+        </SectionMessage>
+      )}
+      <Inline space="space.100" shouldWrap>
+        <Button isDisabled={busy} onClick={() => void workflow.refresh()}>
+          Refresh
+        </Button>
+      </Inline>
+      {empty && !step && (
+        <EmptyState
+          headingLevel={3}
+          header="No Peer Connections yet."
+          description="Create a Peer Connection to send curated Jira work or receive Workdown from another site."
+          primaryAction={createAction}
+        />
       )}
       {page &&
-        (page.connections.length === 0 ? (
-          <Text>No Peer Connections yet.</Text>
-        ) : (
+        (page.connections.length === 0 ? null : (
           <DynamicTable
             label="Peer Connections"
             head={{
-              cells: ["Peer site", "Direction", "Local status", "Actions"].map(
+              cells: ["Peer", "Direction", "Status", "Next action"].map(
                 (content) => ({ key: content, content }),
               ),
             }}
             rows={page.connections.map((connection) =>
               row(
                 connection,
-                <Inline space="space.050" shouldWrap>
-                  <Button onClick={() => setDetailsId(connection.connectionId)}>
-                    View details
-                  </Button>
-                  {canAccept(connection) && (
-                    <Button
-                      isDisabled={!canActOnRow}
-                      onClick={() =>
-                        void workflow.accept(connection.connectionId)
-                      }
-                    >
-                      {connection.state === "active"
-                        ? "Retry readiness"
-                        : "Accept"}
-                    </Button>
-                  )}
-                  {connection.state !== "revoked" && (
-                    <Button
-                      isDisabled={!canActOnRow}
-                      onClick={() =>
-                        workflow.requestRevoke(connection.connectionId)
-                      }
-                    >
-                      Revoke
-                    </Button>
-                  )}
-                </Inline>,
+                acceptingId === connection.connectionId,
+                <ConnectionActions
+                  connection={connection}
+                  disabled={!canActOnRow}
+                  onDetails={() => setDetailsId(connection.connectionId)}
+                  onAccept={() => void workflow.accept(connection.connectionId)}
+                  onRevoke={() =>
+                    workflow.requestRevoke(connection.connectionId)
+                  }
+                />,
               ),
             )}
           />
@@ -258,56 +278,126 @@ export function ConnectionWizard() {
         </SectionMessage>
       )}
       {details && (
-        <SectionMessage title="Peer Connection details">
-          <Stack space="space.050">
-            <Text>Connection ID: {details.connectionId}</Text>
-            <Text>Peer Jira cloud ID: {details.peer.cloudId}</Text>
-            <Text>Peer Forge environment ID: {details.peer.environmentId}</Text>
-            {details.peer.installationId && (
-              <Text>Peer installation ID: {details.peer.installationId}</Text>
-            )}
-            {details.state === "pending" && (
-              <Text>
-                Invitation expires: {details.invitationExpiresAt} (UTC)
-              </Text>
-            )}
-            {details.direction === "incoming" &&
-              details.state === "pending" && (
-                <Text>The Source identity is supplied by the invitation.</Text>
-              )}
-            {details.revocationNotification && (
-              <Text>
-                Peer revocation notification: {details.revocationNotification}
-              </Text>
-            )}
-            {details.withdrawal && (
-              <>
-                <Text>
-                  Storage withdrawal: {details.withdrawal.storage.state}
-                </Text>
-                <Text>
-                  Teamwork Graph withdrawal: {details.withdrawal.twg.state}
-                </Text>
-              </>
-            )}
-            <Button onClick={() => setDetailsId(undefined)}>
-              Close details
-            </Button>
-          </Stack>
-        </SectionMessage>
+        <ConnectionDetails
+          details={details}
+          diagnostics={diagnostics}
+          onClose={() => setDetailsId(undefined)}
+        />
       )}
     </Stack>
   );
 }
 
-function row(connection: Connection, actions: React.ReactNode) {
-  const { connectionId, peer, direction, state } = connection;
-  const status =
-    state === "pending"
-      ? `Pending${connection.invitationExpired ? " — invitation expired" : ""}${connection.acceptanceProgress === "unconfirmed" ? " — acceptance unconfirmed" : ""}`
-      : state === "active"
-        ? `Active${connection.readiness === "confirmed" ? "" : " — readiness unconfirmed"}`
-        : "Revoked";
+function ConnectionActions({
+  connection,
+  disabled,
+  onDetails,
+  onAccept,
+  onRevoke,
+}: {
+  connection: Connection;
+  disabled: boolean;
+  onDetails: () => void;
+  onAccept: () => void;
+  onRevoke: () => void;
+}) {
+  return (
+    <Inline space="space.050" shouldWrap>
+      <Button onClick={onDetails}>View details</Button>
+      {canAccept(connection) && (
+        <Button isDisabled={disabled} onClick={onAccept}>
+          {connection.state === "active"
+            ? "Retry readiness"
+            : connection.acceptanceProgress === "unconfirmed"
+              ? "Retry acceptance"
+              : "Accept"}
+        </Button>
+      )}
+      {connection.state !== "revoked" && (
+        <Button isDisabled={disabled} onClick={onRevoke}>
+          Revoke
+        </Button>
+      )}
+    </Inline>
+  );
+}
+
+function ConnectionDetails({
+  details,
+  diagnostics,
+  onClose,
+}: {
+  details: Connection;
+  diagnostics: React.ReactNode;
+  onClose: () => void;
+}) {
+  const pending = details.state === "pending";
+  const incomplete =
+    pending ||
+    (details.state === "active" && details.readiness !== "confirmed");
+  return (
+    <SectionMessage title="Peer Connection details">
+      <Stack space="space.050">
+        <Text>Connection ID: {details.connectionId}</Text>
+        <Text>Peer Jira cloud ID: {details.peer.cloudId}</Text>
+        <Text>Peer Forge environment ID: {details.peer.environmentId}</Text>
+        {details.peer.installationId && (
+          <Text>Peer installation ID: {details.peer.installationId}</Text>
+        )}
+        {pending && (
+          <Text>Invitation expires: {details.invitationExpiresAt} (UTC)</Text>
+        )}
+        {pending && details.direction === "incoming" && (
+          <Text>The Source identity is supplied by the invitation.</Text>
+        )}
+        {details.revocationNotification && (
+          <Text>
+            Peer revocation notification: {details.revocationNotification}
+          </Text>
+        )}
+        {details.withdrawal && (
+          <>
+            <Text>Storage withdrawal: {details.withdrawal.storage.state}</Text>
+            <Text>
+              Teamwork Graph withdrawal: {details.withdrawal.twg.state}
+            </Text>
+          </>
+        )}
+        {incomplete && diagnostics}
+        <Button onClick={onClose}>Close details</Button>
+      </Stack>
+    </SectionMessage>
+  );
+}
+
+function connectionStatus(connection: Connection, accepting: boolean) {
+  const { state, readiness, invitationExpired, acceptanceProgress } =
+    connection;
+  if (accepting)
+    return {
+      label: state === "active" ? "Checking readiness" : "Accepting",
+      appearance: "warning",
+    } as const;
+  if (state === "revoked")
+    return { label: "Revoked", appearance: "neutral" } as const;
+  if (state === "active")
+    return readiness === "confirmed"
+      ? ({ label: "Ready", appearance: "success" } as const)
+      : ({ label: "Readiness unconfirmed", appearance: "warning" } as const);
+  if (invitationExpired)
+    return { label: "Invitation expired", appearance: "warning" } as const;
+  if (acceptanceProgress === "unconfirmed")
+    return { label: "Acceptance unconfirmed", appearance: "warning" } as const;
+  return { label: "Pending", appearance: "warning" } as const;
+}
+
+function row(
+  connection: Connection,
+  accepting: boolean,
+  actions: React.ReactNode,
+) {
+  const { connectionId, peer, direction } = connection;
+  const { label, appearance } = connectionStatus(connection, accepting);
   return {
     key: connectionId,
     cells: [
@@ -316,7 +406,10 @@ function row(connection: Connection, actions: React.ReactNode) {
         key: "direction",
         content: direction === "incoming" ? "Receive" : "Send",
       },
-      { key: "status", content: status },
+      {
+        key: "status",
+        content: <Lozenge appearance={appearance}>{label}</Lozenge>,
+      },
       { key: "actions", content: actions },
     ],
   };

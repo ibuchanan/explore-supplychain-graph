@@ -41,12 +41,12 @@ type State = {
   copyMessage: string;
   busy: boolean;
   step?: "choose" | Direction | "copy" | undefined;
-  direction?: Direction | undefined;
   cloudId: string;
   environmentId: string;
   invitation?: Invitation | undefined;
   bundle: string;
   rowError: string;
+  acceptingId?: string | undefined;
   confirmId?: string | undefined;
 };
 
@@ -142,7 +142,6 @@ export function createConnectionWorkflow({
   const reset = () =>
     update({
       step: undefined,
-      direction: undefined,
       cloudId: "",
       environmentId: "",
       invitation: undefined,
@@ -185,11 +184,7 @@ export function createConnectionWorkflow({
       if (snapshot.canAdd) update({ step: "choose" });
     },
     choose(direction: Direction) {
-      if (state.step === "choose") update({ direction });
-    },
-    next() {
-      if (state.step === "choose" && state.direction)
-        update({ step: state.direction });
+      if (state.step === "choose") update({ step: direction });
     },
     setCloudId(cloudId: string) {
       if (state.step === "send") update({ cloudId });
@@ -259,15 +254,19 @@ export function createConnectionWorkflow({
       const row = find(connectionId);
       if (!snapshot.canActOnRow || !row || !canAccept(row)) return;
       return run(async () => {
-        update({ rowError: "" });
-        const response = await call("connections.accept", { connectionId });
-        if (!response.ok)
-          update({
-            rowError:
-              errors[response.code] ??
-              "Could not confirm acceptance. Check the list before trying again.",
-          });
-        await load();
+        update({ rowError: "", acceptingId: connectionId });
+        try {
+          const response = await call("connections.accept", { connectionId });
+          if (!response.ok)
+            update({
+              rowError:
+                errors[response.code] ??
+                "Could not confirm acceptance. Check the list before trying again.",
+            });
+          await load();
+        } finally {
+          update({ acceptingId: undefined });
+        }
       });
     },
     requestRevoke(connectionId: string) {

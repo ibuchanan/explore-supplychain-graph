@@ -94,7 +94,10 @@ vi.mock("@forge/react", async () => {
   const Spinner = ({ label }: { label?: string }) => (
     <div role="status">{label}</div>
   );
-  type TabChange = { onChange?: ((index: number) => void) | undefined };
+  type TabChange = {
+    onChange?: ((index: number) => void) | undefined;
+    selected?: number | undefined;
+  };
   type TabPosition = TabChange & { index?: number };
   type ModalClose = { onClose?: (() => void) | undefined };
   const Tabs = ({
@@ -102,10 +105,10 @@ vi.mock("@forge/react", async () => {
     selected,
     onChange,
   }: TabChange & { children: ReactNode; selected: number }) => (
-    <div data-selected-tab={selected}>
+    <div>
       {React.Children.map(children, (child: React.ReactNode) =>
         React.isValidElement<TabChange>(child)
-          ? React.cloneElement(child, { onChange })
+          ? React.cloneElement(child, { onChange, selected })
           : child,
       )}
     </div>
@@ -113,14 +116,12 @@ vi.mock("@forge/react", async () => {
   const TabList = ({
     children,
     onChange,
+    selected,
   }: TabChange & { children: ReactNode }) => (
     <div role="tablist">
       {React.Children.map(children, (child: React.ReactNode, index: number) =>
         React.isValidElement<TabPosition>(child)
-          ? React.cloneElement(child, {
-              index,
-              onChange,
-            })
+          ? React.cloneElement(child, { index, onChange, selected })
           : child,
       )}
     </div>
@@ -129,8 +130,10 @@ vi.mock("@forge/react", async () => {
     children,
     index,
     onChange,
+    selected,
   }: TabPosition & { children: ReactNode }) => (
     <button
+      aria-selected={index === selected}
       onClick={() => (index === undefined ? undefined : onChange?.(index))}
       role="tab"
       type="button"
@@ -245,7 +248,13 @@ describe("LogViewer", () => {
     expect(await screen.findByText("2026-11-23T16:30:00.000Z")).toBeTruthy();
     expect(screen.getByText(JSON.stringify(operationalEvent))).toBeTruthy();
     expect(screen.getByText("1 event shown. Newest first.")).toBeTruthy();
-    expect(screen.getByRole("tab", { name: "Operational" })).toBeTruthy();
+    expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
+      "Operational",
+      "Audit",
+    ]);
+    expect(screen.getByRole("tab", { selected: true }).textContent).toBe(
+      "Operational",
+    );
     expect(screen.queryByText("Audit logs")).toBeNull();
     expect(screen.queryByText("Operational logs")).toBeNull();
     expect(screen.queryByText(/Inspect recent stored events/)).toBeNull();
