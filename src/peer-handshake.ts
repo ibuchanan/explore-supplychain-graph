@@ -352,15 +352,14 @@ async function sendRecordedHandshake(
   const key = keys(secret, source, destination, id, metadata.generation);
   const fields = requestFields(source, destination, metadata, body);
   try {
-    const response = await fetch(source.peerEndpoint, {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(4000),
-      headers: encodeHeaders(metadata, sign(key.request, fields)),
+    const { response, content } = await postPeer(
+      source,
+      metadata,
       body,
-    });
-    const content = await response.text();
-    if (!authenticHandshakeReply(response, content, key.response, fields))
+      key.request,
+      fields,
+    );
+    if (!authenticPeerReply(response, content, key.response, fields))
       return { error: uncertain } as const;
     const outcome = phase.replies.get(response.status);
     if (!outcome || content !== outcome.body)
@@ -389,7 +388,59 @@ async function sendRecordedHandshake(
   }
 }
 
-function authenticHandshakeReply(
+type SigningKeys = ReturnType<typeof keys>;
+type DecodedPeer = NonNullable<ReturnType<typeof decodeHeaders>>;
+
+const replyFields = (fields: string[], status: number, body: string) => [
+  ...fields,
+  String(status),
+  digest(body),
+];
+
+async function postPeer(
+  recipient: Descriptor,
+  metadata: DecodedPeer["metadata"],
+  body: string,
+  key: string,
+  fields: string[],
+) {
+  const response = await fetch(recipient.peerEndpoint, {
+    method: "POST",
+    redirect: "error",
+    signal: AbortSignal.timeout(4000),
+    headers: encodeHeaders(metadata, sign(key, fields)),
+    body,
+  });
+  return { response, content: await response.text() };
+}
+
+async function admitPeer(
+  { metadata, signature }: DecodedPeer,
+  key: SigningKeys,
+  fields: string[],
+) {
+  if (!matches(signature, key.request, fields))
+    return { error: "signature" } as const;
+  try {
+    await claimPeerNonce(metadata.connectionId, metadata.nonce);
+  } catch {
+    return { error: "nonce" } as const;
+  }
+  return {
+    reply: (statusCode: number, body: string): WebTriggerResponse => ({
+      statusCode,
+      headers: {
+        "Content-Type": ["application/json"],
+        "Workdown-Signature": [
+          sign(key.response, replyFields(fields, statusCode, body)),
+        ],
+      },
+      body,
+    }),
+  } as const;
+}
+
+function authenticPeerReply(
   response: Awaited<ReturnType<typeof fetch>>,
   content: string,
   key: string,
@@ -398,11 +449,11 @@ function authenticHandshakeReply(
   return (
     response.headers.get("content-type") === "application/json" &&
     !response.headers.has("content-encoding") &&
-    matches(response.headers.get("workdown-signature"), key, [
-      ...fields,
-      String(response.status),
-      digest(content),
-    ])
+    matches(
+      response.headers.get("workdown-signature"),
+      key,
+      replyFields(fields, response.status, content),
+    )
   );
 }
 
@@ -655,23 +706,16 @@ async function sendRevocation(before: Lifecycle, binding: Binding) {
   );
   let status: "acknowledged" | "failed" | undefined;
   try {
-    const response = await fetch(recipient.peerEndpoint, {
-      method: "POST",
-      redirect: "error",
-      signal: AbortSignal.timeout(4000),
-      headers: encodeHeaders(metadata, sign(key.request, fields)),
-      body: revokeBody,
-    });
-    const content = await response.text();
+    const { response, content } = await postPeer(
+      recipient,
+      metadata,
+      revokeBody,
+      key.request,
+      fields,
+    );
     if (
       !expired() &&
-      response.headers.get("content-type") === "application/json" &&
-      !response.headers.has("content-encoding") &&
-      matches(response.headers.get("workdown-signature"), key.response, [
-        ...fields,
-        String(response.status),
-        digest(content),
-      ])
+      authenticPeerReply(response, content, key.response, fields)
     ) {
       if (response.status === 200 && content === revokedBody)
         status = "acknowledged";
@@ -690,7 +734,7 @@ async function receiveRevocation(
   body: string,
 ) {
   const { record, revokedAt, revocationReceipt } = before.payload;
-  const { metadata, signature } = decoded;
+  const { metadata } = decoded;
   const id = record.connectionId;
   const expired = () =>
     revokedAt !== undefined && Date.now() >= revokedAt + revocationWindowMs;
@@ -712,23 +756,9 @@ async function receiveRevocation(
     sender,
   );
   const fields = requestFields(source, destination, metadata, body, recipient);
-  if (expired() || !matches(signature, key.request, fields)) return notFound;
-  try {
-    await claimPeerNonce(id, metadata.nonce);
-  } catch {
-    return notFound;
-  }
-  const reply = (statusCode: number, replyBody: string) => ({
-    statusCode,
-    headers: {
-      "Content-Type": ["application/json"],
-      "Workdown-Signature": [
-        sign(key.response, [...fields, String(statusCode), digest(replyBody)]),
-      ],
-    },
-    body: replyBody,
-  });
   if (expired()) return notFound;
+  const { reply } = await admitPeer(decoded, key, fields);
+  if (!reply || expired()) return notFound;
   const receipt = {
     operationId: metadata.operationId,
     digest: digest(body),
@@ -897,23 +927,16 @@ export async function sendPeerDelivery(
     body,
     destination,
   );
-  const response = await fetch(destination.peerEndpoint, {
-    method: "POST",
-    redirect: "error",
-    signal: AbortSignal.timeout(4000),
-    headers: encodeHeaders(metadata, sign(key.request, fields)),
+  const { response, content } = await postPeer(
+    destination,
+    metadata,
     body,
-  });
-  const content = await response.text();
+    key.request,
+    fields,
+  );
   if (
     Buffer.byteLength(content) > 4096 ||
-    response.headers.get("content-type") !== "application/json" ||
-    response.headers.has("content-encoding") ||
-    !matches(response.headers.get("workdown-signature"), key.response, [
-      ...fields,
-      String(response.status),
-      digest(content),
-    ])
+    !authenticPeerReply(response, content, key.response, fields)
   )
     return err("delivery-unconfirmed");
   if (response.status === 409 && content === rejected)
@@ -942,8 +965,8 @@ async function receiveDelivery(
   body: string,
 ) {
   const record = before.payload.record;
-  const { metadata, signature } = decoded;
-  const { connectionId: connection, generation, operationId, nonce } = metadata;
+  const { metadata } = decoded;
+  const { connectionId: connection, generation, operationId } = metadata;
   if (
     !before.revision ||
     !activePeer(record, connection, "incoming") ||
@@ -969,24 +992,10 @@ async function receiveDelivery(
     body,
     destination,
   );
-  if (!matches(signature, key.request, fields)) return notFound;
-  const reply = (statusCode: number, replyBody: string) => ({
-    statusCode,
-    body: replyBody,
-    headers: {
-      "Content-Type": ["application/json"],
-      "Workdown-Signature": [
-        sign(key.response, [...fields, String(statusCode), digest(replyBody)]),
-      ],
-    },
-  });
+  const { reply } = await admitPeer(decoded, key, fields);
+  if (!reply) return notFound;
   const unconfirmed = () => reply(503, '{"outcome":"unconfirmed"}');
   const refusal = () => reply(409, rejected);
-  try {
-    await claimPeerNonce(connection, nonce);
-  } catch {
-    return notFound;
-  }
   const candidate = readDeliveryCandidate(body, source.cloudId);
   if (!candidate) return refusal();
   const storageKey = exchangeDocumentKey(
@@ -1158,7 +1167,6 @@ type PeerMessage = {
   decoded: NonNullable<ReturnType<typeof decodeHeaders>>;
   body: string;
 };
-type SigningKeys = ReturnType<typeof keys>;
 type HandshakeReceipt = NonNullable<Lifecycle["payload"]["accepted"]>;
 type CommitOutcome = "committed" | "rejected" | "unavailable";
 type HandshakePhase = {
@@ -1262,9 +1270,13 @@ function prepareReadiness({
 }
 
 async function authenticateHandshake(
-  { source, before, decoded: { metadata, signature }, body }: PeerMessage,
+  { source, before, decoded, body }: PeerMessage,
   { destination, secretName, receiptField }: HandshakePhase,
+  stage: "ready-peer" | "accept-peer",
 ) {
+  const refuse = () =>
+    connectionSetupLog(stage, "refused", undefined, "authorization");
+  const { metadata } = decoded;
   const id = metadata.connectionId;
   const record = before.payload.record;
   const secret = await readPeerSecret<string>(id, secretName);
@@ -1284,21 +1296,15 @@ async function authenticateHandshake(
     !validKey(key.request) ||
     !validKey(key.response) ||
     (secretName === "operational" && record.credentialGeneration !== 1)
-  )
+  ) {
+    refuse();
     return;
+  }
   const fields = requestFields(source, destination, metadata, body);
-  if (!matches(signature, key.request, fields)) return;
-  const reply = (statusCode: number, replyBody: string) => ({
-    statusCode,
-    headers: {
-      "Content-Type": ["application/json"],
-      "Workdown-Signature": [
-        sign(key.response, [...fields, String(statusCode), digest(replyBody)]),
-      ],
-    },
-    body: replyBody,
-  });
-  return { key, receipt, bodyDigest, exact, reply };
+  const admission = await admitPeer(decoded, key, fields);
+  if (admission.error === "signature") refuse();
+  if (!admission.reply) return;
+  return { key, receipt, bodyDigest, exact, reply: admission.reply };
 }
 
 async function replayCompletionAudit(
@@ -1312,18 +1318,17 @@ async function replayCompletionAudit(
 
 async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
   const stage = phase.receiptField === "readied" ? "ready-peer" : "accept-peer";
-  const authenticated = await authenticateHandshake(message, phase).catch(
-    (error: unknown) => {
-      connectionSetupLog(stage, "failed", undefined, "storage");
-      throw error;
-    },
-  );
-  if (!authenticated) {
-    connectionSetupLog(stage, "refused", undefined, "authorization");
-    return notFound;
-  }
+  const authenticated = await authenticateHandshake(
+    message,
+    phase,
+    stage,
+  ).catch((error: unknown) => {
+    connectionSetupLog(stage, "failed", undefined, "storage");
+    throw error;
+  });
+  if (!authenticated) return notFound;
   const { key, receipt, bodyDigest, exact, reply } = authenticated;
-  const { connectionId: id, operationId, nonce } = message.decoded.metadata;
+  const { connectionId: id, operationId } = message.decoded.metadata;
   const refuse = () => {
     connectionSetupLog(stage, "refused", id, "invitation");
     return reply(409, rejected);
@@ -1336,11 +1341,6 @@ async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
     );
     return reply(200, phase.successBody);
   };
-  try {
-    await claimPeerNonce(id, nonce);
-  } catch {
-    return notFound;
-  }
   if (!phase.eligibleAfterNonce()) return refuse();
   if (receipt) {
     if (!exact) return refuse();

@@ -34,6 +34,22 @@ function expectRetries(operation: Operation, count: number) {
   expect(new Set(nonces).size, `${operation} reused a nonce`).toBe(count);
 }
 
+it.each(["accept", "ready"] as const)(
+  "hides a repeated %s nonce instead of returning the operation receipt",
+  async (operation) => {
+    const peer = await invitePendingPeer();
+    await acceptAndConfirm(peer);
+    const [request] = requestsFor(operation);
+    if (!request) throw new Error(`Missing ${operation} request`);
+
+    const response = await forge.peerFetch(...request);
+    expect(response.status).toBe(404);
+    expect(await response.text()).toBe("Not found");
+    expect(response.headers.has("workdown-signature")).toBe(false);
+    await expectSourceReady(peer);
+  },
+);
+
 function dropAcknowledgmentOnce(target: Operation) {
   let dropped = false;
   return (operation: string, status: number) => {
