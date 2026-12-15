@@ -61,7 +61,7 @@ it("keeps documented Command and profile references aligned with OpenRPC", () =>
   expect(documentedProfiles.sort()).toEqual([...profiles].sort());
 });
 
-it("packages one guidance-only SCG Scout with setup, sharing, and status starters", () => {
+it("packages one SCG Scout with setup, sharing, and status starters", () => {
   expect(manifest.modules["rovo:agent"]).toHaveLength(1);
   expect(manifest.modules["rovo:agent"][0]).toMatchObject({
     key: "scg-scout",
@@ -74,6 +74,21 @@ it("packages one guidance-only SCG Scout with setup, sharing, and status starter
       "How do I check delivery, Publication, and Search?",
     ],
   });
-  expect(manifest.modules["rovo:agent"][0].actions ?? []).toEqual([]);
-  expect(manifest.modules.action ?? []).toEqual([]);
+  expect(manifest.modules["rovo:agent"][0].actions).toEqual(["scout-export"]);
+  expect(manifest.modules.action).toEqual([
+    expect.objectContaining({
+      key: "scout-export",
+      name: "Export Workdown",
+      function: "preview-workdown",
+      actionVerb: "GET",
+      inputs: {
+        profile: expect.objectContaining({ type: "string", required: true }),
+        issue: expect.objectContaining({ type: "string", required: true }),
+      },
+    }),
+  ]);
+  const entry = manifest.modules.function.find(
+    (entry: { key: string }) => entry.key === "preview-workdown",
+  );
+  expect(entry?.handler).toBe("scout/export-action.previewWorkdown");
 });

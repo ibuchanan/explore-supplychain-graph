@@ -1,0 +1,245 @@
+import { beforeEach, expect, it, vi } from "vitest";
+
+const boundary = vi.hoisted(() => ({
+  read: vi.fn(),
+  asApp: vi.fn(),
+  entity: vi.fn(),
+  publish: vi.fn(),
+  ingest: vi.fn(),
+  push: vi.fn(),
+}));
+vi.mock("@forge/api", () => ({
+  default: {
+    asUser: () => ({ requestJira: boundary.read }),
+    asApp: boundary.asApp,
+  },
+  assumeTrustedRoute: (path: string) => path,
+  getAppContext: () => ({
+    installationAri: { installationId: "test-installation" },
+    environmentAri: { environmentId: "test-environment" },
+  }),
+}));
+vi.mock("@forge/kvs", () => ({ kvs: { entity: boundary.entity } }));
+vi.mock("@forge/events", () => ({
+  Queue: class {
+    push = boundary.push;
+  },
+}));
+vi.mock("@forge/teamwork-graph", () => ({
+  default: { ingest: boundary.ingest },
+}));
+
+import { previewWorkdown } from "../../src/scout/export-action";
+
+const cloudId = "00000000-0000-4000-8000-000000000001";
+const context = {
+  installContext: `ari:cloud:jira::site/${cloudId}`,
+  principal: { accountId: "reader" },
+};
+const params = { profile: "jira-bug", issue: "DEMO-42" };
+const bug = {
+  id: "10042",
+  key: "DEMO-42",
+  fields: {
+    summary: "Preview this Bug",
+    issuetype: { name: "Bug", subtask: false, hierarchyLevel: 0 },
+    project: { simplified: false },
+    security: null,
+    description: null,
+    status: null,
+    priority: null,
+    updated: "2026-11-15T10:30:00.000Z",
+  },
+};
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  boundary.entity.mockImplementation((name: string) => {
+    if (name !== "log-event") throw Error("Unexpected state access");
+    return { set: boundary.publish };
+  });
+  boundary.publish.mockResolvedValue(undefined);
+  boundary.read.mockImplementation(async (path: string) => {
+    if (path === "/rest/api/3/myself")
+      return Response.json({
+        accountId: "reader",
+        active: true,
+        accountType: "atlassian",
+      });
+    if (path.startsWith("/rest/api/3/issue/")) return Response.json(bug);
+    if (path === "/rest/api/3/serverInfo")
+      return Response.json({ baseUrl: "https://source.example.com" });
+    throw Error(`Unexpected Jira request: ${path}`);
+  });
+});
+
+it.each([
+  null,
+  [],
+  {},
+  { ...params, profile: "unknown" },
+  { ...params, issue: "" },
+  { ...params, method: "exchange.start" },
+  { ...params, accountId: "admin" },
+  { ...params, cloudId: "foreign" },
+  { ...params, params: {} },
+])(
+  "preserves OpenRPC validation for invalid or injected inputs: %j",
+  async (payload) => {
+    await expect(previewWorkdown(payload, context)).resolves.toEqual({
+      ok: false,
+      code: -32602,
+    });
+    expect(
+      boundary.read.mock.calls.every(([path]) => path === "/rest/api/3/myself"),
+    ).toBe(true);
+  },
+);
+
+it.each([
+  {},
+  { installContext: context.installContext },
+  { principal: context.principal },
+  { ...context, principal: { accountId: "forged" } },
+  { ...context, installContext: "ari:cloud:confluence::site/foreign" },
+])("rejects missing or unverified caller authority: %j", async (trusted) => {
+  await expect(previewWorkdown(params, trusted)).resolves.toEqual({
+    ok: false,
+    code: -32001,
+  });
+});
+
+it.each([401, 403, 404])(
+  "does not fall back to app access after Jira denies the issue (%i)",
+  async (status) => {
+    const read = boundary.read.getMockImplementation();
+    boundary.read.mockImplementation((path: string) =>
+      path.includes("/issue/")
+        ? Response.json({ diagnostic: "private detail" }, { status })
+        : read?.(path),
+    );
+    const result = await previewWorkdown(params, context);
+    expect(result).toEqual({ ok: false, code: -32001 });
+    expect(boundary.asApp).not.toHaveBeenCalled();
+  },
+);
+
+it("refuses secured work without revealing its document", async () => {
+  const read = boundary.read.getMockImplementation();
+  boundary.read.mockImplementation((path: string) =>
+    path.includes("/issue/")
+      ? Response.json({
+          ...bug,
+          fields: { ...bug.fields, security: { id: "10001" } },
+        })
+      : read?.(path),
+  );
+  await expect(previewWorkdown(params, context)).resolves.toEqual({
+    ok: false,
+    code: -32005,
+  });
+});
+
+it("keeps standard audit sink failure noncritical and sanitizes unexpected failures", async () => {
+  boundary.publish.mockRejectedValue(Error("private storage diagnostics"));
+  await expect(previewWorkdown(params, context)).resolves.toMatchObject({
+    ok: true,
+  });
+  boundary.read.mockRejectedValue(Error("private token diagnostics"));
+  await expect(previewWorkdown(params, context)).resolves.toEqual({
+    ok: false,
+    code: -32603,
+  });
+});
+
+it("requires supplied installation contexts to contain the selected Jira site", async () => {
+  const trusted = {
+    ...context,
+    installation: {
+      ari: { installationId: "test-installation" },
+      contexts: [] as { toString(): string }[],
+    },
+  };
+  await expect(previewWorkdown(params, trusted)).resolves.toEqual({
+    ok: false,
+    code: -32001,
+  });
+  expect(boundary.read).not.toHaveBeenCalled();
+  trusted.installation.contexts.push({
+    toString: () => context.installContext,
+  });
+  await expect(previewWorkdown(params, trusted)).resolves.toMatchObject({
+    ok: true,
+  });
+});
+
+it("fails closed when supplied trusted installation metadata contradicts the local site", async () => {
+  await expect(
+    previewWorkdown(params, {
+      ...context,
+      installation: {
+        ari: { installationId: "another-installation" },
+        contexts: [{ toString: () => context.installContext }],
+      },
+    }),
+  ).resolves.toEqual({ ok: false, code: -32001 });
+  expect(boundary.read).not.toHaveBeenCalled();
+});
+
+it("accepts Forge page context without treating it as Command input or tenant authority", async () => {
+  await expect(
+    previewWorkdown(
+      {
+        ...params,
+        context: {
+          cloudId,
+          moduleKey: "scout-export",
+          jira: { issueKey: "OTHER-1" },
+        },
+      },
+      context,
+    ),
+  ).resolves.toMatchObject({ ok: true });
+  await expect(
+    previewWorkdown(
+      {
+        ...params,
+        context: { cloudId: "00000000-0000-4000-8000-000000000002" },
+      },
+      context,
+    ),
+  ).resolves.toEqual({ ok: false, code: -32001 });
+});
+
+it("previews an eligible work item through the Command without Exchange or Publication effects", async () => {
+  const result = await previewWorkdown(params, context);
+  expect(result).toMatchObject({ ok: true });
+  expect(result).toHaveProperty(
+    "workdown",
+    expect.stringContaining("Preview this Bug"),
+  );
+  expect(result).toHaveProperty(
+    "workdown",
+    expect.stringContaining(`ari:cloud:jira:${cloudId}:issue/10042`),
+  );
+  expect(boundary.asApp).not.toHaveBeenCalled();
+  expect(boundary.ingest).not.toHaveBeenCalled();
+  expect(boundary.push).not.toHaveBeenCalled();
+  expect(
+    boundary.entity.mock.calls.every(([name]) => name === "log-event"),
+  ).toBe(true);
+  const records = boundary.publish.mock.calls.map(([, record]) => record.event);
+  expect(records).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        type: "com.forge-ahead.rpc.outcome",
+        data: expect.objectContaining({
+          method: "workdown.export",
+          accountId: "reader",
+          reason: "succeeded",
+        }),
+      }),
+    ]),
+  );
+  expect(JSON.stringify(records)).not.toContain("Preview this Bug");
+});

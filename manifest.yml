@@ -4,10 +4,29 @@ modules:
       name: SCG Scout
       description: Your guide to Supplychain Graph, from first connection to exploratory testing.
       prompt: resource:scg-scout;guidance.md
+      actions:
+        - scout-export
       conversationStarters:
         - How do we set up our first Peer Connection?
         - How do I share an Epic as Workdown?
         - How do I check delivery, Publication, and Search?
+  action:
+    - key: scout-export
+      name: Export Workdown
+      function: preview-workdown
+      actionVerb: GET
+      description: Preview one eligible local Jira work item as Workdown using the caller's permissions. Does not store, share, or publish it.
+      inputs:
+        profile:
+          title: Workdown profile
+          type: string
+          required: true
+          description: One supported profile, jira-epic, jira-bug, jira-test, jira-test-set, jira-test-plan, or jira-test-execution. Ask if the intended profile is unclear.
+        issue:
+          title: Source Jira issue
+          type: string
+          required: true
+          description: Explicit Jira issue key or ID on the current site. Ask for the key if only a link is supplied.
   jira:adminPage:
     - key: workdown-logs
       title: Workdown admin
@@ -66,6 +85,8 @@ modules:
       queue: workdown-retries
       function: retry
   function:
+    - key: preview-workdown
+      handler: scout/export-action.previewWorkdown
     - key: log-resolver
       handler: logging/log-resolver.handler
     - key: retry

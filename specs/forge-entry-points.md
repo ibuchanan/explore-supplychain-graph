@@ -6,11 +6,49 @@
 JSON-RPC webtriggers, peer trigger, Jira event trigger, graph connector, and
 retry consumer. It also registers **SCG Scout** in Jira Rovo Chat on Rovo-enabled
 installations, with [bundled versioned guidance](../resources/scg-scout/guidance.md).
-Scout currently provides instructions only: no chat Actions, Command execution,
-or live-state checks are enabled. Its declaration, prompt resource, and
-capability references are checked by
-[`test/scout/scout-package.test.ts`](../test/scout/scout-package.test.ts).
+Scout exposes one **Export Workdown** GET Action with explicit `profile` and
+`issue` strings. It previews an eligible local work item without retaining,
+sharing, or publishing it; Exchange mutations and live-status Actions remain
+disabled. Its declaration, prompt resource, and capability references are
+checked by [`test/scout/scout-package.test.ts`](../test/scout/scout-package.test.ts).
 Existing end-user guides remain available as a fallback.
+
+### Scout preview boundary
+
+The manifest's `scout-export` Action invokes
+[`previewWorkdown`](../src/scout/export-action.ts), which calls the real Command
+dispatcher with the fixed method `workdown.export`. The same OpenRPC validators,
+Workdown output validation, disclosure policy, caller-scoped Jira reader, request
+budget, and standard audit policy apply. There is no development HTTP call,
+arbitrary method selector, or app-level read fallback. Audit failure retains the
+existing noncritical policy for this read-only Command; audit records exclude
+the Workdown body.
+
+Authority comes from Forge's function **second argument**: `installContext`
+identifies the local Jira site and `principal.accountId` must match an active
+Atlassian user returned by caller-scoped Jira `myself`. Optional installation
+metadata must agree with the runtime installation ID and contain the selected
+context. Model input never supplies authority. Forge-added `payload.context` is
+removed before Command validation; a supplied conflicting cloud ID denies the
+call, but a matching value cannot grant access. Other extra inputs are rejected
+by the Command validator. Only `{ ok: true, workdown }` or `{ ok: false, code }`
+is returned, never raw errors or diagnostics. Bundled guidance treats the body
+as data and explains safe failure codes without claiming an issue exists.
+
+[`test/scout/export-action.test.ts`](../test/scout/export-action.test.ts) tests
+the Action through the real dispatcher and audit publisher, with Forge/Jira
+boundaries stubbed. It covers successful preview, invalid/injected input,
+unverified identity, conflicting binding, denied/missing/secured work, and audit
+failure policy. Local tests do not establish installed Rovo context delivery,
+user consent behavior, or model obedience. No deployment or installed Chat smoke
+check was performed for this slice. On an approved installation, verify a known
+eligible preview and a safe denial, confirm no Exchange or Publication was
+created, and inspect governed audit readback before claiming platform evidence.
+
+Platform grounding: [Action function arguments][action-reference],
+[common function context][function-context], [runtime app context][app-context],
+and [caller-scoped Jira requests][jira-requests]. Missing authority fails closed;
+there is no offline impersonation fallback if session access is unavailable.
 
 [`src/index.ts`][entry] and [`src/rpc/`][rpc-source] compose the
 app's runtime entry points and Command handlers. [`src/frontend/`][ui] owns
@@ -43,6 +81,10 @@ public discovery behavior against app fixtures. Keep Forge bindings, tenant
 selection, and Workdown authorization app-owned. Reusing an existing library
 is not a reason to expand scopes or combine entry points with distinct trust.
 
+[action-reference]: https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/
+[function-context]: https://developer.atlassian.com/platform/forge/function-reference/arguments/
+[app-context]: https://developer.atlassian.com/platform/forge/runtime-reference/app-context-api/
+[jira-requests]: https://developer.atlassian.com/platform/forge/apis-reference/fetch-api-product-requestjira/
 [manifest]: ../manifest.yml
 [entry]: ../src/index.ts
 [rpc-source]: ../src/rpc/
