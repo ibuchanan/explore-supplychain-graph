@@ -7,6 +7,7 @@ modules:
       actions:
         - scout-export
         - scout-exchange-status
+        - scout-publication-status
       conversationStarters:
         - How do we set up our first Peer Connection?
         - How do I share an Epic as Workdown?
@@ -44,6 +45,22 @@ modules:
           type: string
           required: true
           description: Exact local Epic document ARI from an existing Exchange reference. Ask for the reference when only an issue key, link, or ambiguous description is available.
+    - key: scout-publication-status
+      name: Check Publication status
+      function: check-publication
+      actionVerb: GET
+      description: Read Destination-local retained and published sequences, ingestion acknowledgment, and notification status for one exact Workdown reference. Source permissions not required. Not Search visibility. Never probe the Source.
+      inputs:
+        connection:
+          title: Destination incoming Connection ID
+          type: string
+          required: true
+          description: Exact Destination-local incoming Connection ID from an existing Exchange reference, not a Source name or site URL. Ask when missing or ambiguous.
+        document:
+          title: Workdown document ID
+          type: string
+          required: true
+          description: Exact retained Workdown document ARI from an existing Exchange reference. Ask for the reference when only an issue key, link, or ambiguous description is available.
   jira:adminPage:
     - key: workdown-logs
       title: Workdown admin
@@ -106,6 +123,8 @@ modules:
       handler: scout/export-action.previewWorkdown
     - key: check-exchange-status
       handler: scout/exchange-status-action.checkExchangeStatus
+    - key: check-publication
+      handler: scout/publication-status-action.checkPublicationStatus
     - key: log-resolver
       handler: logging/log-resolver.handler
     - key: retry

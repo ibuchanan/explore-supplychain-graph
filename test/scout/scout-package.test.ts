@@ -77,6 +77,7 @@ it("packages one SCG Scout with setup, sharing, and status starters", () => {
   expect(manifest.modules["rovo:agent"][0].actions).toEqual([
     "scout-export",
     "scout-exchange-status",
+    "scout-publication-status",
   ]);
   expect(manifest.modules.action).toEqual([
     expect.objectContaining({
@@ -99,12 +100,27 @@ it("packages one SCG Scout with setup, sharing, and status starters", () => {
         document: expect.objectContaining({ type: "string", required: true }),
       },
     }),
+    expect.objectContaining({
+      key: "scout-publication-status",
+      name: "Check Publication status",
+      function: "check-publication",
+      actionVerb: "GET",
+      inputs: {
+        connection: expect.objectContaining({ type: "string", required: true }),
+        document: expect.objectContaining({ type: "string", required: true }),
+      },
+    }),
   ]);
   expect(
     manifest.modules.function.find(
       (entry: { key: string }) => entry.key === "check-exchange-status",
     )?.handler,
   ).toBe("scout/exchange-status-action.checkExchangeStatus");
+  expect(
+    manifest.modules.function.find(
+      (entry: { key: string }) => entry.key === "check-publication",
+    )?.handler,
+  ).toBe("scout/publication-status-action.checkPublicationStatus");
   const entry = manifest.modules.function.find(
     (entry: { key: string }) => entry.key === "preview-workdown",
   );

@@ -191,8 +191,9 @@ partial result. A failed refresh can therefore leave older content visible.
 
 ## Troubleshooting: distinguish the evidence
 
-Guide the user through separate, site-local observations. Only Source Exchange
-status is available as a live Scout Action in this release. Never turn a missing
+Guide the user through separate, site-local observations. Source Exchange
+status and Destination Publication status are available as live Scout Actions in
+this release. Never turn a missing
 Search result into a delivery failure or promise an indexing time.
 
 1. **Source:** Use **Check Exchange status** with the exact existing Exchange
@@ -210,15 +211,26 @@ Search result into a delivery failure or promise an indexing time.
    configuration; document unavailable (-32013) means no Source record was found
    for that authorized reference. Storage unavailable (-32012) or other failures
    mean status could not be obtained; retry later or ask an operator privately.
-   Never request raw diagnostics. Next, ask an authorized Destination reader to
-   check its local Publication status separately.
-2. **Destination:** Ask an authorized local reader/operator to check Publication
-   status for the same Workdown and Connection on that site. Retention means the
-   app has the document; matching retained and published sequences mean recorded
-   Teamwork Graph ingestion acknowledgment for that version. Acknowledgment does
-   not prove Search visibility. Notification status is separate from ingestion
-   and from actual downstream Automation execution. Source access is neither
-   inherited nor required for authorized Destination-local reads.
+   Never request raw diagnostics. Next, use **Check Publication status** with
+   the same Exchange reference on the Destination, if the reader is authorized
+   there.
+2. **Destination:** Use **Check Publication status** with the exact existing
+   Exchange reference as an authorized Destination-local reader; no Source
+   access is required or inherited. If the reference is missing or ambiguous,
+   ask for the specific Connection ID and document ARI rather than guessing or
+   probing the Source. Retention means the app has the document; matching
+   retained and published sequences mean recorded Teamwork Graph ingestion
+   acknowledgment for that version. Acknowledgment does not prove Search
+   visibility. Notification status is separate from ingestion and from actual
+   downstream Automation execution. Report `retainedSequence`,
+   `publishedSequence`, ingestion, and notification separately, and give a
+   concrete next step (for example, ask the Destination admin to check the
+   connector binding when retained but not ingested) without promising an
+   indexing time. Forbidden (-32001) means caller/context could not be
+   verified; Connection unavailable (-32010) needs an authorized operator to
+   check the incoming Connection; document unavailable (-32013) means no
+   retained record exists for that reference; storage unavailable (-32012)
+   means status could not be obtained. Never request raw diagnostics.
 3. If retained but not ingested, ask the Destination admin to check its connector
    binding and the recorded safe failure category. Distinguish missing input,
    denied access, unavailable status, and recorded failure only when evidence
