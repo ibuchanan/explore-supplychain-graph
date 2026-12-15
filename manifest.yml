@@ -6,6 +6,7 @@ modules:
       prompt: resource:scg-scout;guidance.md
       actions:
         - scout-export
+        - scout-exchange-status
       conversationStarters:
         - How do we set up our first Peer Connection?
         - How do I share an Epic as Workdown?
@@ -27,6 +28,22 @@ modules:
           type: string
           required: true
           description: Explicit Jira issue key or ID on the current site. Ask for the key if only a link is supplied.
+    - key: scout-exchange-status
+      name: Check Exchange status
+      function: check-exchange-status
+      actionVerb: GET
+      description: Read Source-local prepared sequence and delivery acknowledgment as the Subject's Project Admin. Not Destination Publication or Search. Require an exact Exchange reference; never guess IDs, list admin Connections, mutate state, or probe peers.
+      inputs:
+        connection:
+          title: Source outbound Connection ID
+          type: string
+          required: true
+          description: Exact Source-local outbound Connection ID from an existing Exchange reference, not a Destination name or site URL. Ask when missing or ambiguous.
+        document:
+          title: Workdown document ID
+          type: string
+          required: true
+          description: Exact local Epic document ARI from an existing Exchange reference. Ask for the reference when only an issue key, link, or ambiguous description is available.
   jira:adminPage:
     - key: workdown-logs
       title: Workdown admin
@@ -87,6 +104,8 @@ modules:
   function:
     - key: preview-workdown
       handler: scout/export-action.previewWorkdown
+    - key: check-exchange-status
+      handler: scout/exchange-status-action.checkExchangeStatus
     - key: log-resolver
       handler: logging/log-resolver.handler
     - key: retry

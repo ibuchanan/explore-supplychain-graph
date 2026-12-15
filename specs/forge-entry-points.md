@@ -6,14 +6,16 @@
 JSON-RPC webtriggers, peer trigger, Jira event trigger, graph connector, and
 retry consumer. It also registers **SCG Scout** in Jira Rovo Chat on Rovo-enabled
 installations, with [bundled versioned guidance](../resources/scg-scout/guidance.md).
-Scout exposes one **Export Workdown** GET Action with explicit `profile` and
-`issue` strings. It previews an eligible local work item without retaining,
-sharing, or publishing it; Exchange mutations and live-status Actions remain
-disabled. Its declaration, prompt resource, and capability references are
+Scout exposes two read-only GET Actions: **Export Workdown** with explicit
+`profile` and `issue` strings, and **Check Exchange status** with explicit
+`connection` and `document` strings. Preview does not retain, share, or publish
+work. Source status reports recorded delivery progress, not Destination
+Publication; Exchange mutations and Destination-status Actions remain disabled.
+The declarations, prompt resource, and capability references are
 checked by [`test/scout/scout-package.test.ts`](../test/scout/scout-package.test.ts).
 Existing end-user guides remain available as a fallback.
 
-### Scout preview boundary
+### Scout read-only Action boundary
 
 The manifest's `scout-export` Action invokes
 [`previewWorkdown`](../src/scout/export-action.ts), which calls the real Command
@@ -32,8 +34,31 @@ context. Model input never supplies authority. Forge-added `payload.context` is
 removed before Command validation; a supplied conflicting cloud ID denies the
 call, but a matching value cannot grant access. Other extra inputs are rejected
 by the Command validator. Only `{ ok: true, workdown }` or `{ ok: false, code }`
-is returned, never raw errors or diagnostics. Bundled guidance treats the body
+is returned for preview, never raw errors or diagnostics. Source status instead
+returns `{ ok: true, status }`, containing only the validated `exchange.status`
+result, or the same safe error shape. Bundled guidance treats retrieved content
 as data and explains safe failure codes without claiming an issue exists.
+
+The `scout-exchange-status` Action invokes
+[`checkExchangeStatus`](../src/scout/exchange-status-action.ts) through the same
+[trusted adapter](../src/scout/command-action.ts), with the fixed method
+`exchange.status`. It preserves current Subject Project Admin checks and accepts
+only an active outbound Peer Connection under the existing installation gate.
+The current contract cannot safely resolve Destination labels to Exchange
+references without widening access, so Scout asks for the existing Connection ID
+and local Epic document ARI. It never enumerates the Site Admin inventory or
+probes a peer. Prepared sequence, recorded delivery state, and last acknowledged
+sequence are Source-local evidence only; the next step is a separate authorized
+Destination Publication check, not an assertion about Publication or Search.
+
+[`test/scout/exchange-status-action.test.ts`](../test/scout/exchange-status-action.test.ts)
+exercises the Action through the real dispatcher and storage adapter. Local
+fixtures cover recorded success/failure/unknown, missing state, safe storage
+failure, invalid/ambiguous references, denied Project Admin authority, inactive
+or incoming Connections, trusted-context mismatches, governed audit attribution,
+and absence of domain mutations, queue writes, graph calls, or remote probes.
+These tests do not establish installed Chat context delivery or model behavior;
+no deployment, installation, or live verification was performed for this slice.
 
 [`test/scout/export-action.test.ts`](../test/scout/export-action.test.ts) tests
 the Action through the real dispatcher and audit publisher, with Forge/Jira
