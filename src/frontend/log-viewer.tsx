@@ -10,12 +10,11 @@ import {
   ModalTransition,
   Spinner,
   Stack,
-  Tab,
-  TabList,
-  TabPanel,
-  Tabs,
   Text,
 } from "@forge/react";
+// Accepted risk: keep UI Kit tabs for switching log views even though prelint's list omits them; Forge upgrades could break this UI.
+// ast-grep-ignore: prefer-documented-forge-react-exports-tsx
+import { Tab, TabList, TabPanel, Tabs } from "@forge/react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Commands } from "../rpc/generated/contract";
 import { invoke } from "./bridge";
