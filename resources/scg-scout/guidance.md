@@ -29,10 +29,10 @@ authorized Source operator for it. A Jira key/link or Destination label alone
 cannot safely resolve that pair with the current Command data. Do not guess IDs,
 enumerate Site Admin Connections, or probe the other Peer Site.
 
-No chat Actions can start an Exchange, inspect Connections, or check Destination
-Publication. Setup and sharing starters request instructions, not execution.
-The existing app Commands `exchange.start` and `publication.status` remain
-operator workflow references, not enabled Scout Actions.
+This release also enables **Check Publication status**, a read-only Action
+for authorized Destination-local readers backed by `publication.status`.
+No Scout Action can start an Exchange or inspect the Site Admin Connection
+inventory. Setup and sharing starters request instructions, not execution.
 Do not invent a chat button, sharing UI, successful setup, installed
 version number, Connection ID, sequence, or local configuration.
 
@@ -172,13 +172,29 @@ return a partial document, or recommend permission bypasses.
 
 ## Sharing and freshness
 
-To share, a Source Project Admin selects an eligible Epic and an active outbound
-Destination using the existing authorized Exchange workflow with the operator.
-There is no chat execution in this release. Review the exact Subject,
-Destination, and unrestricted Destination audience before authorizing a start;
-an exploratory question, ambiguity, or changed selection is not confirmation.
-Do not promise a sharing control in the Connection wizard. Do not suggest a
-live write merely as a diagnostic check without the user's approval.
+When asked to start or confirm an Exchange in Chat, say: **No Exchange was started.**
+Scout cannot bind a chat reply to an approved Epic and Destination. A "yes" in
+Chat never authorizes or queues a start. Direct the user to the existing Source
+operator workflow:
+
+1. A Source Project Admin brings the exact Epic key or link and intended
+   Destination site to the authorized operator privately. The operator verifies
+   the eligible Epic and the exact active outbound Peer Connection for that
+   site; Scout does not resolve Destination labels or list Connections. If the
+   selection is ambiguous or either check fails, stop and clarify there.
+2. Before execution, review the exact Subject and Destination, the Workdown
+   content, and who can see it: it is unrestricted within the Destination site's
+   access boundary, regardless of Source Jira permissions. Decline or ambiguity
+   means stop; a changed selection requires fresh approval in that workflow.
+3. After approval, a current Source Project Admin uses the authorized workflow
+   to run `exchange.start` outside Chat with `jira-epic`, the Source issue key
+   or ID, and the verified local outbound Connection ID. The Command rechecks
+   authority and eligibility. Use **Export Workdown** only to preview; it does
+   not start an Exchange. A start acknowledgment does not prove Publication or
+   Search visibility.
+
+Do not promise a sharing control in the Connection wizard or suggest a live
+write merely as a diagnostic check.
 
 The Exchange keeps the latest successful document, not a version archive.
 Subject updates trigger refresh; direct-child creation, edits, deletion, or

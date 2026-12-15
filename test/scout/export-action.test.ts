@@ -80,6 +80,7 @@ it.each([
   { ...params, profile: "unknown" },
   { ...params, issue: "" },
   { ...params, method: "exchange.start" },
+  { ...params, confirmed: true },
   { ...params, accountId: "admin" },
   { ...params, cloudId: "foreign" },
   { ...params, params: {} },

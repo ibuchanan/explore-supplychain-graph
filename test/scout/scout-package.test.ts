@@ -61,6 +61,23 @@ it("keeps documented Command and profile references aligned with OpenRPC", () =>
   expect(documentedProfiles.sort()).toEqual([...profiles].sort());
 });
 
+it("routes Exchange starts out of Chat for review of the exact disclosure", () => {
+  const guidance = packagedGuidance();
+  const sharing = guidance
+    .split("## Sharing and freshness")[1]
+    ?.split("\n## ")[0]
+    ?.replace(/\s+/g, " ");
+  expect(sharing).toMatch(/No Exchange was started/);
+  expect(sharing).toMatch(/Source Project Admin/);
+  expect(sharing).toMatch(/exact Epic key or link/);
+  expect(sharing).toMatch(/active outbound Peer Connection/);
+  expect(sharing).toMatch(
+    /unrestricted within the Destination site's access boundary/,
+  );
+  expect(sharing).toMatch(/`exchange\.start` outside Chat/);
+  expect(sharing).toMatch(/changed selection requires fresh approval/);
+});
+
 it("packages one SCG Scout with setup, sharing, and status starters", () => {
   expect(manifest.modules["rovo:agent"]).toHaveLength(1);
   expect(manifest.modules["rovo:agent"][0]).toMatchObject({

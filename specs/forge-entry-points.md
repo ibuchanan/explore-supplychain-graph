@@ -6,11 +6,20 @@
 JSON-RPC webtriggers, peer trigger, Jira event trigger, graph connector, and
 retry consumer. It also registers **SCG Scout** in Jira Rovo Chat on Rovo-enabled
 installations, with [bundled versioned guidance](../resources/scg-scout/guidance.md).
-Scout exposes two read-only GET Actions: **Export Workdown** with explicit
-`profile` and `issue` strings, and **Check Exchange status** with explicit
-`connection` and `document` strings. Preview does not retain, share, or publish
-work. Source status reports recorded delivery progress, not Destination
-Publication; Exchange mutations and Destination-status Actions remain disabled.
+Scout exposes three read-only GET Actions: **Export Workdown** with explicit
+`profile` and `issue` strings, and **Check Exchange status** and **Check
+Publication status**, each with explicit `connection` and `document` strings.
+Preview does not retain, share, or publish work. Source status reports recorded
+Source progress; Destination status reports local Publication evidence. Neither
+proves Search visibility.
+
+**Start Exchange is not a Scout Action.** The [Forge Action reference][action-reference]
+describes model-derived inputs and caller context, but does not document a trusted
+human approval signal bound to the exact Epic and Destination inputs. No such
+binding has been verified on an installation. Scout therefore sends users to the
+existing authorized Source workflow to review the exact selection and unrestricted
+Destination audience before running `exchange.start` outside Chat. A chat reply
+or model-supplied flag is not authorization.
 The declarations, prompt resource, and capability references are
 checked by [`test/scout/scout-package.test.ts`](../test/scout/scout-package.test.ts).
 Existing end-user guides remain available as a fallback.
