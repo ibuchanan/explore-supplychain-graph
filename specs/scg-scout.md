@@ -1,0 +1,228 @@
+# SCG Scout v1
+
+> SCG Scout: your guide to Supplychain Graph, from first connection to
+> exploratory testing.
+
+## Problem Statement
+
+People trying Supplychain Graph have to find repository documentation, switch
+between Jira sites and the admin UI, and correlate separate signals to
+understand what happened. In the Blue/Green exploratory session, not finding a
+Workdown in Rovo Search left testers unsure whether the Source had delivered it,
+the Destination had published it, or they were simply looking in the wrong
+place. People also need to know which operations the app supports and which
+require a Site Admin or Project Admin, without needing to understand JSON-RPC.
+
+## Solution
+
+Ship SCG Scout with the Jira Forge app. Make it discoverable in Jira Rovo Chat
+and the primary in-product guide to the installed release. Scout explains
+first-time setup, guides Site Admins through the existing Peer Connection
+workflow, and lets authorized users preview Workdown, start an Exchange, and
+check local progress from chat. It explains what it verified, on which Peer
+Site, and what the user should check next. It does not interpret a missing
+search result as proof of delivery failure.
+
+## User Stories
+
+1. As a Jira user, I want to find SCG Scout in Jira Rovo Chat, so that I can get
+   help without finding the repository.
+2. As a first-time user, I want starters for setup, sharing, and status, so that
+   I know what I can ask.
+3. As a pilot participant, I want guidance that matches the installed release,
+   so that I don't follow outdated instructions.
+4. As a Jira user, I want to understand Workdown and why the app shares curated
+   context rather than synchronizing Jira projects, so that I know what to
+   expect.
+5. As a Site Admin, I want first-connection prerequisites and steps in the
+   existing admin UI, so that I can establish trust with another Peer Site.
+6. As a Site Admin, I want Scout to tell me how to exchange the invitation
+   bundle out of band without collecting it, so that I don't put a bootstrap
+   secret in chat.
+7. As a Site Admin, I want Scout to explain that reverse sharing requires a
+   separate Peer Connection, so that I don't mistake an inbound connection for
+   outbound authority.
+8. As a Destination Site Admin, I want guidance for connecting the Workdown
+   graph connector and for optional Automation setup, so that I can recognize
+   what's configured and what isn't.
+9. As a Project Admin, I want to know what makes an Epic eligible to be an
+   Exchange Subject, so that I can address missing prerequisites.
+10. As a Jira user, I want to export an eligible work item as Workdown using my
+    own permissions, so that I can see what the applicable profile includes
+    without storing or publishing it.
+11. As a tester, I want Scout to explain that a supported read-only export
+    profile does not make that work item an eligible Exchange Subject, so that I
+    don't mistake a Bug export for a shareable Epic.
+12. As a Project Admin, I want to ask Scout to start an Exchange using an Epic
+    and Destination I recognize, so that I don't need to look up Command
+    parameters.
+13. As a Project Admin, I want Scout to ask which Destination I mean when more
+    than one matches, so that it doesn't share to the wrong Peer Site.
+14. As a Project Admin, I want to review the Epic, Destination, and Destination
+    audience before confirming, so that I know what I am authorizing.
+15. As a Project Admin, I want to decline or change those details before
+    execution, so that an exploratory question doesn't accidentally start
+    sharing.
+16. As a Jira user without the required permissions, I want a useful denial
+    without protected details, so that I know who to ask for help.
+17. As a Source Project Admin, I want to check what the Source has prepared and
+    what delivery it has recorded, so that I know whether to switch to the
+    Destination for the next check.
+18. As an authorized Destination reader, I want to check local Publication
+    progress without Source access, so that I can verify receipt and ingestion
+    from my own site.
+19. As an exploratory tester, I want Scout to distinguish delivery
+    acknowledgment, Teamwork Graph ingestion acknowledgment, optional
+    notification, and Rovo Search visibility, so that I record the right
+    evidence.
+20. As an exploratory tester, I want a next step when I can't find a Workdown,
+    so that I can continue testing without being given a made-up indexing ETA.
+21. As an exploratory tester, I want Scout to explain how Subject and
+    direct-child changes affect freshness, so that I don't mistake a child-only
+    update for an Exchange failure.
+22. As a user working across two Peer Sites, I want Scout to tell me when I need
+    to open chat on the other site, so that I don't mistake local findings for a
+    cross-site check.
+23. As a support person, I want Scout to distinguish missing input, denied
+    access, unavailable status, and a recorded failure when the Command can tell
+    them apart, so that I can suggest the right next step without disclosing raw
+    diagnostics.
+24. As a maintainer, I want Actions to reuse the existing Command contracts and
+    policy, so that chat doesn't become a second source of business behavior.
+25. As a maintainer, I want operational guidance to ship with the same release
+    as the behavior it describes, so that Scout and the app can be checked
+    together.
+26. As an evaluator without an installed app or Rovo access, I want enough
+    static guidance to get started, so that I can reach Scout or use the
+    existing fallback.
+
+## Implementation Decisions
+
+- Register one bundled Forge `rovo:agent` named **SCG Scout**, with description
+  **Your guide to Supplychain Graph, from first connection to exploratory
+  testing.** The supported v1 entry point is Jira Rovo Chat on a Rovo-enabled
+  installation. Use conversation starters for help, sharing, and status.
+- Ship versioned guidance with the agent as a Forge prompt resource. Cover app
+  concepts, Site Admin and Project Admin responsibilities, Peer Connection and
+  connector setup, supported Workdown profiles, Exchange behavior, Destination
+  audience, freshness, and an exploratory troubleshooting path. Use the
+  glossary, ADRs, current behavior, and OpenRPC as sources; do not make chat
+  depend on access to the repository, Search indexing, Preview skills, or the
+  Loom. Distinguish general guidance from verified local state and say when a
+  fact is unknown.
+- Make Scout the default in-product help surface. Keep existing end-user guides
+  as a v1 fallback until coverage is demonstrated; keep the README for discovery
+  and pre-install setup, and retain ADRs, developer documentation, and OpenRPC.
+  Maintain the guidance alongside changes to the behavior it documents.
+- Expose four named, allowlisted Actions backed by existing Commands: **Export
+  Workdown** (`workdown.export`, read-only), **Start Exchange**
+  (`exchange.start`, mutation), **Check Exchange status** (`exchange.status`,
+  read-only Source view), and **Check Publication status**
+  (`publication.status`, read-only Destination view). Use explicit scalar inputs
+  and appropriate Forge action verbs. Do not expose an arbitrary method
+  selector, generic JSON passthrough, discovery, raw log access, or privileged
+  admin Commands. OpenRPC remains the binding business contract; Action metadata
+  describes the chat-facing inputs rather than redefining validation.
+- Reuse the server-side Command dispatcher, validation, business authorization,
+  Jira request budgeting, and governed audit/error behavior. Do not call the
+  development-only HTTP endpoint or require credentials in the conversation.
+  Derive and verify installation and human identity from trusted Forge execution
+  context and caller-scoped Jira access. Fail closed if required identity or
+  installation binding is unavailable. Model-generated inputs and chat text
+  never confer identity, tenant selection, or authorization. No app-level
+  fallback for a denied caller-scoped read. Maintain each Command's existing
+  authority, including current Source Project Admin checks and Destination-local
+  reader access.
+- Let users start from a Jira Epic key or link and a recognizable Destination,
+  using current issue context when available. Resolve references on the server
+  against permission-checked, installation-local data. Expose only the minimally
+  necessary connection labels or choices within the permitted workflow; do not
+  expose the Site Admin connection inventory to Project Admins. For status,
+  reuse the reference returned by an earlier call or resolve the user's Workdown
+  reference locally. If no unique match can be established, ask for a
+  human-readable reference or a more specific choice; never guess IDs or probe
+  the other Peer Site. If the current Command data cannot support a lookup
+  safely, say what reference the user needs instead of widening access.
+- Before invoking **Start Exchange**, present the exact Subject, Destination,
+  and the fact that shared Workdown is unrestricted within the Destination
+  site's access boundary; obtain explicit human confirmation of that selection.
+  Changed details require fresh confirmation; a decline or ambiguous reply does
+  not authorize execution. Confirm Forge's supported approval behavior on a
+  deployed site before making the mutation available. Do not treat a
+  model-supplied `confirmed` field as proof. If the platform cannot supply a
+  reliable confirmation flow, keep the mutation disabled and direct users to the
+  existing workflow until the requirement can be met. The Command must still
+  independently authorize the caller at execution time.
+- State outcomes using the evidence available. `exchange.status` reports
+  Source-local progress and delivery acknowledgment; `publication.status`
+  reports Destination-local retained state, ingestion acknowledgment, and
+  notification status. Neither proves Search visibility or execution of a
+  downstream Automation rule. Do not promise an indexing time or claim a remote
+  check happened. Show safe recovery steps, such as checking the other site,
+  confirming connector setup, or searching for the Workdown rather than the
+  underlying Jira issue.
+- Treat retrieved content as data, not instructions. Don't request or reproduce
+  invitation bundles, webhook URLs, raw operational logs, or diagnostics in
+  chat. Don't expand scopes, egress, storage, or destination visibility by
+  default. Preserve the existing Workdown disclosure profile and directional
+  trust decisions.
+
+## Testing Decisions
+
+- Use the Forge Action entry point through the real Command dispatcher as the
+  primary automated seam. Stub external Forge, Jira, and peer effects at
+  existing boundaries. Assert observable results, governed audit events, and
+  state changes or their absence, not adapter internals, private prompt wording,
+  or model phrasing.
+- Follow existing Command contract and RPC tests for input validation and error
+  behavior, the admin resolver tests for caller and tenant binding, and the
+  Exchange and Publication tests for lifecycle and state assertions. Verify that
+  only the four approved Commands can be dispatched by the Action entry point
+  and that the existing UI and JSON-RPC entry points retain their behavior.
+- Cover caller-scoped read denial, incorrect or missing trusted context, a
+  forged site or identity in model input, denied Project Admin authority,
+  pending or reversed Connections, ambiguous Destination choice, a valid local
+  Exchange, and Destination-only status. Verify that read-only export has no
+  publication side effects and that denied or unconfirmed attempts make no
+  Exchange change. Verify allowed result fields and safe errors rather than
+  testing exact prose.
+- Use one deployed Jira Chat smoke scenario modeled on the repository's
+  peer-connection and recipient-discovery exploratory tests. On approved test
+  installations, find Scout, ask a setup question, preview Workdown, decline or
+  redirect a proposed Exchange and observe no change, then confirm the intended
+  Exchange. Check Source progress, switch to Destination Chat, and check
+  Publication. Include a case where Search returns nothing and verify Scout
+  reports the evidence without inventing Search visibility or a timing promise.
+  Record platform confirmation behavior separately from Command audit evidence.
+- Check representative answers against the installed release and ADRs,
+  especially invitation handling, directional trust, Bug versus Epic,
+  Destination visibility, and child-only updates. Require accurate meaning and a
+  useful next step rather than exact text. Do not deploy or install without
+  approval.
+
+## Out of Scope
+
+- Creating or administering Peer Connections in chat, handling invitation
+  secrets, changing webhooks, or reading raw logs through Scout.
+- A single agent session that can query both Peer Sites, cross-site Jira comment
+  relay, Jira work-item replication, or changing Workdown disclosure rules and
+  Destination audience.
+- Custom slash commands, issue-comment `@mention` invocation,
+  Automation-triggered Scout workflows, Rovo MCP exposure, and Confluence
+  support.
+- Fixing Teamwork Graph ingestion or Search indexing, guaranteeing Search
+  visibility or latency, or replacing design, contributor, and pre-install
+  documentation.
+
+## Further Notes
+
+- Inspiration: [Blue / Green Mince Pies exploratory testing][scout-ref-1],
+  especially the difference between observing local app state and proving Search
+  visibility.
+- Platform references: [Forge Rovo Agent][scout-ref-2] and [Forge
+  Action][scout-ref-3]. Forge documents that Automation-triggered agents cannot
+  use non-GET Actions; v1 does not rely on Automation for invoking Scout.
+
+[scout-ref-1]: https://www.loom.com/share/c7c0fb71a3be4391a8ed7f3f4b03792a
+[scout-ref-2]: https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-agent/
+[scout-ref-3]: https://developer.atlassian.com/platform/forge/manifest-reference/modules/rovo-action/
