@@ -222,6 +222,46 @@ describe("LogViewer", () => {
     vi.useRealTimers();
   });
 
+  it("shows both Connection lifecycle outcomes in Audit with Connection details", async () => {
+    const events = ["completed", "invitation-created"].map((outcome) => ({
+      specversion: "1.0",
+      id: outcome,
+      source: "urn:workdown:audit",
+      type: `com.workdown.connection.${outcome}`,
+      time: "2026-11-23T16:30:00.000Z",
+      data: {
+        installationId: "install-1",
+        environment: "development",
+        connectionId: "11111111-1111-4111-8111-111111111111",
+        direction: "outgoing",
+      },
+    }));
+    invoke.mockResolvedValueOnce({
+      ok: true,
+      page: { kind: "operational", events: [], order: "newest-first" },
+    });
+    invoke.mockResolvedValueOnce({
+      ok: true,
+      page: { kind: "audit", events, order: "newest-first" },
+    });
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
+    render(<LogViewer />);
+    await screen.findByText("No stored events found in this one-hour window");
+    fireEvent.click(screen.getByRole("tab", { name: "Audit" }));
+    for (const event of events) {
+      const summary = await screen.findByText(JSON.stringify(event));
+      const row = summary.closest("tr");
+      if (!row) throw Error("Missing event row");
+      fireEvent.click(
+        within(row).getByRole("button", { name: "View details" }),
+      );
+      expect(screen.getByRole("dialog").querySelector("pre")?.textContent).toBe(
+        JSON.stringify(event, null, 2),
+      );
+      fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    }
+  });
+
   it("loads the fixed last-hour Operational page on open", async () => {
     invoke.mockResolvedValue({
       ok: true,

@@ -125,6 +125,64 @@ function retryRevocation(
 }
 
 describe("peer handshake", () => {
+  it("audits completion only at installations with confirmed readiness", async () => {
+    const peer = await invitePendingPeer({
+      afterReceive: dropAcknowledgmentOnce("ready"),
+    });
+    const completionEvents = () =>
+      forge.audit.mock.calls
+        .map(([, value]) => value.event)
+        .filter((event) => event.type === "com.workdown.connection.completed");
+    expect(completionEvents()).toEqual([]);
+    expect(await peer.accept()).toMatchObject({ error: { code: -32019 } });
+    expect(completionEvents().map((event) => event.data)).toEqual([
+      {
+        installationId: "66666666-6666-4666-8666-666666666666",
+        environment: "33333333-3333-4333-8333-333333333333",
+        connectionId: peer.invitation.connectionId,
+        direction: "outgoing",
+      },
+    ]);
+    expect((await peer.accept()).result).toMatchObject({
+      readiness: "confirmed",
+    });
+    const [source, replayed, incoming] = completionEvents();
+    expect(replayed).toEqual(source);
+    expect(incoming?.data.direction).toBe("incoming");
+    expect(completionEvents()).toHaveLength(3);
+    expect(JSON.stringify(completionEvents())).not.toContain(
+      peer.invitation.bootstrapSecret,
+    );
+  });
+  it.each([false, true])(
+    "retries an uncertain completion audit without duplicate stored records (committed: %s)",
+    async (committed) => {
+      const stored = new Map<string, { value: unknown; expireTime: string }>();
+      let uncertain = true;
+      forge.audit.mockImplementation(async (key, value) => {
+        if (value.event.type !== "com.workdown.connection.completed") return;
+        const localKey = `${peerState.localCloud}:${key}`;
+        if (stored.has(localKey)) throw Error("Already stored");
+        if (!uncertain || committed)
+          stored.set(localKey, { value, expireTime: value.expiresAt });
+        if (uncertain) throw Error("Acknowledgment unavailable");
+      });
+      forge.readAudit.mockImplementation(async (key) => {
+        if (uncertain) throw Error("Read unavailable");
+        return stored.get(`${peerState.localCloud}:${key}`);
+      });
+      const peer = await invitePendingPeer({
+        afterReceive: dropAcknowledgmentOnce("ready"),
+      });
+      expect(await peer.accept()).toMatchObject({ error: { code: -32019 } });
+      await expectSourceReady(peer);
+      peerState.localCloud = destination.cloudId;
+      uncertain = false;
+      await acceptAndConfirm(peer);
+      expect(stored.size).toBe(2);
+    },
+  );
+
   it("confirms both installations with one acceptance and one readiness request", async () => {
     const peer = await invitePendingPeer();
     await acceptAndConfirm(peer);

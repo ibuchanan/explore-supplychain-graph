@@ -51,7 +51,8 @@ export async function persistEvent(
     kind,
     timeKey: `${value.time}#${value.id}`,
     eventType: value.type,
-    correlationId: value.data["correlationId"] ?? "-",
+    correlationId:
+      "correlationId" in value.data ? (value.data.correlationId ?? "-") : "-",
     expiresAt: new Date(time + days * 86400000).toISOString(),
     event,
   };

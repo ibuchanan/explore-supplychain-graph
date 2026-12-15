@@ -2,6 +2,7 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { getAppContext, webTrigger } from "@forge/api";
 import { err, ok } from "@forge-ahead/errors";
 import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
+import { publishConnectionAudit } from "../logging/audit";
 import {
   acceptPeer,
   isForgeEndpoint,
@@ -140,21 +141,29 @@ export const connectionCommands = {
     const local = identity.value;
     try {
       const lifecycle = await readLifecycle(connectionId);
-      const record = lifecycle?.payload.record;
+      if (!lifecycle) return err("invitation-rejected");
+      const record = lifecycle.payload.record;
       if (
         record?.connectionId !== connectionId ||
         record.direction !== "incoming" ||
-        record.state === "revoked" ||
-        record.readiness === "confirmed"
+        record.state === "revoked"
       )
         return err("invitation-rejected");
+      if (record.readiness === "confirmed") {
+        if (lifecycle.payload.completedAt !== undefined)
+          await publishConnectionAudit(
+            "completed",
+            record,
+            lifecycle.payload.completedAt,
+          );
+        return err("invitation-rejected");
+      }
       let destination: Awaited<ReturnType<typeof localDescriptor>>;
       try {
         destination = await localDescriptor(local);
       } catch {
         return err("connection-binding-unavailable");
       }
-      if (!lifecycle) return err("invitation-rejected");
       const result = await acceptPeer(lifecycle, destination);
       return result.error ? err(result.error) : ok(summary(result.record));
     } catch {
@@ -286,7 +295,13 @@ export const connectionCommands = {
         },
         bundle.bootstrapSecret,
       );
-      return created ? ok(bundle) : err("storage-unavailable");
+      if (!created) return err("storage-unavailable");
+      await publishConnectionAudit(
+        "invitation-created",
+        { connectionId: bundle.connectionId, direction: "outgoing" },
+        Date.now(),
+      );
+      return ok(bundle);
     } catch {
       return err("storage-unavailable");
     }

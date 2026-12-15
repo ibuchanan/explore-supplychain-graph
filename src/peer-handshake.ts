@@ -21,7 +21,7 @@ import {
   readDeliveryReceipt,
   saveDeliveryReceipt,
 } from "./exchange-storage";
-import { audit } from "./logging/audit";
+import { audit, publishConnectionAudit } from "./logging/audit";
 import { runtimeIdentity } from "./logging/log-events";
 import {
   claimPeerNonce,
@@ -330,11 +330,19 @@ async function sendRecordedHandshake(
       return { error: uncertain } as const;
 
     const { acceptanceProgress: _, ...settled } = record;
+    const completedAt = phase.name === "ready" ? Date.now() : undefined;
     const next = await writeLifecycle(sending, {
       ...sending.payload,
       record: { ...settled, ...outcome.record },
       ...(outcome.refused && { refused: true }),
+      ...(completedAt !== undefined && { completedAt }),
     });
+    if (completedAt !== undefined)
+      await publishConnectionAudit(
+        "completed",
+        next.payload.record,
+        completedAt,
+      );
     if (phase.cleanup) await phase.cleanup(id);
     return outcome.refused
       ? ({ error: "invitation-rejected" } as const)
@@ -1207,8 +1215,10 @@ function prepareReadiness({
       await writeLifecycle(before, {
         ...before.payload,
         readied: receipt,
+        completedAt: receipt.committedAt,
         record: { ...record, readiness: "confirmed" },
       });
+      await publishConnectionAudit("completed", record, receipt.committedAt);
       return "committed";
     },
   };
@@ -1254,6 +1264,15 @@ async function authenticateHandshake(
   return { key, receipt, bodyDigest, exact, reply };
 }
 
+async function replayCompletionAudit(
+  lifecycle: Lifecycle,
+  phase: HandshakePhase,
+) {
+  const { record, completedAt } = lifecycle.payload;
+  if (phase.receiptField === "readied" && completedAt !== undefined)
+    await publishConnectionAudit("completed", record, completedAt);
+}
+
 async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
   const authenticated = await authenticateHandshake(message, phase);
   if (!authenticated) return notFound;
@@ -1270,6 +1289,7 @@ async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
     if (Date.now() >= receipt.committedAt + windowMs) return unavailable;
     const latest = await readLifecycle(id);
     if (latest?.payload.record.state !== "active") return reply(409, rejected);
+    await replayCompletionAudit(latest, phase);
     return reply(200, phase.successBody);
   }
   if (!phase.canCommit()) return reply(409, rejected);
@@ -1294,13 +1314,6 @@ async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
   );
   if (outcome === "rejected") return reply(409, rejected);
   if (outcome === "unavailable") return unavailable;
-  await audit.publish({
-    ...auditEvent,
-    id: randomUUID(),
-    time: new Date().toISOString(),
-    type: "com.forge-ahead.rpc.outcome",
-    data: { ...auditEvent.data, reason: "succeeded" },
-  });
   return reply(200, phase.successBody);
 }
 

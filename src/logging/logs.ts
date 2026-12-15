@@ -18,6 +18,8 @@ const kindTypes = {
     "com.forge-ahead.rpc.authorization",
     "com.forge-ahead.rpc.attempt",
     "com.forge-ahead.rpc.outcome",
+    "com.workdown.connection.invitation-created",
+    "com.workdown.connection.completed",
   ]),
   operational: new Set([
     "com.workdown.log.info",
@@ -217,11 +219,13 @@ function project(
   )
     return undefined;
   const { data } = event;
+  const correlationId =
+    "correlationId" in data ? data.correlationId : undefined;
   if (
     data.installationId !== installationId ||
     data.environment !== environment ||
-    (data.correlationId ?? "-") !== value.correlationId ||
-    (query.correlationId && data.correlationId !== query.correlationId)
+    (correlationId ?? "-") !== value.correlationId ||
+    (query.correlationId && correlationId !== query.correlationId)
   )
     return undefined;
   return event;

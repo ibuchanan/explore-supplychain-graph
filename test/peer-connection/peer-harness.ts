@@ -42,6 +42,7 @@ vi.mock("@forge/events", async (original) => ({
 
 const forge = vi.hoisted(() => ({
   audit: vi.fn(),
+  readAudit: vi.fn(),
   setObjects: vi.fn(),
   deleteObjects: vi.fn(),
   setSecret: vi.fn(),
@@ -121,7 +122,9 @@ vi.mock("@forge/kvs", async (original) => ({
   kvs: {
     ...forge,
     entity: (name: string) =>
-      name === "log-event" ? { set: forge.audit } : { get: forge.readEntity },
+      name === "log-event"
+        ? { set: forge.audit, get: forge.readAudit }
+        : { get: forge.readEntity },
   },
 }));
 

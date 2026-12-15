@@ -38,6 +38,20 @@ type AuditPort = NonNullable<
 >;
 type AuditEvent = Parameters<AuditPort["publish"]>[0];
 
+const creationCommands = new Set([
+  "connections.invite",
+  "connections.import",
+  "connections.accept",
+]);
+
+function isGenericCreationSuccess({ type, data }: AuditEvent) {
+  return (
+    type === "com.forge-ahead.rpc.outcome" &&
+    data.reason === "succeeded" &&
+    creationCommands.has(data.method ?? "")
+  );
+}
+
 export const audit: AuditPort = {
   source: "urn:workdown:audit",
   identity: runtimeIdentity,
@@ -68,6 +82,8 @@ export const audit: AuditPort = {
       (event.data.accountId !== undefined && !bounded(event.data.accountId))
     )
       throw new Error("Invalid audit event");
+    // These successful Commands are represented by domain outcomes instead.
+    if (isGenericCreationSuccess(event)) return;
     const record: AuditEvent = {
       specversion: event.specversion,
       id: event.id,
@@ -86,6 +102,41 @@ export const audit: AuditPort = {
     await persistEvent("audit", record);
   },
 };
+
+export async function publishConnectionAudit(
+  outcome: "invitation-created" | "completed",
+  connection: { connectionId: string; direction: "incoming" | "outgoing" },
+  committedAt: number,
+) {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    await Promise.race([
+      persistEvent("audit", {
+        specversion: "1.0",
+        source: audit.source,
+        id: `connection-${outcome}-${connection.connectionId}`,
+        type: `com.workdown.connection.${outcome}`,
+        time: new Date(committedAt).toISOString(),
+        data: {
+          ...runtimeIdentity(),
+          connectionId: connection.connectionId,
+          direction: connection.direction,
+        },
+      }),
+      new Promise<never>((_, reject) => {
+        timer = setTimeout(
+          () => reject(Error("Audit write unconfirmed")),
+          audit.timeoutMs,
+        );
+      }),
+    ]);
+  } catch {
+    // The lifecycle is already committed; an uncertain audit write cannot undo it.
+    audit.onFailure("outcome");
+  } finally {
+    clearTimeout(timer);
+  }
+}
 
 // The caller passes only an account ID verified against the Forge session.
 export function bridgeAudit(

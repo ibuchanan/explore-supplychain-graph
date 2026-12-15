@@ -22,6 +22,34 @@ for trust changes and bounded operational capture. The [UI record][history]
 contains earlier design constraints and dated installed evidence, not proof
 that all event classes or denial paths are verified in the cloud.
 
+## Peer Connection creation audit
+
+The Audit viewer shows two installation-local domain outcomes:
+
+- `com.workdown.connection.invitation-created`: the Source has durably stored
+  the pending outgoing Connection and its protected bootstrap credential.
+- `com.workdown.connection.completed`: this installation has committed
+  confirmed readiness. The Source commits on the authenticated readiness
+  request; the Destination commits only after validating the Source's reply.
+  Import, intermediate acceptance, and unconfirmed readiness are not completion.
+
+Each record contains the local installation and environment, Connection ID,
+local direction, and a timestamp. Credentials, endpoints, and peer payloads
+are excluded. The pre-mutation critical attempt audit, authentication and
+authorization audits, and legacy readback are unchanged. New creation flows
+omit generic success records; failed RPC attempts still have generic outcomes.
+
+Completion time is persisted with the state transition. A post-commit audit
+failure does not roll back readiness. An eligible duplicate readiness request
+at the Source or another authorized accept at the already-ready Destination
+can retry the same immutable log record, using a stable key and create-only
+storage. There is no background replay guarantee; if projection fails and no
+retry arrives, the log can be missing even though the Connection is ready.
+Logs use the existing 90-day audit read window.
+
+Local fault-injection tests cover both installations' simulated behavior;
+installed cross-site completion behavior has not been verified.
+
 ## Reuse question
 
 - **Keep it local** if only Workdown needs these events. This keeps policy near

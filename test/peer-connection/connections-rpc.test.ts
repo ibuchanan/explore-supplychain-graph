@@ -194,6 +194,38 @@ it("returns a one-time invitation only after durable audit and stores its secret
   expect(forge.audit.mock.invocationCallOrder[attempt]).toBeLessThan(
     secretWrite,
   );
+  expect(
+    forge.audit.mock.calls.map(([, value]) => value.event),
+  ).not.toContainEqual(
+    expect.objectContaining({
+      type: "com.forge-ahead.rpc.outcome",
+      data: expect.objectContaining({
+        method: "connections.invite",
+        reason: "succeeded",
+      }),
+    }),
+  );
+  const lifecycleEvents = forge.audit.mock.calls.filter(
+    ([, value]) =>
+      value.event.type === "com.workdown.connection.invitation-created",
+  );
+  expect(lifecycleEvents.map(([, value]) => value.event.data)).toEqual([
+    {
+      installationId: "66666666-6666-4666-8666-666666666666",
+      environment: "33333333-3333-4333-8333-333333333333",
+      connectionId: result.connectionId,
+      direction: "outgoing",
+    },
+  ]);
+  const created = forge.audit.mock.calls.findIndex(
+    ([, value]) =>
+      value.event.type === "com.workdown.connection.invitation-created",
+  );
+  const recordWrite = forge.set.mock.invocationCallOrder[0];
+  if (recordWrite === undefined) throw new Error("Missing Connection write");
+  expect(forge.audit.mock.invocationCallOrder[created]).toBeGreaterThan(
+    recordWrite,
+  );
   expect(JSON.stringify(forge.audit.mock.calls)).not.toContain(endpoint);
   expect(JSON.stringify(forge.audit.mock.calls)).not.toContain(
     result.bootstrapSecret,
@@ -204,6 +236,23 @@ it("returns a one-time invitation only after durable audit and stores its secret
   expect(second.connectionId).not.toBe(result.connectionId);
   expect(second.bootstrapSecret).not.toBe(result.bootstrapSecret);
 });
+
+it.each(["bootstrap", "record"])(
+  "does not audit an invitation with an unconfirmed %s write",
+  async (stage) => {
+    jiraAdmin();
+    forge.getUrl.mockResolvedValue(endpoint);
+    (stage === "bootstrap" ? forge.setSecret : forge.set).mockRejectedValue(
+      Error("Write unavailable"),
+    );
+    expect(
+      JSON.parse((await rpc("connections.invite", { destination })).body),
+    ).toMatchObject({ error: { code: -32012 } });
+    expect(
+      forge.audit.mock.calls.map(([, value]) => value.event.type),
+    ).not.toContain("com.workdown.connection.invitation-created");
+  },
+);
 
 it("imports only at the intended Destination and refuses a repeat without replacing credentials", async () => {
   jiraAdmin();

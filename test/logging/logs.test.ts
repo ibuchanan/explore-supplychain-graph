@@ -191,6 +191,43 @@ describe("logs.list reader", () => {
     );
   });
 
+  it.each(["invitation-created", "completed"])(
+    "reads a stored %s event only for a local Site Admin",
+    async (outcome) => {
+      const { listLogs } = await import("../../src/logging/logs");
+      const event = auditEvent("lifecycle-1", "2026-11-22T10:00:00.000Z", {
+        type: `com.workdown.connection.${outcome}`,
+        data: {
+          installationId: "install-1",
+          environment: "env-1",
+          connectionId: "11111111-1111-4111-8111-111111111111",
+          direction: "outgoing",
+        },
+      });
+      const row = stored("audit", event);
+      rows.push({
+        ...row,
+        value: { ...(row.value as object), correlationId: "-" },
+      });
+      const params = {
+        kind: "audit",
+        type: event.type,
+        from: "2026-11-21T00:00:00.000Z",
+        to: "2026-11-22T12:00:00.000Z",
+      } as Parameters<typeof listLogs>[0];
+      expect(await listLogs(params, context())).toMatchObject({
+        value: { events: [event] },
+      });
+      expect(await listLogs(params, context(nonAdminAuth))).toMatchObject({
+        error: "forbidden",
+      });
+      appContext.installationAri.installationId = "other-installation";
+      expect(await listLogs(params, context())).toMatchObject({
+        value: { events: [] },
+      });
+    },
+  );
+
   it("authorizes the current human as Jira ADMINISTER and queries one newest-first candidate page", async () => {
     const { listLogs } = await import("../../src/logging/logs");
     rows.push(stored("audit", auditEvent("b", "2026-11-22T10:00:00.000Z")));

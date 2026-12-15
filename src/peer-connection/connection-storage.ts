@@ -26,6 +26,7 @@ export type Lifecycle = {
     ready?: Phase;
     accepted?: Receipt;
     readied?: Receipt;
+    completedAt?: number;
     refused?: boolean;
     revokedAt?: number;
     revocation?: Pick<Phase, "operationId" | "sends">;
