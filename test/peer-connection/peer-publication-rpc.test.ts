@@ -338,16 +338,15 @@ it.each(["unconfigured", "replace", "remove"])(
 
 async function deliverRetainedUpdate() {
   let dropped = false;
-  const { invitation, imported, accept, localStore, queryByPrefix } =
-    await invitePeer({
-      afterReceive(operation, status) {
-        if (operation === "deliver" && !dropped) {
-          expect(status).toBe(200);
-          dropped = true;
-          throw new Error("Synthetic lost acknowledgement");
-        }
-      },
-    });
+  const { invitation, imported, accept, localStore } = await invitePeer({
+    afterReceive(operation, status) {
+      if (operation === "deliver" && !dropped) {
+        expect(status).toBe(200);
+        dropped = true;
+        throw new Error("Synthetic lost acknowledgement");
+      }
+    },
+  });
   expect(imported.result.state).toBe("pending");
   const acceptance = await accept();
   expect(acceptance.result).toMatchObject({
@@ -363,7 +362,6 @@ async function deliverRetainedUpdate() {
     "webtrigger.atlassian.app",
   );
   expect(await accept()).toMatchObject({ error: { code: -32016 } });
-  queryByPrefix("exchange-registration:");
   enableRealDelivery();
   const connection = invitation.connectionId;
   peerState.localCloud = sourceCloud;

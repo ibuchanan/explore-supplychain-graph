@@ -76,7 +76,15 @@ vi.mock("../src/exchange-storage", () => ({
 }));
 vi.mock("../src/exchange/exchange-registry", () => ({
   rememberExchange: async () => {},
-  registeredExchanges: async (cloudId: string) => {
+  findRegistration: async (
+    cloudId: string,
+    connection: string,
+    document: string,
+  ) => {
+    vi.advanceTimersByTime(state.lookupElapsed);
+    return { cloudId, connection, document, accountId: "admin" };
+  },
+  registrationsForSubject: async (cloudId: string) => {
     vi.advanceTimersByTime(state.lookupElapsed);
     return [
       {

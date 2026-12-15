@@ -7,22 +7,17 @@ const state = vi.hoisted(() => ({
   environment: "DEVELOPMENT",
   calls: [] as unknown[][],
   present: true,
+  lookups: [] as string[][],
 }));
 vi.mock("@forge/api", () => ({
   getAppContext: () => ({ environmentType: state.environment }),
 }));
 vi.mock("../src/exchange/exchange-registry", () => ({
-  registeredExchanges: async (cloudId: string) =>
-    state.present
-      ? [
-          {
-            cloudId,
-            connection: "development-loopback",
-            document: `ari:cloud:jira:${cloudId}:issue/10042`,
-            accountId: "retained-admin",
-          },
-        ]
-      : [],
+  findRegistration: async (...reference: string[]) => {
+    state.lookups.push(reference);
+    if (!state.present || reference[0] !== cloudId) return undefined;
+    return { accountId: "retained-admin" };
+  },
 }));
 vi.mock("../src/adapters/jira/jira-event-adapter", () => ({
   eventPrincipal: (accountId: string) => ({
@@ -44,9 +39,9 @@ import { onRetry } from "../src/retry-trigger";
 const context = { installContext: `ari:cloud:jira::site/${cloudId}` };
 const event = {
   body: {
-    connection: "development-loopback",
+    connection: "00000000-0000-4000-8000-000000000003",
     document,
-    stage: "ingestion",
+    stage: "delivery",
     sequence: 1,
   },
   queueName: "workdown-retries",
@@ -55,6 +50,7 @@ const event = {
 } satisfies AsyncEvent;
 beforeEach(() => {
   state.calls.length = 0;
+  state.lookups.length = 0;
   state.present = true;
   state.environment = "DEVELOPMENT";
 });
@@ -63,6 +59,7 @@ it("binds native retry requests to trusted installation and retained sharing aut
     _retry: true,
     retryOptions: { retryAfter: 15 },
   });
+  expect(state.lookups).toEqual([[cloudId, event.body.connection, document]]);
   expect(state.calls).toMatchObject([
     [
       event,

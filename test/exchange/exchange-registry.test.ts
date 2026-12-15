@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -47,7 +48,8 @@ vi.mock("@forge/kvs", () => ({
 }));
 
 import {
-  registeredExchanges,
+  findRegistration,
+  registrationsForSubject,
   rememberExchange,
 } from "../../src/exchange/exchange-registry";
 
@@ -62,35 +64,85 @@ beforeEach(() => {
   state.values.clear();
   state.repeated = false;
 });
-it("paginates isolated registrations and replaces principals only on explicit starts", async () => {
-  await rememberExchange(registration);
-  await rememberExchange({ ...registration, accountId: "replacement-admin" });
-  await rememberExchange({
-    ...registration,
-    document: registration.document.replace("10042", "10043"),
+const peerConnection = "00000000-0000-4000-8000-000000000003";
+const otherConnection = "00000000-0000-4000-8000-000000000004";
+const connectionRow = (connectionId: string, direction = "outgoing") =>
+  state.values.set(`peer-connection:v1:${connectionId}`, {
+    connectionId,
+    direction,
   });
-  expect(await registeredExchanges(cloudId)).toEqual([
-    { ...registration, accountId: "replacement-admin" },
-    {
-      ...registration,
-      document: registration.document.replace("10042", "10043"),
-    },
-  ]);
-  expect(await registeredExchanges("other-site")).toEqual([]);
-  expect(JSON.stringify([...state.values.values()])).not.toContain(
-    "authorization",
+
+it("finds legacy registrations for one Subject across Connection pages without reading unrelated registrations", async () => {
+  connectionRow(otherConnection); // no registration for this Subject
+  connectionRow(peerConnection);
+  connectionRow("00000000-0000-4000-8000-000000000005", "incoming");
+  const peer = {
+    ...registration,
+    connection: peerConnection,
+    accountId: "peer-admin",
+  };
+  // Pre-rollout keys have no Subject index or migration marker.
+  const legacyKey = (connection: string, document: string) =>
+    `exchange-registration:${cloudId}:${createHash("sha256")
+      .update(JSON.stringify([connection, document]))
+      .digest("hex")}`;
+  const unrelated = registration.document.replace("10042", "10043");
+  state.values.set(legacyKey(registration.connection, unrelated), {
+    ...registration,
+    document: unrelated,
+    accountId: "",
+  });
+  state.values.set(
+    legacyKey(registration.connection, registration.document),
+    registration,
   );
+  state.values.set(legacyKey(peerConnection, registration.document), peer);
+  expect(await registrationsForSubject(cloudId, registration.document)).toEqual(
+    [registration, peer],
+  );
+  expect(
+    await registrationsForSubject("other-site", registration.document),
+  ).toEqual([]);
+});
+it("reads the current principal for the exact Connection and Subject without a query", async () => {
+  await rememberExchange(registration);
+  const peer = {
+    ...registration,
+    connection: "00000000-0000-4000-8000-000000000003",
+  };
+  await rememberExchange(peer);
+  await rememberExchange({ ...peer, accountId: "replacement-admin" });
+  state.repeated = true;
+  expect(
+    await findRegistration(cloudId, peer.connection, peer.document),
+  ).toEqual({
+    ...peer,
+    accountId: "replacement-admin",
+  });
+  expect(
+    await findRegistration(cloudId, registration.connection, peer.document),
+  ).toEqual(registration);
+  expect(
+    await findRegistration(
+      cloudId,
+      peer.connection,
+      peer.document.replace("10042", "10043"),
+    ),
+  ).toBeUndefined();
+  expect(
+    await findRegistration("other-site", peer.connection, peer.document),
+  ).toBeUndefined();
 });
 it("rejects corrupt principal records and repeated pagination cursors", async () => {
   await rememberExchange(registration);
   const key = [...state.values.keys()][0] as string;
   state.values.set(key, { ...registration, accountId: "" });
-  await expect(registeredExchanges(cloudId)).rejects.toThrow(
-    "Invalid Exchange registration",
-  );
+  await expect(
+    findRegistration(cloudId, registration.connection, registration.document),
+  ).rejects.toThrow("Invalid Exchange registration");
   await rememberExchange(registration);
   state.repeated = true;
-  await expect(registeredExchanges(cloudId)).rejects.toThrow(
-    "Repeated registry cursor",
-  );
+  await expect(
+    registrationsForSubject(cloudId, registration.document),
+  ).rejects.toThrow("Repeated registry cursor");
 });

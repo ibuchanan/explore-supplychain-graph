@@ -18,8 +18,8 @@ vi.mock("@forge-ahead/logging", () => ({
   }),
 }));
 vi.mock("../../../src/exchange/exchange-registry", () => ({
-  registeredExchanges: async (site: string) => {
-    state.scopes.push(site);
+  registrationsForSubject: async (site: string, document: string) => {
+    state.scopes.push(document);
     return [
       {
         cloudId: site,
@@ -72,7 +72,7 @@ it("binds Subject updates to the installed site and retained sharing principal",
     },
     context,
   );
-  expect(state.scopes).toEqual([cloudId]);
+  expect(state.scopes).toEqual([`ari:cloud:jira:${cloudId}:issue/10042`]);
   expect(state.starts).toMatchObject([
     [
       {

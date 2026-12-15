@@ -29,9 +29,14 @@ defines downstream acknowledgment.
 ## Refresh
 
 A Jira issue-update event selects only a registered Epic whose identity matches
-that event. Regeneration checks the retained sharing principal's current
-Subject authority. Child-only changes do not trigger it. An explicit authorized
-start also regenerates the snapshot; export alone does not. No scheduled refresh,
+that event. It checks the loopback and outgoing Connection inventory for that
+exact Subject, without querying other Subjects' registrations. Existing
+registration keys remain valid; no backfill is required. Event selection still
+scales with the number of Connections, not the number of registered Subjects.
+A delivery retry reads one exact registration. Both paths use the current
+sharing principal; Exchange rechecks that principal's Subject authority.
+Child-only changes do not trigger refresh. An explicit authorized start also
+regenerates the snapshot; export alone does not. No scheduled refresh,
 source-Epic deletion handling, or reconciliation sweep is provided. See the
 [installed Jira event record][events] for the tested scenario and limits.
 

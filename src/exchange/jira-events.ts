@@ -1,7 +1,10 @@
 import type { ExchangeRegistration } from "../exchange";
 
 type Dependencies = {
-  registrations: (cloudId: string) => Promise<ExchangeRegistration[]>;
+  registrations: (
+    cloudId: string,
+    document: string,
+  ) => Promise<ExchangeRegistration[]>;
   republish: (registration: ExchangeRegistration) => Promise<object>;
 };
 
@@ -21,7 +24,7 @@ export function createJiraEventHandler(deps: Dependencies) {
     )
       return result;
     const changed = `ari:cloud:jira:${cloudId}:issue/${input.issue.id}`;
-    for (const registration of await deps.registrations(cloudId)) {
+    for (const registration of await deps.registrations(cloudId, changed)) {
       if (registration.cloudId !== cloudId || registration.document !== changed)
         continue;
       result.attempted++;

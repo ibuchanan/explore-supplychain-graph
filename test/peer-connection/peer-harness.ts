@@ -364,19 +364,17 @@ export async function invitePeer({
       throw new Error("Conflict");
     localStore().set(key, value);
   });
-  const queryByPrefix = (prefix: string) =>
-    forge.query.mockImplementation(() => ({
-      where: () => ({
-        limit: () => ({
-          getMany: async () => ({
-            results: [...localStore()]
-              .filter(([key]) => key.startsWith(prefix))
-              .map(([key, value]) => ({ key, value })),
-          }),
+  forge.query.mockImplementation(() => ({
+    where: (_field: string, condition: { values: [string] }) => ({
+      limit: () => ({
+        getMany: async () => ({
+          results: [...localStore()]
+            .filter(([key]) => key.startsWith(condition.values[0]))
+            .map(([key, value]) => ({ key, value })),
         }),
       }),
-    }));
-  queryByPrefix("peer-connection:v1:");
+    }),
+  }));
   forge.getSecret.mockImplementation(async (key) =>
     localStore().get(`secret:${key}`),
   );
@@ -502,7 +500,7 @@ export async function invitePeer({
         })
       ).body,
     );
-  return { invitation, imported, accept, localStore, queryByPrefix };
+  return { invitation, imported, accept, localStore };
 }
 
 export { forge };

@@ -1,5 +1,5 @@
 import { getAppContext } from "@forge/api";
-import { registeredExchanges } from "../../exchange/exchange-registry";
+import { registrationsForSubject } from "../../exchange/exchange-registry";
 import { createJiraEventHandler } from "../../exchange/jira-events";
 import { logger, withOperationalLogs } from "../../logging/logging";
 import { realPeerDeliveryEnabled } from "../../peer-delivery-config";
@@ -28,7 +28,7 @@ async function handleJiraChange(
   )
     return;
   const handle = createJiraEventHandler({
-    registrations: registeredExchanges,
+    registrations: registrationsForSubject,
     republish: (registration) =>
       exchange.start(
         {

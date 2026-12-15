@@ -6,7 +6,7 @@ import {
   withJiraBudget,
 } from "./adapters/jira/jira-budget";
 import { eventPrincipal } from "./adapters/jira/jira-event-adapter";
-import { registeredExchanges } from "./exchange/exchange-registry";
+import { findRegistration } from "./exchange/exchange-registry";
 import { consumeWithdrawal } from "./exchange/withdrawal";
 import { withOperationalLogs } from "./logging/logging";
 import { realPeerDeliveryEnabled } from "./peer-delivery-config";
@@ -51,10 +51,10 @@ async function handleRetry(
     body["stage"] !== "delivery"
   )
     return exchange.consumePeerPublication(event, site.cloudId);
-  const registration = (await registeredExchanges(site.cloudId)).find(
-    (row) =>
-      row.connection === body["connection"] &&
-      row.document === body["document"],
+  const registration = await findRegistration(
+    site.cloudId,
+    body["connection"],
+    body["document"],
   );
   if (!registration) return;
   return exchange.consume(event, {
