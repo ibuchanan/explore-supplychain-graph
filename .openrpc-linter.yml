@@ -1,2 +1,12 @@
 extends:
   - recommended
+rules:
+  # logs.list takes seven independent by-name query filters (kind, limit, type, from, to, correlationId, cursor).
+  param-count-limit:
+    given: "$.methods[*].params"
+    severity: warn
+    then:
+      function: schema
+      functionOptions:
+        type: array
+        maxItems: 7
