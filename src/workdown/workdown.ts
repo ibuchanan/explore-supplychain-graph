@@ -124,9 +124,7 @@ function scalarFields(fields: ScalarFields): string[] {
 }
 
 type ReadFailure =
-  | "eligibility-undetermined"
-  | "forbidden"
-  | "field-unreadable";
+  "eligibility-undetermined" | "forbidden" | "field-unreadable";
 type ReadPolicy = {
   fallback: ReadFailure;
   statuses?: ReadonlyMap<number, ReadFailure>;
