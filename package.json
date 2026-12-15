@@ -28,7 +28,7 @@
     "lint:check:openrpc": "openrpc-linter lint src/rpc/openrpc.json --rules .openrpc-linter.yml",
     "lint:check:prelint": "ast-grep scan --globs '!specs/**' --globs '!node_modules/**' --config ./node_modules/@forge-ahead/prelint/sgconfig.ecosol.yml",
     "lint:check:typecheck": "npm run typecheck",
-    "lint:docs": "markdownlint-cli2 \"**/*.md\" && cspell lint \"**/*.md\"",
+    "lint:docs": "node scripts/lint-docs.mjs",
     "lint:fix": "biome lint --write",
     "prepare": "lefthook install || true && npm run skill:link-wrangler",
     "size:check": "npm run build && size-limit",

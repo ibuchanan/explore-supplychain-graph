@@ -125,6 +125,19 @@ cloud authorization, ingestion, or Search visibility.
 | `npm run size:check`          | Build and check the 128 kB compressed JavaScript budget for `dist/**/*.js`.                                                       |
 | `npm run lint:docs`           | Check Markdown style and project spelling; this is separate from `npm run check`.                                                 |
 
+### Check changed documentation
+
+Run `npm run lint:docs` before committing a documentation change. It checks
+staged and unstaged changes against `HEAD`, plus new files not ignored by Git.
+To include committed changes, pass a comparison revision, for example
+`npm run lint:docs -- origin/main`.
+
+Both Markdown and spelling checks use the same file list: maintained root
+Markdown, `docs/`, current `specs/` and decision records, Scout guidance, and
+exploratory test charters. Historical specs and evidence, the generated
+changelog, scratch files, and linked skills are outside this scope. The gate
+checks whole changed files, not just changed lines, during migration.
+
 ### Maintain the contract and generated code
 
 Edit the source of truth for the behavior you are changing:
@@ -432,8 +445,8 @@ checks. Do not introduce an authentication bypass or test-only public Command.
   projection, notification dispatch, and Destination Automation webhook
   configuration and delivery. Exchange still owns Workdown acceptance and
   retention.
-- `src/rpc/openrpc.json`, `scripts/`, `src/rpc/generated/`: RPC contract source, generation,
-  and generated runtime artifacts.
+- `src/rpc/openrpc.json`, `scripts/`, `src/rpc/generated/`: RPC contract
+  source, generation, and generated runtime artifacts.
 - `test/`: local tests, opt-in deployed checks, and public example scenarios.
 - `docs/`: admin and learning guides. The [package specs](specs/README.md)
   map current contracts to source, with separate design and verification records.
