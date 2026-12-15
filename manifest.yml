@@ -1,4 +1,13 @@
 modules:
+  rovo:agent:
+    - key: scg-scout
+      name: SCG Scout
+      description: Your guide to Supplychain Graph, from first connection to exploratory testing.
+      prompt: resource:scg-scout;guidance.md
+      conversationStarters:
+        - How do we set up our first Peer Connection?
+        - How do I share an Epic as Workdown?
+        - How do I check delivery, Publication, and Search?
   jira:adminPage:
     - key: workdown-logs
       title: Workdown admin
@@ -72,6 +81,8 @@ modules:
     - key: async
       handler: index.runAsync
 resources:
+  - key: scg-scout
+    path: resources/scg-scout
   - key: log-viewer
     path: src/frontend/index.tsx
 permissions:

@@ -1,10 +1,18 @@
 # Forge entry points and Command contract
 
-<!-- cspell:words Workdown webtrigger -->
+<!-- cspell:words Workdown webtrigger Rovo -->
 
 [The manifest][manifest] binds the app's Jira admin UI, resolver, development
 JSON-RPC webtriggers, peer trigger, Jira event trigger, graph connector, and
-retry consumer. [`src/index.ts`][entry] and [`src/rpc/`][rpc-source] compose the
+retry consumer. It also registers **SCG Scout** in Jira Rovo Chat on Rovo-enabled
+installations, with [bundled versioned guidance](../resources/scg-scout/guidance.md).
+Scout currently provides instructions only: no chat Actions, Command execution,
+or live-state checks are enabled. Its declaration, prompt resource, and
+capability references are checked by
+[`test/scout/scout-package.test.ts`](../test/scout/scout-package.test.ts).
+Existing end-user guides remain available as a fallback.
+
+[`src/index.ts`][entry] and [`src/rpc/`][rpc-source] compose the
 app's runtime entry points and Command handlers. [`src/frontend/`][ui] owns
 UI Kit rendering and browser-side workflows, not tenant authorization.
 
