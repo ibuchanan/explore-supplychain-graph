@@ -61,9 +61,27 @@ const initial = {
   rowError: "",
 } satisfies State;
 
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+function idError(label: string, value: string) {
+  const trimmed = value.trim();
+  if (!trimmed || uuid.test(trimmed)) return "";
+  const hint = /^https?:\/\//i.test(trimmed)
+    ? " It looks like a URL, so the copy may not have worked."
+    : "";
+  return `${label} must be a UUID such as 00000000-0000-4000-8000-000000000000.${hint}`;
+}
+
 function eligibility(state: State) {
+  const cloudIdError = idError("Jira cloud ID", state.cloudId);
+  const environmentIdError = idError(
+    "Forge environment ID",
+    state.environmentId,
+  );
   const canMutateRows = !state.busy && !state.step && !state.listError;
   return {
+    cloudIdError,
+    environmentIdError,
     canAdd: canMutateRows && !state.confirmId && !!state.page,
     canActOnRow: canMutateRows && !state.confirmId,
     canConfirm: canMutateRows && !!state.confirmId,
@@ -72,7 +90,9 @@ function eligibility(state: State) {
       !state.listError &&
       state.step === "send" &&
       !!state.cloudId.trim() &&
-      !!state.environmentId.trim(),
+      !!state.environmentId.trim() &&
+      !cloudIdError &&
+      !environmentIdError,
     canImport:
       !state.busy &&
       !state.listError &&
@@ -89,12 +109,32 @@ export function canAccept(connection: Connection) {
   );
 }
 
+/** One sentence on who acts next to finish connecting, or "" when nothing is needed. */
+export function nextStep(connection: Connection) {
+  const { direction, state, invitationExpired, readiness } = connection;
+  if (state === "revoked") return "";
+  if (state === "active")
+    return readiness === "confirmed"
+      ? ""
+      : direction === "incoming"
+        ? "Select Retry readiness. If it stays unconfirmed, check Operational logs."
+        : "Select Refresh to check readiness. If it stays unconfirmed, check Operational logs.";
+  if (direction === "outgoing")
+    return invitationExpired
+      ? "The invitation expired. Revoke this row and create a new invitation."
+      : "Waiting for the Destination Site Admin to import and accept the invitation you gave them. Select Refresh to check.";
+  return invitationExpired
+    ? "The invitation expired. Ask the Source Site Admin for a new invitation."
+    : "Review the Source, then select Accept to finish connecting.";
+}
+
 export function createConnectionWorkflow({
   call,
   writeClipboard,
 }: {
   call: PeerCall;
-  writeClipboard(value: string): Promise<void>;
+  /** Resolves `false` when the copy could not be verified. */
+  writeClipboard(value: string): Promise<boolean | undefined>;
 }) {
   let state: State = initial;
   const view = ({ invitation: _, ...visible }: State) => ({
@@ -151,8 +191,13 @@ export function createConnectionWorkflow({
     });
   const copy = async (value: string) => {
     try {
-      await writeClipboard(value);
-      update({ copyMessage: "Copied to clipboard." });
+      const verified = await writeClipboard(value);
+      update({
+        copyMessage:
+          verified === false
+            ? "Copy could not be verified. Select the value shown and copy it manually."
+            : "Copied to clipboard.",
+      });
     } catch {
       update({ copyMessage: "Could not copy to clipboard. Try again." });
     }
@@ -222,7 +267,7 @@ export function createConnectionWorkflow({
           update({
             actionError:
               errors[response.code] ??
-              "Could not confirm the invitation. Check the list before trying again.",
+              "The invitation may not have been created. Check the Connections list for a pending outgoing row. If there is none, try again.",
           });
         await load();
       });

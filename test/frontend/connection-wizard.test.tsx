@@ -193,8 +193,22 @@ it("authorizes an outgoing invitation, keeps it pending, and offers the bundle o
   await waitFor(() =>
     expect(writeText).toHaveBeenCalledWith(JSON.stringify(bundle)),
   );
+  expect(
+    screen.getByRole("heading", { name: "Next steps to finish connecting" }),
+  ).toBeTruthy();
+  for (const step of [
+    /1\. Copy the invitation, then send it privately to the Destination Site Admin/,
+    /2\. The Destination Site Admin opens Workdown admin on their site and selects Import invitation to receive/,
+    /3\. They review the pending row and select Accept/,
+    /4\. Return here and select Refresh. This row becomes Ready/,
+  ])
+    expect(screen.getByText(step)).toBeTruthy();
+  expect(screen.getByText(/expires in 24 hours/i)).toBeTruthy();
   click("Done");
   expect(await screen.findByText("Pending")).toBeTruthy();
+  expect(
+    screen.getByText(/Waiting for the Destination Site Admin/),
+  ).toBeTruthy();
   expect(screen.queryByRole("button", { name: "Copy invitation" })).toBeNull();
 });
 
@@ -357,4 +371,33 @@ it("requires confirmation before revoking and reports cleanup separately", async
     screen.getByText("Peer revocation notification: pending"),
   ).toBeTruthy();
   expect(screen.getByText("Teamwork Graph withdrawal: unknown")).toBeTruthy();
+});
+
+it("does not claim the cloud ID was copied when the clipboard still holds something else", async () => {
+  // Reproduces the Loom feedback: the copy button reported success, but
+  // pasting produced a stale Loom URL because the write never took effect.
+  const staleClipboard =
+    "https://www.loom.com/share/dc90b4ae5e1842519b991ed6f269e35b";
+  vi.stubGlobal("navigator", {
+    clipboard: {
+      writeText: vi.fn().mockResolvedValue(undefined), // resolves, but is a no-op
+      readText: vi.fn().mockResolvedValue(staleClipboard),
+    },
+  });
+  invoke.mockImplementation(async (method: string) =>
+    method === "connections.siteDetails"
+      ? { ok: true, result: { cloudId, environmentId } }
+      : { ok: true, result: { connections: [] } },
+  );
+  render(<ConnectionWizard />);
+  await screen.findByText("No Peer Connections yet.");
+  click("Show site details");
+
+  click("Copy Jira cloud ID");
+
+  await screen.findByText(/Copied to clipboard|Could not copy/);
+  expect(screen.queryByText("Copied to clipboard.")).toBeNull();
+  expect(
+    screen.getByText("Could not copy to clipboard. Try again."),
+  ).toBeTruthy();
 });

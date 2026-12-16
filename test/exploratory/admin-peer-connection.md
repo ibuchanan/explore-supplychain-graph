@@ -18,6 +18,18 @@ where you're working and ask what to try next. Use your own words and don't
 paste invitation bundles, credentials, or raw endpoint URLs. If Scout is
 unavailable or doesn't get you unstuck, use the [pilot runbook][pilot].
 
+## Before you start
+
+- Open **Workdown admin → Connectors** on each site. Show site details there
+  and use the copy buttons. If a paste shows anything other than a UUID, copy
+  the value by hand and note it as a finding.
+- Nothing is sent to the Destination automatically, and no email is sent.
+  Source copies the invitation and gives it to the Destination admin, who
+  imports it with **Import invitation to receive**. Not seeing the invitation
+  on the Destination before that is expected.
+- If the UI looks stale, a hard refresh is enough. You don't need to clear
+  cookies or site data.
+
 ## Areas
 
 - Finding **Workdown admin → Connectors**, identifying the intended sites,

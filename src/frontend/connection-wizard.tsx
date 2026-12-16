@@ -14,10 +14,12 @@ import {
 } from "@forge/react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { callPeer } from "./bridge";
+import { writeVerified } from "./clipboard";
 import {
   type Connection,
   canAccept,
   createConnectionWorkflow,
+  nextStep,
 } from "./connection-workflow";
 
 const setupHeading = {
@@ -35,7 +37,7 @@ export function ConnectionWizard({
   const [workflow] = useState(() =>
     createConnectionWorkflow({
       call: callPeer,
-      writeClipboard: (value) => navigator.clipboard.writeText(value),
+      writeClipboard: writeVerified,
     }),
   );
   const {
@@ -57,6 +59,8 @@ export function ConnectionWizard({
     canConfirm,
     canAuthorize,
     canImport,
+    cloudIdError,
+    environmentIdError,
   } = useSyncExternalStore(workflow.subscribe, workflow.getSnapshot);
   const [detailsId, setDetailsId] = useState<string>();
   const [showSite, setShowSite] = useState(false);
@@ -133,24 +137,32 @@ export function ConnectionWizard({
             <Stack space="space.100">
               <Text>
                 Ask the Destination Site Admin for both IDs. Creating an
-                invitation does not complete the Connection.
+                invitation does not complete the Connection, and nothing is sent
+                to the Destination automatically: no email or notification.
+                After creating it, copy the invitation and give it to the
+                Destination Site Admin, who imports it with "Import invitation
+                to receive".
               </Text>
               <Label labelFor="peer-cloud-id">Destination Jira cloud ID</Label>
               <Textfield
                 id="peer-cloud-id"
                 value={cloudId}
+                isInvalid={!!cloudIdError}
                 onChange={(event) => workflow.setCloudId(event.target.value)}
               />
+              {cloudIdError && <Text>{cloudIdError}</Text>}
               <Label labelFor="peer-environment-id">
                 Destination Forge environment ID
               </Label>
               <Textfield
                 id="peer-environment-id"
                 value={environmentId}
+                isInvalid={!!environmentIdError}
                 onChange={(event) =>
                   workflow.setEnvironmentId(event.target.value)
                 }
               />
+              {environmentIdError && <Text>{environmentIdError}</Text>}
               <Button
                 appearance="primary"
                 isDisabled={!canAuthorize}
@@ -162,6 +174,10 @@ export function ConnectionWizard({
           )}
           {step === "receive" && (
             <Stack space="space.100">
+              <Text>
+                Invitations do not appear here by themselves. Paste the
+                invitation the Source Site Admin gave you.
+              </Text>
               <Label labelFor="peer-bundle">Invitation bundle</Label>
               <Textfield
                 id="peer-bundle"
@@ -185,13 +201,32 @@ export function ConnectionWizard({
           {step === "copy" && (
             <Stack space="space.100">
               <Text>
-                Pending. Share this invitation privately with the Destination
-                Site Admin. If it is lost, revoke the pending Connection and
-                create a new invitation.
+                The invitation is created and Pending. The Connection is not
+                complete until the Destination Site Admin accepts it.
+              </Text>
+              <Heading as="h4" size="small">
+                Next steps to finish connecting
+              </Heading>
+              <Text>
+                1. Copy the invitation, then send it privately to the
+                Destination Site Admin.
               </Text>
               <Button onClick={() => void workflow.copyInvitation()}>
                 Copy invitation
               </Button>
+              <Text>
+                2. The Destination Site Admin opens Workdown admin on their site
+                and selects Import invitation to receive.
+              </Text>
+              <Text>3. They review the pending row and select Accept.</Text>
+              <Text>
+                4. Return here and select Refresh. This row becomes Ready.
+              </Text>
+              <Text>
+                The invitation expires in 24 hours and cannot be shown again
+                after you select Done. If it is lost or expires, revoke the
+                pending row and create a new invitation.
+              </Text>
             </Stack>
           )}
           <Button isDisabled={busy} onClick={workflow.close}>
@@ -220,7 +255,7 @@ export function ConnectionWizard({
         <EmptyState
           headingLevel={3}
           header="No Peer Connections yet."
-          description="Create a Peer Connection to send curated Jira work or receive Workdown from another site."
+          description="Create a Peer Connection to send curated Jira work or receive Workdown from another site. To receive, import the invitation the Source Site Admin gives you; invitations are not delivered automatically."
           primaryAction={createAction}
         />
       )}
@@ -398,6 +433,7 @@ function row(
 ) {
   const { connectionId, peer, direction } = connection;
   const { label, appearance } = connectionStatus(connection, accepting);
+  const hint = accepting ? "" : nextStep(connection);
   return {
     key: connectionId,
     cells: [
@@ -408,7 +444,12 @@ function row(
       },
       {
         key: "status",
-        content: <Lozenge appearance={appearance}>{label}</Lozenge>,
+        content: (
+          <Stack space="space.050">
+            <Lozenge appearance={appearance}>{label}</Lozenge>
+            {hint && <Text>{hint}</Text>}
+          </Stack>
+        ),
       },
       { key: "actions", content: actions },
     ],

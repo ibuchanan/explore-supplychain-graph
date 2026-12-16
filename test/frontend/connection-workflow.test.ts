@@ -1,10 +1,14 @@
 import { expect, it, vi } from "vitest";
 import {
   createConnectionWorkflow,
+  nextStep,
   type PeerCall,
 } from "../../src/frontend/connection-workflow";
 
-const site = { cloudId: "cloud", environmentId: "environment" };
+const site = {
+  cloudId: "00000000-0000-4000-8000-000000000001",
+  environmentId: "00000000-0000-4000-8000-000000000002",
+};
 const row = {
   connectionId: "first",
   peer: site,
@@ -20,7 +24,7 @@ it("serializes invitation authorization and keeps the bundle only until dismissa
       ? success(bundle)
       : success({ connections: [] }),
   );
-  const writeClipboard = vi.fn(async (_value: string) => {});
+  const writeClipboard = vi.fn(async (_value: string) => true);
   const workflow = createConnectionWorkflow({
     call: call as PeerCall,
     writeClipboard,
@@ -29,8 +33,8 @@ it("serializes invitation authorization and keeps the bundle only until dismissa
   workflow.add();
   workflow.choose("send");
   expect(workflow.authorize()).toBeUndefined();
-  workflow.setCloudId(" cloud ");
-  workflow.setEnvironmentId(" environment ");
+  workflow.setCloudId(` ${site.cloudId} `);
+  workflow.setEnvironmentId(` ${site.environmentId} `);
   const authorizing = workflow.authorize();
   expect(workflow.authorize()).toBeUndefined();
   workflow.close();
@@ -116,4 +120,61 @@ it("retains existing rows and retries the same continuation after a failed page"
     ["connections.list", { cursor: "continuation" }],
     ["connections.list", { cursor: "continuation" }],
   ]);
+});
+
+it("names which destination ID is invalid and blocks authorization", async () => {
+  const call = vi.fn(async () => success({ connections: [] }));
+  const workflow = createConnectionWorkflow({
+    call: call as PeerCall,
+    writeClipboard: vi.fn(),
+  });
+  await workflow.refresh();
+  workflow.add();
+  workflow.choose("send");
+  workflow.setCloudId("https://www.loom.com/share/abc");
+  workflow.setEnvironmentId(site.environmentId);
+  const snapshot = workflow.getSnapshot();
+  expect(snapshot.cloudIdError).toMatch(/Jira cloud ID must be a UUID.*URL/);
+  expect(snapshot.environmentIdError).toBe("");
+  expect(snapshot.canAuthorize).toBe(false);
+  workflow.setCloudId(site.cloudId);
+  expect(workflow.getSnapshot().cloudIdError).toBe("");
+  expect(workflow.getSnapshot().canAuthorize).toBe(true);
+});
+
+it("reports a copy it could not verify instead of claiming success", async () => {
+  const workflow = createConnectionWorkflow({
+    call: (async () => success(site)) as unknown as PeerCall,
+    writeClipboard: vi.fn(async () => false),
+  });
+  await workflow.refresh();
+  await workflow.copySite("cloudId");
+  expect(workflow.getSnapshot().copyMessage).toMatch(/could not be verified/);
+});
+
+it.each([
+  [
+    { direction: "outgoing", state: "pending" },
+    /Waiting for the Destination Site Admin to import and accept/,
+  ],
+  [
+    { direction: "outgoing", state: "pending", invitationExpired: true },
+    /Revoke this row and create a new invitation/,
+  ],
+  [
+    { direction: "incoming", state: "pending" },
+    /Review the Source, then select Accept/,
+  ],
+  [
+    { direction: "incoming", state: "pending", invitationExpired: true },
+    /Ask the Source Site Admin for a new invitation/,
+  ],
+  [
+    { direction: "outgoing", state: "active", readiness: "unconfirmed" },
+    /Refresh/,
+  ],
+  [{ direction: "incoming", state: "active", readiness: "confirmed" }, /^$/],
+  [{ direction: "incoming", state: "revoked" }, /^$/],
+])("tells the admin what happens next for %j", (partial, expected) => {
+  expect(nextStep({ ...row, ...partial } as never)).toMatch(expected);
 });
