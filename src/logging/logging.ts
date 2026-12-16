@@ -206,7 +206,13 @@ export function connectionSetupLog(
     | "binding"
     | "storage"
     | "peer-unconfirmed"
-    | "audit",
+    | "audit"
+    // Invitation refusals a Site Admin can act on; none carries invitation content.
+    | "same-site"
+    | "destination-mismatch"
+    | "expired"
+    | "malformed"
+    | "already-recorded",
 ) {
   const fields = { stage, outcome, connectionId, reason };
   try {

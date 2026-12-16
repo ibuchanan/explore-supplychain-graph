@@ -95,6 +95,8 @@ it("packages one SCG Scout with setup, sharing, and status starters", () => {
     "scout-export",
     "scout-exchange-status",
     "scout-publication-status",
+    "scout-connections",
+    "scout-operational-logs",
   ]);
   expect(manifest.modules.action).toEqual([
     expect.objectContaining({
@@ -126,6 +128,16 @@ it("packages one SCG Scout with setup, sharing, and status starters", () => {
         connection: expect.objectContaining({ type: "string", required: true }),
         document: expect.objectContaining({ type: "string", required: true }),
       },
+    }),
+    expect.objectContaining({
+      key: "scout-connections",
+      function: "list-connections",
+      actionVerb: "GET",
+    }),
+    expect.objectContaining({
+      key: "scout-operational-logs",
+      function: "read-operational-logs",
+      actionVerb: "GET",
     }),
   ]);
   expect(

@@ -26,6 +26,44 @@ import {
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invitationLifetime = 86_400_000;
 
+type Invitation = Commands["connections.import"]["params"]["invitation"];
+
+// First matching reason wins; order puts the most actionable cause first.
+function invitationRefusal(
+  { source, destination, expiresAt, protocolVersion }: Invitation,
+  local: {
+    cloudId: string;
+    environmentId: string;
+    installationId: string;
+    appId: string;
+  },
+  now: number,
+) {
+  if (
+    source.cloudId === local.cloudId ||
+    source.installationId === local.installationId
+  )
+    return "same-site";
+  if (
+    destination.cloudId !== local.cloudId ||
+    destination.environmentId !== local.environmentId
+  )
+    return "destination-mismatch";
+  const expiry = Date.parse(expiresAt);
+  const canonical =
+    Number.isFinite(expiry) && new Date(expiry).toISOString() === expiresAt;
+  if (canonical && expiry <= now) return "expired";
+  if (
+    !canonical ||
+    source.appId !== local.appId ||
+    protocolVersion !== 1 ||
+    expiry > now + invitationLifetime ||
+    !isForgeEndpoint(source.peerEndpoint, source.installationId)
+  )
+    return "malformed";
+  return undefined;
+}
+
 function binding(context: CommandContext) {
   try {
     const runtime = getAppContext();
@@ -257,22 +295,9 @@ export const connectionCommands = {
       protocolVersion,
       bootstrapSecret,
     } = invitation;
-    const now = Date.now();
-    const expiry = Date.parse(expiresAt);
-    if (
-      destination.cloudId !== local.cloudId ||
-      destination.environmentId !== local.environmentId ||
-      source.cloudId === local.cloudId ||
-      source.installationId === local.installationId ||
-      source.appId !== local.appId ||
-      protocolVersion !== 1 ||
-      !Number.isFinite(expiry) ||
-      new Date(expiry).toISOString() !== expiresAt ||
-      expiry <= now ||
-      expiry > now + invitationLifetime ||
-      !isForgeEndpoint(source.peerEndpoint, source.installationId)
-    ) {
-      connectionSetupLog("import", "refused", undefined, "invitation");
+    const refusal = invitationRefusal(invitation, local, Date.now());
+    if (refusal) {
+      connectionSetupLog("import", "refused", undefined, refusal);
       return err("invitation-rejected");
     }
     const record = {
@@ -290,7 +315,7 @@ export const connectionCommands = {
     } satisfies ConnectionRecord;
     try {
       if (!(await insertConnection(record, bootstrapSecret))) {
-        connectionSetupLog("import", "refused", undefined, "invitation");
+        connectionSetupLog("import", "refused", undefined, "already-recorded");
         return err("invitation-already-recorded");
       }
       connectionSetupLog("import", "pending", record.connectionId);
@@ -309,7 +334,7 @@ export const connectionCommands = {
       return err("forbidden");
     }
     if (context.installation.cloudId === destination.cloudId) {
-      connectionSetupLog("invite", "refused", undefined, "invitation");
+      connectionSetupLog("invite", "refused", undefined, "same-site");
       return err("invalid-params");
     }
     const identity = binding(context);

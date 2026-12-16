@@ -2597,7 +2597,12 @@
                       "binding",
                       "storage",
                       "peer-unconfirmed",
-                      "audit"
+                      "audit",
+                      "same-site",
+                      "destination-mismatch",
+                      "expired",
+                      "malformed",
+                      "already-recorded"
                     ]
                   }
                 }

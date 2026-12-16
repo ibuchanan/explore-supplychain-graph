@@ -14,8 +14,11 @@ signals leave admins unsure what they authorized or who needs to act next.
 **Tester:** __________ **Date:** __________
 
 **If you get stuck:** Open **SCG Scout** in [Rovo Chat][scout] on the site
-where you're working and ask what to try next. Use your own words and don't
-paste invitation bundles, credentials, or raw endpoint URLs. If Scout is
+where you're working and ask what to try next. If a step fails, say which
+step and roughly when. If you are a Site Admin, Scout can read this site's
+setup logs and Connection rows to explain what happened and who acts next.
+Use your own words and don't paste invitation bundles, credentials, or raw
+endpoint URLs. If Scout is
 unavailable or doesn't get you unstuck, use the [pilot runbook][pilot].
 
 ## Before you start

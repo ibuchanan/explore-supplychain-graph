@@ -102,7 +102,7 @@ it("distinguishes a refused import and lost readiness acknowledgment from a comp
     expect.objectContaining({
       stage: "import",
       outcome: "refused",
-      reason: "invitation",
+      reason: "destination-mismatch",
     }),
   );
   const refusal = events.find(

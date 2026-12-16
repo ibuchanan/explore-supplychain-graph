@@ -35,7 +35,12 @@ function commandParams(payload: unknown, cloudId: string) {
 }
 
 export async function runReadAction(
-  method: "workdown.export" | "exchange.status" | "publication.status",
+  method:
+    | "workdown.export"
+    | "exchange.status"
+    | "publication.status"
+    | "logs.list"
+    | "connections.list",
   payload: unknown,
   context: ActionContext,
 ) {

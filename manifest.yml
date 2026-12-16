@@ -8,6 +8,8 @@ modules:
         - scout-export
         - scout-exchange-status
         - scout-publication-status
+        - scout-connections
+        - scout-operational-logs
       conversationStarters:
         - How do we set up our first Peer Connection?
         - How do I share an Epic as Workdown?
@@ -61,6 +63,33 @@ modules:
           type: string
           required: true
           description: Exact retained Workdown document ARI from an existing Exchange reference. Ask for the reference when only an issue key, link, or ambiguous description is available.
+    - key: scout-connections
+      name: List Peer Connections
+      function: list-connections
+      actionVerb: GET
+      description: Read this site's Peer Connection and invitation inventory (state, direction, peer site IDs, expiry) as a Site Admin. Read-only. Never returns invitation bundles, secrets, or endpoints. Not the other site's state.
+      inputs:
+        limit:
+          title: Page size
+          type: number
+          required: false
+          description: Optional maximum rows, 1 to 20. Omit to use the default.
+    - key: scout-operational-logs
+      name: Read Operational logs
+      function: read-operational-logs
+      actionVerb: GET
+      description: Read recent Operational setup events (stage, outcome, reason, trace ID) from this site as a Site Admin. Read-only, newest first, this site only. Use to explain why an invitation, import, or accept did not complete.
+      inputs:
+        correlationId:
+          title: Connection ID or trace ID
+          type: string
+          required: false
+          description: Optional exact Connection ID or trace ID to narrow events. Omit to see the most recent events for the whole site.
+        limit:
+          title: Page size
+          type: number
+          required: false
+          description: Optional maximum candidate events, 1 to 20. Omit to use the default.
   jira:adminPage:
     - key: workdown-logs
       title: Workdown admin
@@ -125,6 +154,10 @@ modules:
       handler: scout/exchange-status-action.checkExchangeStatus
     - key: check-publication
       handler: scout/publication-status-action.checkPublicationStatus
+    - key: list-connections
+      handler: scout/connections-action.listConnections
+    - key: read-operational-logs
+      handler: scout/logs-action.listOperationalLogs
     - key: log-resolver
       handler: logging/log-resolver.handler
     - key: retry
