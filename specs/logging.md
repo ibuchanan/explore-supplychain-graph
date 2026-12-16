@@ -66,7 +66,13 @@ on the Destination if the Destination cannot settle that phase.
 Failure reasons are allowlisted categories, not exception messages. `invitation`
 means review the invitation or Connection state; `binding` means check the
 installation pairing; `authorization` means check Site Admin or peer authority;
-`storage` and `audit` mean investigate the corresponding service. An outbound
+`storage` and `audit` mean investigate the corresponding service. Invitation
+refusals a Site Admin can act on have their own reasons: `same-site` (the
+invitation names this site as both ends), `destination-mismatch` (made for
+another site or environment), `expired`, `malformed` (incomplete, altered, or
+from a different app or protocol version), and `already-recorded` (already
+imported here). `invitation` is still used by the peer handshake stages and for
+other invitation or Connection state problems. These reasons never include invitation content. An outbound
 `peer-unconfirmed` means inspect both installations and use the supported retry
 flow if available; it can also mean the local result could not be settled after
 sending. Never infer that the peer failed or that a mutation was rolled back.
@@ -78,6 +84,11 @@ in `logs.list`, or inspect the fields on the Operational tab. The same Connectio
 ID can be compared manually across sites; access, clocks, and writes are local,
 so there is no authoritative cross-site event order. Invitation contents,
 credentials, endpoints, payloads, and exception text are excluded.
+
+A Site Admin can also ask **SCG Scout** to read these Operational events through
+the **Read Operational logs** Action, which is fixed to Operational and never
+exposes Audit events. See
+[Scout Site Admin diagnostic Actions](forge-entry-points.md#scout-site-admin-diagnostic-actions).
 
 Capture is best-effort: at most five events and 10 KiB per invocation, 2 KiB per
 event, and 250 ms waiting for flush. The standard seven-day Operational window

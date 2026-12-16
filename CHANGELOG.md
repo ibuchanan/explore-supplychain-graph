@@ -11,6 +11,11 @@ All notable changes to this project are documented here.
 - Allowlisted publication diagnostics and durable-stage summaries retain normal
   Forge console delivery; operational persistence is bounded and best effort.
 
+- SCG Scout Site Admin diagnostics: read-only **List Peer Connections**
+  (`connections.list`) and **Read Operational logs** (`logs.list`, Operational
+  only). Invitation refusals now log actionable reasons (`same-site`,
+  `destination-mismatch`, `expired`, `malformed`, `already-recorded`).
+
 ### Changed
 
 - New audit events use immutable Custom Entities with 90-day retention;

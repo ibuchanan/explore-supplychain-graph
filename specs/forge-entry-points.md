@@ -6,9 +6,11 @@
 JSON-RPC webtriggers, peer trigger, Jira event trigger, graph connector, and
 retry consumer. It also registers **SCG Scout** in Jira Rovo Chat on Rovo-enabled
 installations, with [bundled versioned guidance](../resources/scg-scout/guidance.md).
-Scout exposes three read-only GET Actions: **Export Workdown** with explicit
-`profile` and `issue` strings, and **Check Exchange status** and **Check
-Publication status**, each with explicit `connection` and `document` strings.
+Scout exposes five read-only GET Actions: **Export Workdown** with explicit
+`profile` and `issue` strings; **Check Exchange status** and **Check
+Publication status**, each with explicit `connection` and `document` strings;
+and two Site Admin diagnostics, **List Peer Connections** and **Read Operational
+logs** (see [below](#scout-site-admin-diagnostic-actions)).
 Preview does not retain, share, or publish work. Source status reports recorded
 Source progress; Destination status reports local Publication evidence. Neither
 proves Search visibility.
@@ -59,6 +61,28 @@ and local Epic document ARI. It never enumerates the Site Admin inventory or
 probes a peer. Prepared sequence, recorded delivery state, and last acknowledged
 sequence are Source-local evidence only; the next step is a separate authorized
 Destination Publication check, not an assertion about Publication or Search.
+
+### Scout Site Admin diagnostic Actions
+
+`scout-connections` invokes [`listConnections`](../src/scout/connections-action.ts)
+with the fixed method `connections.list`; `scout-operational-logs` invokes
+[`listOperationalLogs`](../src/scout/logs-action.ts) with the fixed method
+`logs.list`. Both go through the same [trusted adapter](../src/scout/command-action.ts),
+so the Commands enforce the current Site Admin check with the caller's session
+and model input never supplies authority. Neither returns invitation bundles,
+secrets, or endpoints, and neither probes the other Peer Site.
+
+- **List Peer Connections** accepts only an optional `limit` (1 to 20) and
+  reads this site's Connection and invitation rows.
+- **Read Operational logs** accepts an optional exact `correlationId` (Connection
+  ID or trace ID) and `limit` (1 to 20). The Action always sends `kind:
+  operational`; there is no input that selects Audit events, which carry account
+  IDs. A filtered read scans a bounded recent window, so an empty result means
+  "not seen recently", not "never happened".
+
+[`test/scout/admin-diagnostic-actions.test.ts`](../test/scout/admin-diagnostic-actions.test.ts)
+covers these Actions locally. As with the other Scout Actions, installed Chat
+context delivery and model behavior are not verified by local tests.
 
 [`test/scout/exchange-status-action.test.ts`](../test/scout/exchange-status-action.test.ts)
 exercises the Action through the real dispatcher and storage adapter. Local

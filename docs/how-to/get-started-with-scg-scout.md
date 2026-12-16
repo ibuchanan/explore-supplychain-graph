@@ -51,6 +51,13 @@ Workdown preview rather than assuming Scout received the issue you have open.
 - **Scout replies but cannot preview a work item:** Check that the key and
   profile match the item, that the item is on the current site, and that your
   account can open it in Jira. If access is denied, ask the relevant Jira admin.
+- **An invitation, import, or accept did not complete:** If you are a Site
+  Admin, tell Scout which step failed and roughly when. Scout can list this
+  site's Peer Connection rows and read this site's recent Operational setup
+  events, then tell you which admin acts next. It reads only this site, cannot
+  create, import, accept, or revoke anything, and cannot see the other site. If
+  you are not a Site Admin, Scout will ask you to involve one. Don't paste
+  invitation bundles into Chat.
 - **Chat works but assignment or `@mention` does not:** Use Chat for Scout.
   This is not evidence that the Forge installation, graph connector, or Peer
   Connection is broken.

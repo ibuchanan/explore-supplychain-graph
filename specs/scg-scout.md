@@ -122,14 +122,18 @@ search result as proof of delivery failure.
   Scout can explain how an admin enables Jira issue invocation, but cannot
   inspect the setting or confirm it is enabled on the current site. Maintain the
   guidance alongside the behavior it documents.
-- Expose four named, allowlisted Actions backed by existing Commands: **Export
+- Expose named, allowlisted Actions backed by existing Commands: **Export
   Workdown** (`workdown.export`, read-only), **Start Exchange**
   (`exchange.start`, mutation), **Check Exchange status** (`exchange.status`,
-  read-only Source view), and **Check Publication status**
-  (`publication.status`, read-only Destination view). Use explicit scalar inputs
-  and appropriate Forge action verbs. Do not expose an arbitrary method
-  selector, generic JSON passthrough, discovery, raw log access, or privileged
-  admin Commands. OpenRPC remains the binding business contract; Action metadata
+  read-only Source view), **Check Publication status**
+  (`publication.status`, read-only Destination view), and two read-only Site
+  Admin diagnostics, **List Peer Connections** (`connections.list`) and **Read
+  Operational logs** (`logs.list`, fixed to `kind: operational`). Use explicit
+  scalar inputs and appropriate Forge action verbs. Do not expose an arbitrary
+  method selector, generic JSON passthrough, discovery, Audit log access, or
+  mutating admin Commands. The two diagnostics rely on each Command's own Site
+  Admin (`ADMINISTER`) check with the caller's session; Scout Actions never
+  create, import, accept, or revoke an invitation. OpenRPC remains the binding business contract; Action metadata
   describes the chat-facing inputs rather than redefining validation.
 - Reuse the server-side Command dispatcher, validation, business authorization,
   Jira request budgeting, and governed audit/error behavior. Do not call the
@@ -185,7 +189,7 @@ search result as proof of delivery failure.
 - Follow existing Command contract and RPC tests for input validation and error
   behavior, the admin resolver tests for caller and tenant binding, and the
   Exchange and Publication tests for lifecycle and state assertions. Verify that
-  only the four approved Commands can be dispatched by the Action entry point
+  only the approved Commands can be dispatched by the Action entry point
   and that the existing UI and JSON-RPC entry points retain their behavior.
 - Cover caller-scoped read denial, incorrect or missing trusted context, a
   forged site or identity in model input, denied Project Admin authority,
@@ -211,7 +215,9 @@ search result as proof of delivery failure.
 ## Out of Scope
 
 - Creating or administering Peer Connections in chat, handling invitation
-  secrets, changing webhooks, or reading raw logs through Scout.
+  secrets, changing webhooks, or reading Audit logs through Scout. Scout may
+  read this site's allowlisted Operational setup events, as a Site Admin, to
+  explain a stalled invitation; users still must not paste raw logs into chat.
 - A single agent session that can query both Peer Sites, cross-site Jira comment
   relay, Jira work-item replication, or changing Workdown disclosure rules and
   Destination audience.
