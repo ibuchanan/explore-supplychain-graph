@@ -4,7 +4,6 @@ import {
   fireEvent,
   render,
   screen,
-  waitFor,
   within,
 } from "@testing-library/react";
 import type { ReactNode } from "react";
@@ -80,6 +79,15 @@ vi.mock("@forge/react", () => {
         onChange={onChange}
       />
     ),
+    TextArea: ({
+      id,
+      value,
+      isReadOnly,
+    }: {
+      id: string;
+      value: string;
+      isReadOnly?: boolean;
+    }) => <textarea id={id} value={value} readOnly={isReadOnly} />,
     DynamicTable: ({
       head,
       rows,
@@ -124,7 +132,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("guides first-time setup without putting site copy controls on the main page", async () => {
+it("guides first-time setup and shows site IDs as selectable fields on request", async () => {
   invoke.mockImplementation(async (method: string) =>
     method === "connections.siteDetails"
       ? { ok: true, result: { cloudId, environmentId } }
@@ -140,10 +148,10 @@ it("guides first-time setup without putting site copy controls on the main page"
   expect(
     screen.getAllByRole("button", { name: "Create connection" }),
   ).toHaveLength(1);
-  expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
+  expect(screen.queryByLabelText("Jira cloud ID")).toBeNull();
   click("Show site details");
-  // The IDs are read-only fields, so they stay selectable if copy is blocked,
-  // each with a compact copy button in the same row.
+  // Forge UI Kit cannot write to the clipboard, so there are no copy buttons:
+  // each ID is a read-only field the admin selects and copies by hand.
   for (const [label, value] of [
     ["Jira cloud ID", cloudId],
     ["Forge environment ID", environmentId],
@@ -152,12 +160,10 @@ it("guides first-time setup without putting site copy controls on the main page"
     expect(field.value).toBe(value);
     expect(field.readOnly).toBe(true);
   }
-  expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(2);
+  expect(screen.queryByRole("button", { name: /copy/i })).toBeNull();
 });
 
 it("authorizes an outgoing invitation, keeps it pending, and offers the bundle only until dismissal", async () => {
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  vi.stubGlobal("navigator", { clipboard: { writeText } });
   const bundle = {
     connectionId,
     bootstrapSecret: "synthetic-one-time-material",
@@ -199,20 +205,20 @@ it("authorizes an outgoing invitation, keeps it pending, and offers the bundle o
     target: { value: environmentId },
   });
   click("Create invitation");
-  await screen.findByRole("button", { name: "Copy invitation" });
+  const invitation = (await screen.findByLabelText(
+    "Invitation",
+  )) as HTMLTextAreaElement;
   expect(invoke).toHaveBeenCalledWith("connections.invite", {
     destination: { cloudId, environmentId },
   });
-  expect(screen.queryByText(bundle.bootstrapSecret)).toBeNull();
-  click("Copy invitation");
-  await waitFor(() =>
-    expect(writeText).toHaveBeenCalledWith(JSON.stringify(bundle)),
-  );
+  expect(invitation.readOnly).toBe(true);
+  expect(invitation.value).toBe(JSON.stringify(bundle));
+  expect(screen.queryByRole("button", { name: /copy/i })).toBeNull();
   expect(
     screen.getByRole("heading", { name: "Next steps to finish connecting" }),
   ).toBeTruthy();
   for (const step of [
-    /1\. Copy the invitation, then send it privately to the Destination Site Admin/,
+    /1\. Select all the text in the Invitation box and copy it with your keyboard, then send it privately to the Destination Site Admin/,
     /2\. The Destination Site Admin opens Workdown admin on their site and selects Import invitation to receive/,
     /3\. They review the pending row and select Accept/,
     /4\. Return here and select Refresh. This row becomes Ready/,
@@ -224,7 +230,8 @@ it("authorizes an outgoing invitation, keeps it pending, and offers the bundle o
   expect(
     screen.getByText(/Waiting for the Destination Site Admin/),
   ).toBeTruthy();
-  expect(screen.queryByRole("button", { name: "Copy invitation" })).toBeNull();
+  expect(screen.queryByLabelText("Invitation")).toBeNull();
+  expect(screen.queryByDisplayValue(JSON.stringify(bundle))).toBeNull();
 });
 
 it("imports a masked invitation without accepting until the admin selects the pending row action", async () => {
@@ -386,63 +393,4 @@ it("requires confirmation before revoking and reports cleanup separately", async
     screen.getByText("Peer revocation notification: pending"),
   ).toBeTruthy();
   expect(screen.getByText("Teamwork Graph withdrawal: unknown")).toBeTruthy();
-});
-
-it("copies each site ID from the button in its own row", async () => {
-  const writeText = vi.fn().mockResolvedValue(undefined);
-  const readText = vi
-    .fn()
-    .mockResolvedValueOnce(cloudId)
-    .mockResolvedValueOnce(environmentId);
-  vi.stubGlobal("navigator", { clipboard: { writeText, readText } });
-  invoke.mockImplementation(async (method: string) =>
-    method === "connections.siteDetails"
-      ? { ok: true, result: { cloudId, environmentId } }
-      : { ok: true, result: { connections: [] } },
-  );
-  render(<ConnectionWizard />);
-  await screen.findByText("No Peer Connections yet.");
-  click("Show site details");
-  const [cloudCopy, environmentCopy] = screen.getAllByRole("button", {
-    name: "Copy",
-  }) as HTMLElement[];
-  fireEvent.click(cloudCopy as HTMLElement);
-  await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(cloudId));
-  fireEvent.click(environmentCopy as HTMLElement);
-  await waitFor(() =>
-    expect(writeText).toHaveBeenLastCalledWith(environmentId),
-  );
-});
-
-it("does not claim the cloud ID was copied when the clipboard still holds something else", async () => {
-  // Reproduces the Loom feedback: the copy button reported success, but
-  // pasting produced a stale Loom URL because the write never took effect.
-  const staleClipboard =
-    "https://www.loom.com/share/dc90b4ae5e1842519b991ed6f269e35b";
-  vi.stubGlobal("navigator", {
-    clipboard: {
-      writeText: vi.fn().mockResolvedValue(undefined), // resolves, but is a no-op
-      readText: vi.fn().mockResolvedValue(staleClipboard),
-    },
-  });
-  invoke.mockImplementation(async (method: string) =>
-    method === "connections.siteDetails"
-      ? { ok: true, result: { cloudId, environmentId } }
-      : { ok: true, result: { connections: [] } },
-  );
-  render(<ConnectionWizard />);
-  await screen.findByText("No Peer Connections yet.");
-  click("Show site details");
-
-  fireEvent.click(
-    screen.getAllByRole("button", { name: "Copy" })[0] as HTMLElement,
-  );
-
-  await screen.findByText(/Copied to clipboard|Could not copy/);
-  expect(screen.queryByText("Copied to clipboard.")).toBeNull();
-  expect(
-    screen.getByText(
-      "Could not copy to clipboard. Select the value in the field and copy it manually.",
-    ),
-  ).toBeTruthy();
 });

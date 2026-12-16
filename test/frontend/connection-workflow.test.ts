@@ -24,11 +24,7 @@ it("serializes invitation authorization and keeps the bundle only until dismissa
       ? success(bundle)
       : success({ connections: [] }),
   );
-  const writeClipboard = vi.fn(async (_value: string) => true);
-  const workflow = createConnectionWorkflow({
-    call: call as PeerCall,
-    writeClipboard,
-  });
+  const workflow = createConnectionWorkflow({ call: call as PeerCall });
   await workflow.refresh();
   workflow.add();
   workflow.choose("send");
@@ -42,15 +38,15 @@ it("serializes invitation authorization and keeps the bundle only until dismissa
   expect(
     call.mock.calls.filter(([method]) => method === "connections.invite"),
   ).toEqual([["connections.invite", { destination: site }]]);
-  expect(workflow.getSnapshot().step).toBe("copy");
+  expect(workflow.getSnapshot().step).toBe("share");
+  // Forge UI Kit cannot write to the clipboard, so the admin copies the
+  // invitation by hand from a read-only field while the wizard is open.
+  expect(workflow.getSnapshot().invitationText).toBe(JSON.stringify(bundle));
+  workflow.close();
+  expect(workflow.getSnapshot().invitationText).toBe("");
   expect(JSON.stringify(workflow.getSnapshot())).not.toContain(
     bundle.bootstrapSecret,
   );
-  await workflow.copyInvitation();
-  expect(writeClipboard).toHaveBeenCalledWith(JSON.stringify(bundle));
-  workflow.close();
-  expect(workflow.copyInvitation()).toBeUndefined();
-  expect(writeClipboard).toHaveBeenCalledTimes(1);
 });
 
 it("requires confirmation and reconciles the list after an uncertain revocation", async () => {
@@ -66,7 +62,6 @@ it("requires confirmation and reconciles the list after an uncertain revocation"
   });
   const workflow = createConnectionWorkflow({
     call: call as PeerCall,
-    writeClipboard: vi.fn(),
   });
   await workflow.refresh();
   expect(workflow.confirmRevoke()).toBeUndefined();
@@ -101,7 +96,6 @@ it("retains existing rows and retries the same continuation after a failed page"
   });
   const workflow = createConnectionWorkflow({
     call: call as PeerCall,
-    writeClipboard: vi.fn(),
   });
   await workflow.refresh();
   await workflow.loadMore();
@@ -126,7 +120,6 @@ it("names which destination ID is invalid and blocks authorization", async () =>
   const call = vi.fn(async () => success({ connections: [] }));
   const workflow = createConnectionWorkflow({
     call: call as PeerCall,
-    writeClipboard: vi.fn(),
   });
   await workflow.refresh();
   workflow.add();
@@ -140,16 +133,6 @@ it("names which destination ID is invalid and blocks authorization", async () =>
   workflow.setCloudId(site.cloudId);
   expect(workflow.getSnapshot().cloudIdError).toBe("");
   expect(workflow.getSnapshot().canAuthorize).toBe(true);
-});
-
-it("reports a copy it could not verify instead of claiming success", async () => {
-  const workflow = createConnectionWorkflow({
-    call: (async () => success(site)) as unknown as PeerCall,
-    writeClipboard: vi.fn(async () => false),
-  });
-  await workflow.refresh();
-  await workflow.copySite("cloudId");
-  expect(workflow.getSnapshot().copyMessage).toMatch(/could not be verified/);
 });
 
 it.each([

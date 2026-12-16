@@ -10,11 +10,11 @@ import {
   Spinner,
   Stack,
   Text,
+  TextArea,
   Textfield,
 } from "@forge/react";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { callPeer } from "./bridge";
-import { writeVerified } from "./clipboard";
 import {
   type Connection,
   canAccept,
@@ -26,7 +26,7 @@ const setupHeading = {
   choose: "Choose how to connect",
   send: "Create an outgoing invitation",
   receive: "Import an incoming invitation",
-  copy: "Invitation created",
+  share: "Invitation created",
 };
 
 export function ConnectionWizard({
@@ -35,17 +35,13 @@ export function ConnectionWizard({
   onOpenOperationalLogs?: () => void;
 } = {}) {
   const [workflow] = useState(() =>
-    createConnectionWorkflow({
-      call: callPeer,
-      writeClipboard: writeVerified,
-    }),
+    createConnectionWorkflow({ call: callPeer }),
   );
   const {
     site,
     page,
     listError,
     actionError,
-    copyMessage,
     busy,
     step,
     cloudId,
@@ -60,6 +56,7 @@ export function ConnectionWizard({
     canAuthorize,
     canImport,
     cloudIdError,
+    invitationText,
     environmentIdError,
   } = useSyncExternalStore(workflow.subscribe, workflow.getSnapshot);
   const [detailsId, setDetailsId] = useState<string>();
@@ -105,20 +102,17 @@ export function ConnectionWizard({
             id="site-cloud-id"
             label="Jira cloud ID"
             value={site.cloudId}
-            onCopy={() => void workflow.copySite("cloudId")}
           />
           <SiteField
             id="site-environment-id"
             label="Forge environment ID"
             value={site.environmentId}
-            onCopy={() => void workflow.copySite("environmentId")}
           />
         </Stack>
       )}
       {!site && page && !busy && (
         <Text>Site details are unavailable. Try refreshing.</Text>
       )}
-      {copyMessage && <SectionMessage>{copyMessage}</SectionMessage>}
       {step && (
         <Stack space="space.100">
           <Heading as="h3" size="medium">
@@ -202,7 +196,7 @@ export function ConnectionWizard({
               </Button>
             </Stack>
           )}
-          {step === "copy" && (
+          {step === "share" && (
             <Stack space="space.100">
               <Text>
                 The invitation is created and Pending. The Connection is not
@@ -212,12 +206,18 @@ export function ConnectionWizard({
                 Next steps to finish connecting
               </Heading>
               <Text>
-                1. Copy the invitation, then send it privately to the
-                Destination Site Admin.
+                1. Select all the text in the Invitation box and copy it with
+                your keyboard, then send it privately to the Destination Site
+                Admin.
               </Text>
-              <Button onClick={() => void workflow.copyInvitation()}>
-                Copy invitation
-              </Button>
+              <Label labelFor="peer-invitation">Invitation</Label>
+              <TextArea
+                id="peer-invitation"
+                value={invitationText}
+                isReadOnly
+                isMonospaced
+                minimumRows={4}
+              />
               <Text>
                 2. The Destination Site Admin opens Workdown admin on their site
                 and selects Import invitation to receive.
@@ -227,14 +227,15 @@ export function ConnectionWizard({
                 4. Return here and select Refresh. This row becomes Ready.
               </Text>
               <Text>
-                The invitation expires in 24 hours and cannot be shown again
-                after you select Done. If it is lost or expires, revoke the
-                pending row and create a new invitation.
+                The invitation contains a one-time secret. Send it only over a
+                private channel, never in chat. It expires in 24 hours and
+                cannot be shown again after you select Done. If it is lost or
+                expires, revoke the pending row and create a new invitation.
               </Text>
             </Stack>
           )}
           <Button isDisabled={busy} onClick={workflow.close}>
-            {step === "copy" ? "Done" : "Cancel"}
+            {step === "share" ? "Done" : "Cancel"}
           </Button>
         </Stack>
       )}
@@ -327,27 +328,23 @@ export function ConnectionWizard({
   );
 }
 
-/** A read-only field so the value stays selectable even if copying is blocked. */
+/**
+ * A read-only field. Forge UI Kit cannot write to the clipboard, so the admin
+ * selects the value and copies it with the keyboard.
+ */
 function SiteField({
   id,
   label,
   value,
-  onCopy,
 }: {
   id: string;
   label: string;
   value: string;
-  onCopy: () => void;
 }) {
   return (
     <Stack space="space.050">
       <Label labelFor={id}>{label}</Label>
-      <Inline space="space.100" alignBlock="center">
-        <Textfield id={id} value={value} isReadOnly isMonospaced />
-        <Button appearance="subtle" iconBefore="copy" onClick={onCopy}>
-          Copy
-        </Button>
-      </Inline>
+      <Textfield id={id} value={value} isReadOnly isMonospaced />
     </Stack>
   );
 }

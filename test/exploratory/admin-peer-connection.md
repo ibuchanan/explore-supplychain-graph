@@ -20,13 +20,15 @@ unavailable or doesn't get you unstuck, use the [pilot runbook][pilot].
 
 ## Before you start
 
-- Open **Workdown admin → Connectors** on each site. Show site details there
-  and use the copy buttons. If a paste shows anything other than a UUID, copy
-  the value by hand and note it as a finding.
+- Open **Workdown admin → Connectors** on each site and select **Show site
+  details**. The IDs are read-only fields. There is no copy button, because
+  Forge UI Kit cannot write to the clipboard: click in the field, select all
+  (Ctrl+A or Cmd+A), and copy with the keyboard. If a paste shows anything
+  other than a UUID, note it as a finding.
 - Nothing is sent to the Destination automatically, and no email is sent.
-  Source copies the invitation and gives it to the Destination admin, who
-  imports it with **Import invitation to receive**. Not seeing the invitation
-  on the Destination before that is expected.
+  Source selects and copies the text in the **Invitation** box and gives it to
+  the Destination admin, who imports it with **Import invitation to receive**.
+  Not seeing the invitation on the Destination before that is expected.
 - If the UI looks stale, a hard refresh is enough. You don't need to clear
   cookies or site data.
 

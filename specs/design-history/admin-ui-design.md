@@ -413,3 +413,22 @@ without expanding this proof surface into an operations product.
   the local UI test uses a stubbed browser clipboard. If copying is blocked,
   do not expose the raw invitation as a fallback. Deployment, installation,
   and live mutations require separate approval.
+
+## Amendment — 2026-12-16: no clipboard, so show the invitation
+
+Installed testing showed that the Forge UI Kit renderer blocks clipboard
+writes, so **Copy invitation** and the **Site details** copy controls cannot
+work. Moving to Custom UI only to get a clipboard was rejected as too much
+overhead. This reverses the earlier rules to offer **Copy invitation** and to
+"never display the raw bundle", and the implementation gate that said not to
+expose the raw invitation if copying is blocked.
+
+- Site details and the new invitation appear in read-only, monospaced fields
+  the admin selects and copies with the keyboard. There are no copy buttons.
+- The invitation is shown only in the open wizard, right after creation. Do not
+  log it, put it in a URL, or re-open it from the list. Closing the wizard
+  discards it; if lost, revoke the pending Connection and create a new
+  invitation.
+- The invitation is a credential disclosure to the initiating admin, as
+  [ADR 0003](../adr/0003-directional-peer-connection-security.md) already
+  states. The UI warns to send it only over a private channel.

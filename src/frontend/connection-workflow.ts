@@ -38,9 +38,8 @@ type State = {
   page?: Page | undefined;
   listError: string;
   actionError: string;
-  copyMessage: string;
   busy: boolean;
-  step?: "choose" | Direction | "copy" | undefined;
+  step?: "choose" | Direction | "share" | undefined;
   cloudId: string;
   environmentId: string;
   invitation?: Invitation | undefined;
@@ -53,7 +52,6 @@ type State = {
 const initial = {
   listError: "",
   actionError: "",
-  copyMessage: "",
   busy: false,
   cloudId: "",
   environmentId: "",
@@ -66,9 +64,7 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 function idError(label: string, value: string) {
   const trimmed = value.trim();
   if (!trimmed || uuid.test(trimmed)) return "";
-  const hint = /^https?:\/\//i.test(trimmed)
-    ? " It looks like a URL, so the copy may not have worked."
-    : "";
+  const hint = /^https?:\/\//i.test(trimmed) ? " It looks like a URL,." : "";
   return `${label} must be a UUID such as 00000000-0000-4000-8000-000000000000.${hint}`;
 }
 
@@ -128,18 +124,16 @@ export function nextStep(connection: Connection) {
     : "Review the Source, then select Accept to finish connecting.";
 }
 
-export function createConnectionWorkflow({
-  call,
-  writeClipboard,
-}: {
-  call: PeerCall;
-  /** Resolves `false` when the copy could not be verified. */
-  writeClipboard(value: string): Promise<boolean | undefined>;
-}) {
+export function createConnectionWorkflow({ call }: { call: PeerCall }) {
   let state: State = initial;
-  const view = ({ invitation: _, ...visible }: State) => ({
+  // Forge UI Kit cannot write to the clipboard, so the admin copies the
+  // invitation by hand from a read-only field. It is exposed only while the
+  // share step is open and is cleared with the wizard.
+  const view = ({ invitation, ...visible }: State) => ({
     ...visible,
     ...eligibility(visible),
+    invitationText:
+      visible.step === "share" && invitation ? JSON.stringify(invitation) : "",
   });
   let snapshot = view(state);
   const listeners = new Set<() => void>();
@@ -187,25 +181,7 @@ export function createConnectionWorkflow({
       invitation: undefined,
       bundle: "",
       actionError: "",
-      copyMessage: "",
     });
-  const copy = async (value: string, selectable = false) => {
-    try {
-      const verified = await writeClipboard(value);
-      update({
-        copyMessage:
-          verified === false
-            ? "Copy could not be verified. Select the value in the field and copy it manually."
-            : "Copied to clipboard.",
-      });
-    } catch {
-      update({
-        copyMessage: selectable
-          ? "Could not copy to clipboard. Select the value in the field and copy it manually."
-          : "Could not copy to clipboard. Try again.",
-      });
-    }
-  };
   const find = (connectionId: string) =>
     state.page?.connections.find((row) => row.connectionId === connectionId);
   return {
@@ -247,15 +223,6 @@ export function createConnectionWorkflow({
     close() {
       if (!state.busy) reset();
     },
-    copySite(field: keyof Pick<Site, "cloudId" | "environmentId">) {
-      const value = state.site?.[field];
-      return value ? copy(value, true) : undefined;
-    },
-    copyInvitation() {
-      return state.step === "copy" && state.invitation
-        ? copy(JSON.stringify(state.invitation))
-        : undefined;
-    },
     authorize() {
       if (!snapshot.canAuthorize) return;
       return run(async () => {
@@ -266,7 +233,7 @@ export function createConnectionWorkflow({
             environmentId: state.environmentId.trim(),
           },
         });
-        if (response.ok) update({ invitation: response.result, step: "copy" });
+        if (response.ok) update({ invitation: response.result, step: "share" });
         else
           update({
             actionError:

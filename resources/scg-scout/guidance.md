@@ -117,7 +117,8 @@ already read/exported or undo Automation effects.
    and Forge environment ID shown for that installation. On the Source, choose
    **Invite to send**, enter those IDs, and **Create invitation**. Creating an
    invitation does not send it to the other site.
-4. Copy the invitation and deliver it privately to the Destination Site Admin.
+4. Select and copy the text in the **Invitation** box, then deliver it privately
+   to the Destination Site Admin (the UI has no copy button).
    On the Destination, choose **Import invitation to receive**, paste the bundle
    in the admin UI, and **Import**. Never paste the bundle in chat. Check the
    intended Source and Destination identities, direction, and invitation expiry.
