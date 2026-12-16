@@ -15,6 +15,10 @@ peer, manual story, or simulated receipt cannot pass these gates.
   Confirm peer delivery is explicitly enabled for both approved installations;
   it is off by default. This runbook is not approval to enable it, deploy,
   install, or make live changes.
+- If using Scout for onboarding, run the [Chat check][scout-setup] on both
+  sites with the participating accounts. Record Chat availability separately
+  from graph connector binding and Peer Connection readiness. If Chat isn't
+  available on either site, use the static guides for that site.
 - Confirm Blue has its own [Workdown graph connection][connector] and a
   Destination-owned Jira Automation rule ready to configure. The graph
   connection is separate from the directional Peer Connection established in
@@ -94,6 +98,7 @@ received artifact respects the agreed sharing boundary, and the receiving rule
 creates useful local work with a usable reference. Assign any cleanup
 separately and verify what it removed.
 
+[scout-setup]: get-started-with-scg-scout.md#find-scout-and-check-chat
 [local]: evaluate-a-shared-workdown-artifact.md
 [connector]: create-the-workdown-connector-connection.md
 [automation]: configure-a-destination-automation-webhook.md

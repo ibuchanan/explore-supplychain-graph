@@ -54,6 +54,9 @@ projects or issues exist.
 Before the session:
 
 - Confirm approval for the site, Epic, and destination audience.
+- If showing Scout, run the [Chat check][scout-setup] on the demo site with
+  the presenter's account. Record Chat availability separately from connector
+  binding. Use the static guides if Chat isn't available.
 - Confirm the deployed app and one Workdown graph connection. For setup, use the
   [admin connection guide][connector-setup].
 - Prepare the approved Epic, distinctive search phrase, and agreed content
@@ -112,6 +115,7 @@ issues or disconnect casually. Disconnecting can delete graph-ingested data,
 while deleting a source Epic does not automatically withdraw its Workdown.
 
 [acceptance-checklist]: ../how-to/evaluate-a-shared-workdown-artifact.md
+[scout-setup]: ../how-to/get-started-with-scg-scout.md#find-scout-and-check-chat
 [connector-setup]: ../how-to/create-the-workdown-connector-connection.md
 [search-guide]: ../how-to/find-a-published-workdown-in-rovo-search.md
 [pilot-checklist]: ../how-to/evaluate-a-two-site-workdown-pilot.md

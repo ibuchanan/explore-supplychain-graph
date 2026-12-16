@@ -1,5 +1,7 @@
 # SCG Scout v1
 
+<!-- cspell:words Supplychain Workdown workdown Rovo rovo -->
+
 > SCG Scout: your guide to Supplychain Graph, from first connection to
 > exploratory testing.
 
@@ -100,8 +102,10 @@ search result as proof of delivery failure.
 
 - Register one bundled Forge `rovo:agent` named **SCG Scout**, with description
   **Your guide to Supplychain Graph, from first connection to exploratory
-  testing.** The supported v1 entry point is Jira Rovo Chat on a Rovo-enabled
-  installation. Use conversation starters for help, sharing, and status.
+  testing.** Jira Rovo Chat is available by default on a Rovo-enabled
+  installation. Jira issue assignment and comment `@mention` require admin
+  configuration of the Work item surface. Use Chat conversation starters for
+  help, sharing, and status.
 - Ship versioned guidance with the agent as a Forge prompt resource. Cover app
   concepts, Site Admin and Project Admin responsibilities, Peer Connection and
   connector setup, supported Workdown profiles, Exchange behavior, Destination
@@ -113,7 +117,11 @@ search result as proof of delivery failure.
 - Make Scout the default in-product help surface. Keep existing end-user guides
   as a v1 fallback until coverage is demonstrated; keep the README for discovery
   and pre-install setup, and retain ADRs, developer documentation, and OpenRPC.
-  Maintain the guidance alongside changes to the behavior it documents.
+  The [Scout setup guide](../docs/how-to/get-started-with-scg-scout.md) covers
+  the Chat check and the optional Studio Work item setting for eligible agents.
+  Scout can explain how an admin enables Jira issue invocation, but cannot
+  inspect the setting or confirm it is enabled on the current site. Maintain the
+  guidance alongside the behavior it documents.
 - Expose four named, allowlisted Actions backed by existing Commands: **Export
   Workdown** (`workdown.export`, read-only), **Start Exchange**
   (`exchange.start`, mutation), **Check Exchange status** (`exchange.status`,
@@ -207,9 +215,8 @@ search result as proof of delivery failure.
 - A single agent session that can query both Peer Sites, cross-site Jira comment
   relay, Jira work-item replication, or changing Workdown disclosure rules and
   Destination audience.
-- Custom slash commands, issue-comment `@mention` invocation,
-  Automation-triggered Scout workflows, Rovo MCP exposure, and Confluence
-  support.
+- Custom slash commands, Automation-triggered Scout workflows, Rovo MCP
+  exposure, and Confluence support.
 - Fixing Teamwork Graph ingestion or Search indexing, guaranteeing Search
   visibility or latency, or replacing design, contributor, and pre-install
   documentation.

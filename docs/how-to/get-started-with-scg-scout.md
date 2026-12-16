@@ -1,0 +1,65 @@
+# Get started with SCG Scout
+
+<!-- cspell:words Workdown Rovo -->
+
+**SCG Scout** is the primary onboarding guide after the Forge app is installed.
+Start in **Rovo Chat**. You do not need to enable the Jira Work item surface or
+connect the Workdown graph connector to ask Scout a setup question.
+
+## Find Scout and check Chat
+
+1. Open Jira on the intended Rovo-enabled site. If the Forge app isn't installed,
+   ask the app operator to follow [development setup][install].
+2. Open **Rovo Chat** and select the agent named **SCG Scout**.
+3. Ask **“How do we set up our first Peer Connection?”** Scout should explain
+   what the Site Admins do and direct you to **Workdown admin**. A reply
+   confirms Chat works on that site for your account, not that a Peer Connection
+   or the Workdown graph connector is ready.
+
+For a read-only check, ask Scout to preview an approved work item and give its
+explicit Jira key and Workdown profile, such as `jira-bug` for a supported Bug.
+Scout reads using your permissions on the current site. The preview does not
+store, share, or publish anything. Scout can explain how to share an Epic, but
+it cannot start an Exchange from Chat. Never paste credentials, invitation
+bundles, or webhook URLs into Chat.
+
+## Enable Jira issue mentions and assignments
+
+Chat is available by default on a Rovo-enabled installation. To assign Jira
+issues to Scout or `@mention` Scout in issue comments, ask an admin who manages
+Scout on the site to enable the **Work item** surface. This is optional and is
+not required for onboarding in Chat.
+
+On the intended site, the admin opens **Studio → Agents**, selects
+**SCG Scout**, then opens **Configuration → Surfaces** and turns on
+**Work item**. See [Atlassian's Jira work-item collaboration guide][jira-agents]
+for the platform steps. If Scout or the toggle is missing, keep using Chat while
+an admin checks the configuration; do not substitute a similarly named agent.
+
+After enabling the surface, verify each workflow you plan to use on an approved
+test issue: try a comment `@mention` or assign the issue to Scout, then check
+that Scout responds as expected. Seeing the toggle on or Scout in a picker
+only verifies configuration or discoverability; it does not tell you what issue
+or comment context Scout gets. In Chat, give the explicit local issue key for a
+Workdown preview rather than assuming Scout received the issue you have open.
+
+## If you get stuck
+
+- **Scout is missing in Chat:** Confirm the Jira site, the installed app release,
+  and Rovo availability with the app operator. If Chat is unavailable, use the
+  [static setup and pilot guides][guides].
+- **Scout replies but cannot preview a work item:** Check that the key and
+  profile match the item, that the item is on the current site, and that your
+  account can open it in Jira. If access is denied, ask the relevant Jira admin.
+- **Chat works but assignment or `@mention` does not:** Use Chat for Scout.
+  This is not evidence that the Forge installation, graph connector, or Peer
+  Connection is broken.
+- **You need to verify the Workdown graph connection or publication:** Follow
+  the [connector guide][connector] and [first Workdown tutorial][first-workdown].
+  A Chat reply does not verify either step.
+
+[install]: ../../README.md#set-up-a-development-installation
+[guides]: ../../README.md#documentation
+[jira-agents]: https://support.atlassian.com/jira-software-cloud/docs/collaborate-on-work-items-with-ai-agents/
+[connector]: create-the-workdown-connector-connection.md
+[first-workdown]: ../tutorials/publish-your-first-workdown.md

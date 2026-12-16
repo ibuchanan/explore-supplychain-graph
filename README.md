@@ -1,6 +1,6 @@
 # explore-supplychain-graph
 
-<!-- cspell:words Workdown workdown supplychain Frontmatter Rovo -->
+<!-- cspell:words Workdown workdown supplychain Frontmatter Rovo reparenting -->
 
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg?style=flat-square)](LICENSE)
 [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg?style=flat-square)](CONTRIBUTING.md)
@@ -80,10 +80,16 @@ uses Bun, SecretSpec, and Fence Rider alongside the Forge CLI.
    The deploy script explicitly targets development. For an existing
    installation with permission changes, use `npm run forge:upgrade` instead
    of a first installation. These commands change remote state.
-3. Create the **Workdown** connection using the
+3. On the intended Rovo-enabled Jira site, open **Rovo Chat** and select
+   **SCG Scout**, the primary onboarding guide. Ask **“How do we set up our
+   first Peer Connection?”** A reply confirms Chat works, not that a connector
+   or Peer Connection is ready. See the [Scout setup guide][scout-setup] if
+   Scout is missing or you need an admin to enable Jira issue `@mentions` and
+   assignments. If Chat isn't available, continue with the static guides below.
+4. Create the **Workdown** connection using the
    [admin UI guide][connector-setup]. Connection creation saves a binding;
    it does not ingest documents.
-4. Configure the [deployed-test inputs](DEVELOPMENT.md#configure-deployed-test-inputs),
+5. Configure the [deployed-test inputs](DEVELOPMENT.md#configure-deployed-test-inputs),
    including `WORKDOWN_TEST_ISSUE` for an approved Epic.
    After authorizing retention and possible graph writes, run:
 
@@ -114,6 +120,8 @@ through the disconnected connector.
   gates for remote delivery and Destination-owned Automation.
 - [Development guide](DEVELOPMENT.md): edit/check loop, contracts, authentication,
   cloud-test boundaries, and troubleshooting.
+- [Get started with SCG Scout][scout-setup]: onboard in Chat and check the
+  optional Jira Work item setting.
 - [Admin connection guide][connector-setup]: create and verify UI setup.
 - [JSON-RPC contract](src/rpc/openrpc.json): supported Commands and internal
   `publication.published` notification (`x-notifications`), not Forge App Events.
@@ -135,6 +143,7 @@ Apache License 2.0. See [LICENSE](LICENSE).
 [first-workdown]: docs/tutorials/publish-your-first-workdown.md
 [pilot-checklist]: docs/how-to/evaluate-a-two-site-workdown-pilot.md
 [search-guide]: docs/how-to/find-a-published-workdown-in-rovo-search.md
+[scout-setup]: docs/how-to/get-started-with-scg-scout.md
 [connector-setup]: docs/how-to/create-the-workdown-connector-connection.md
 [demo-runbook]: docs/tutorials/demo-a-shared-epic-in-development.md
 [acceptance-checklist]: docs/how-to/evaluate-a-shared-workdown-artifact.md
