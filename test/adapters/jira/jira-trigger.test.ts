@@ -112,11 +112,9 @@ it("reports failed Subject republishing without logging raw exceptions", async (
   ]);
   expect(JSON.stringify(state.log)).not.toContain("private access detail");
 });
-it("does not operate outside development or without trusted installation context", async () => {
+it("does not operate without trusted installation context", async () => {
   const event = { eventType: "avi:jira:updated:issue", issue: { id: "10042" } };
   await onJiraChange(event, {});
-  state.environment = "PRODUCTION";
-  await onJiraChange(event, context);
   expect(state.starts).toEqual([]);
   expect(state.scopes).toEqual([]);
 });

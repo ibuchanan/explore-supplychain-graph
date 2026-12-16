@@ -218,18 +218,10 @@ export function webhookDestination(overrides: Record<string, unknown> = {}) {
   });
 }
 
-export function enableRealDelivery() {
-  vi.stubEnv(
-    "WORKDOWN_REAL_PEER_INSTALLATIONS",
-    `66666666-6666-4666-8666-666666666666,${peerState.destinationInstallation}`,
-  );
-}
-
 export function peerRequestFixture(phase: "accept" | "ready") {
   const now = Date.parse("2026-01-01T00:00:00.000Z");
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(now);
-  vi.stubEnv("WORKDOWN_REAL_PEER_INSTALLATIONS", "");
   const connectionId = "77777777-7777-4777-8777-777777777777";
   const operationId = "88888888-8888-4888-8888-888888888888";
   const source = {

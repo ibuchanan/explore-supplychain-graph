@@ -5,7 +5,6 @@ it("binds the platform-issued connector identity only from a trusted development
   const records = new Map<string, string>();
   const outcomes: string[] = [];
   const handler = createGraphConnectionHandler({
-    environment: () => "DEVELOPMENT",
     report: (outcome) => {
       outcomes.push(outcome);
     },

@@ -116,7 +116,7 @@ while deleting a source Epic does not automatically withdraw its Workdown.
 
 [acceptance-checklist]: ../how-to/evaluate-a-shared-workdown-artifact.md
 [scout-setup]: ../how-to/get-started-with-scg-scout.md#find-scout-and-check-chat
-[connector-setup]: ../how-to/create-the-workdown-connector-connection.md
+[connector-setup]: ../how-to/set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site
 [search-guide]: ../how-to/find-a-published-workdown-in-rovo-search.md
 [pilot-checklist]: ../how-to/evaluate-a-two-site-workdown-pilot.md
 [tutorial]: publish-your-first-workdown.md

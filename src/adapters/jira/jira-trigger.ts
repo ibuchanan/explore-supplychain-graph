@@ -1,8 +1,6 @@
-import { getAppContext } from "@forge/api";
 import { registrationsForSubject } from "../../exchange/exchange-registry";
 import { createJiraEventHandler } from "../../exchange/jira-events";
 import { logger, withOperationalLogs } from "../../logging/logging";
-import { realPeerDeliveryEnabled } from "../../peer-delivery-config";
 import { exchange } from "../../rpc";
 import { installation } from "./jira";
 import { withJiraBudget } from "./jira-budget";
@@ -21,12 +19,7 @@ async function handleJiraChange(
   context: { installContext?: string },
 ) {
   const site = installation(context);
-  if (
-    !site ||
-    (getAppContext().environmentType !== "DEVELOPMENT" &&
-      !realPeerDeliveryEnabled())
-  )
-    return;
+  if (!site) return;
   const handle = createJiraEventHandler({
     registrations: registrationsForSubject,
     republish: (registration) =>

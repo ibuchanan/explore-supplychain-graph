@@ -9,7 +9,6 @@ import {
   exchangeStore,
   recordGraphWrite,
 } from "../../exchange-storage";
-import { realPeerDeliveryEnabled } from "../../peer-delivery-config";
 import { notifyAutomation } from "../../publication/automation-webhook";
 import {
   createGraphPublisher,
@@ -66,8 +65,6 @@ const logger = createForgeLogger({ name: "workdown", pretty: false });
 const connectionKey = (cloudId: string) =>
   `workdown-graph:${cloudId}:development-loopback`;
 export function createGraphConnectionHandler(deps: {
-  environment: () => string;
-  realPeerEnabled?: () => boolean;
   get: (key: string) => Promise<string | undefined>;
   set: (key: string, value: string) => Promise<void>;
   remove: (key: string) => Promise<void>;
@@ -75,7 +72,6 @@ export function createGraphConnectionHandler(deps: {
     outcome:
       | "invalid-context"
       | "invalid-request"
-      | "inactive-environment"
       | "binding-conflict"
       | "bound"
       | "deleted"
@@ -89,10 +85,6 @@ export function createGraphConnectionHandler(deps: {
     const local = installation(context);
     if (!local) {
       deps.report?.("invalid-context");
-      return { success: false };
-    }
-    if (deps.environment() !== "DEVELOPMENT" && !deps.realPeerEnabled?.()) {
-      deps.report?.("inactive-environment");
       return { success: false };
     }
     if (
@@ -122,8 +114,6 @@ export function createGraphConnectionHandler(deps: {
   };
 }
 export const onGraphConnectionChange = createGraphConnectionHandler({
-  environment: () => getAppContext().environmentType,
-  realPeerEnabled: realPeerDeliveryEnabled,
   get: (key) => kvs.get<string>(key),
   set: (key, value) => kvs.set(key, value),
   remove: (key) => kvs.delete(key),
@@ -137,9 +127,8 @@ const publisherDependencies: Parameters<typeof createGraphPublisher>[0] = {
   connectionId: async (binding: Binding) => {
     const runtime = getAppContext();
     if (
-      binding.connection === "development-loopback"
-        ? runtime.environmentType !== "DEVELOPMENT"
-        : !realPeerDeliveryEnabled()
+      binding.connection === "development-loopback" &&
+      runtime.environmentType !== "DEVELOPMENT"
     ) {
       logger.info(
         {

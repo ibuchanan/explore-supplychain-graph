@@ -5,6 +5,14 @@ import document from "../src/rpc/openrpc.json";
 
 afterEach(() => vi.unstubAllGlobals());
 
+// Peer Connection storage is outside these webtrigger tests: no Connection exists.
+vi.mock("../src/peer-connection/connection-storage", async (original) => ({
+  ...(await original<
+    typeof import("../src/peer-connection/connection-storage")
+  >()),
+  readLifecycle: async () => undefined,
+}));
+
 import { runAsync, runSync } from "../src/index";
 
 const context = {

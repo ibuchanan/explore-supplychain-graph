@@ -35,13 +35,13 @@ UTF-8 JSON array `[connection, document]`. Use the same mapping for withdrawal;
 revoking one Connection must not remove another Connection's copy. The public
 document identity and the development-loopback external ID remain unchanged.
 
-## Operational gate
+## Delivery requires a ready Connection
 
-Real delivery is off by default. `WORKDOWN_REAL_PEER_INSTALLATIONS` is a
-comma-separated allowlist of exact Forge installation IDs, matched to trusted
-runtime context. Setting it is an operational action, not part of local tests.
-Enable only the explicitly approved verification installations, and leave the
-gate off for other installations. There is no fallback to Development loopback.
+There is no installation-level switch. Real delivery needs an active,
+readiness-confirmed Peer Connection with the expected direction and credential
+generation, which two Site Admins created and approved. Without one there is no
+delivery and no fallback to Development loopback. The Workdown graph connector
+callback is accepted in any environment.
 
 Local tests use synthetic peer identities, Forge adapters, and TWG responses.
 They do not establish installed transaction, queue, endpoint binding, or TWG

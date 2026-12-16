@@ -67,6 +67,28 @@ const validCorrelationId = (value: unknown): value is string =>
 const encodedSize = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value), "utf8");
 
+const setupOptionalKeys = ["reason", "detail", "peerStatus"] as const;
+function setupData(
+  base: Record<string, string>,
+  record: Record<string, unknown>,
+  requestId: unknown,
+): Record<string, unknown> {
+  const { stage, outcome, connectionId } = record;
+  return {
+    ...base,
+    event: "workdown.connection.setup",
+    stage,
+    outcome,
+    correlationId: connectionId ?? requestId,
+    invocationId: requestId,
+    ...Object.fromEntries(
+      setupOptionalKeys
+        .filter((key) => record[key] !== undefined)
+        .map((key) => [key, record[key]]),
+    ),
+  };
+}
+
 function dataFor(
   record: Record<string, unknown>,
   level: string,
@@ -84,18 +106,8 @@ function dataFor(
   };
   const requestId = getLogContext()["requestId"];
   if (validCorrelationId(requestId)) base["correlationId"] = requestId;
-  if (record["msg"] === "workdown.connection.setup") {
-    const { stage, outcome, connectionId, reason } = record;
-    return {
-      ...base,
-      event: "workdown.connection.setup",
-      stage,
-      outcome,
-      correlationId: connectionId ?? requestId,
-      invocationId: requestId,
-      ...(reason === undefined ? {} : { reason }),
-    };
-  }
+  if (record["msg"] === "workdown.connection.setup")
+    return setupData(base, record, requestId);
   if (record["msg"] === "workdown.publication") {
     if (
       publicationStages.has(String(record["stage"])) &&
@@ -183,6 +195,21 @@ export const logger = createForgeLogger(
   destination,
 );
 
+/**
+ * Why a handshake step is unconfirmed or refused. A fixed vocabulary, never
+ * free text, so no network error or invitation content reaches the log.
+ */
+export type SetupDetail =
+  | "send-window-closed"
+  | "invitation-expired"
+  | "secret-unavailable"
+  | "request-changed"
+  | "request-failed"
+  | "unsigned-reply"
+  | "unexpected-reply"
+  | "not-acceptable"
+  | "wrong-state";
+
 export function connectionSetupLog(
   stage:
     | "invite"
@@ -213,8 +240,11 @@ export function connectionSetupLog(
     | "expired"
     | "malformed"
     | "already-recorded",
+  detail?: SetupDetail,
+  /** HTTP status of the other site's reply, when one arrived. */
+  peerStatus?: number,
 ) {
-  const fields = { stage, outcome, connectionId, reason };
+  const fields = { stage, outcome, connectionId, reason, detail, peerStatus };
   try {
     if (reason) logger.warn(fields, "workdown.connection.setup");
     else logger.info(fields, "workdown.connection.setup");

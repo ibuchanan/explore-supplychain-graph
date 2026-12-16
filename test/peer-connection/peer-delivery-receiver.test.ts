@@ -17,7 +17,6 @@ import {
 import {
   webhookConnection as connection,
   destination,
-  enableRealDelivery,
   endpoint,
   forge,
   hiddenPeer,
@@ -150,7 +149,6 @@ const saveReceipt = vi.mocked(saveDeliveryReceipt);
 beforeEach(() => {
   vi.spyOn(Date, "now").mockReturnValue(now);
   peerState.localCloud = destination.cloudId;
-  enableRealDelivery();
   forge.getUrl.mockResolvedValue(
     `https://${peerState.destinationInstallation}.webtrigger.atlassian.app${path}`,
   );

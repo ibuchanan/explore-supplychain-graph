@@ -3,7 +3,6 @@ import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 import {
   destination,
-  enableRealDelivery,
   endpoint,
   forge,
   invitePeer,
@@ -20,10 +19,6 @@ import {
 } from "./peer-harness";
 
 it("reads retained Workdown locally on an enabled incoming Peer Connection", async () => {
-  vi.stubEnv(
-    "WORKDOWN_REAL_PEER_INSTALLATIONS",
-    "66666666-6666-4666-8666-666666666666",
-  );
   jiraAdmin(false);
   peerState.localCloud = destination.cloudId;
   const connection = "77777777-7777-4777-8777-777777777777";
@@ -76,10 +71,6 @@ it("reads retained Workdown locally on an enabled incoming Peer Connection", asy
     return undefined;
   });
   const read = () => rpc("document.get", { connection, document });
-  expect(JSON.parse((await read()).body)).toMatchObject({
-    error: { code: -32010 },
-  });
-  enableRealDelivery();
   const { result } = JSON.parse((await read()).body);
   expect(result).toEqual({
     connection,
@@ -101,7 +92,6 @@ async function signedPeerPublication(webhook: string) {
     const workdown = transferWorkdown();
     const path = "/public/synthetic-destination";
     peerState.destinationInstallation = "88888888-8888-4888-8888-888888888888";
-    enableRealDelivery();
     const storage = new Map<string, unknown>();
     storage.set(connection, {
       revision: "current",
@@ -362,7 +352,6 @@ async function deliverRetainedUpdate() {
     "webtrigger.atlassian.app",
   );
   expect(await accept()).toMatchObject({ error: { code: -32016 } });
-  enableRealDelivery();
   const connection = invitation.connectionId;
   peerState.localCloud = sourceCloud;
   let summary = "Shared subject";

@@ -16,7 +16,6 @@ import { logger } from "../logging/logging";
 import { listLogs } from "../logging/logs";
 import { connectionCommands } from "../peer-connection/connection-commands";
 import { readLifecycle } from "../peer-connection/connection-storage";
-import { realPeerDeliveryEnabled } from "../peer-delivery-config";
 import { activePeer, sendPeerDelivery } from "../peer-handshake";
 import { webhookCommands } from "../publication/automation-webhook";
 import { exportWorkdown } from "../workdown/workdown";
@@ -39,14 +38,12 @@ export const exchange = createExchangeCommands({
   generate: exportWorkdown,
   isProjectAdmin,
   canReadIncoming: async ({ connection }) =>
-    realPeerDeliveryEnabled() &&
     activePeer(
       (await readLifecycle(connection))?.payload.record,
       connection,
       "incoming",
     ),
   outgoingRevision: async ({ connection }) => {
-    if (!realPeerDeliveryEnabled()) return;
     const lifecycle = await readLifecycle(connection);
     return activePeer(lifecycle?.payload.record, connection, "outgoing")
       ? lifecycle?.revision
@@ -54,7 +51,6 @@ export const exchange = createExchangeCommands({
   },
   sendPeer: sendPeerDelivery,
   incomingRevision: async ({ connection }) => {
-    if (!realPeerDeliveryEnabled()) return;
     const lifecycle = await readLifecycle(connection);
     return activePeer(lifecycle?.payload.record, connection, "incoming")
       ? lifecycle?.revision

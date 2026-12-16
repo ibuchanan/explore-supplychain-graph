@@ -31,7 +31,7 @@ It is not a complete cross-site supply-chain integration.
   explicit `exchange.start`; they may remain stale indefinitely otherwise.
   A read-only export does not refresh the retained/published document.
 - **Implemented, not verified end to end:** authenticated cross-site Workdown
-  delivery is off by default and limited to explicitly approved installations.
+  delivery needs a ready Peer Connection that both Site Admins approved.
   A Destination Site Admin can configure an optional Jira Automation incoming
   webhook for an active incoming Peer Connection. The webhook runs after
   acknowledged graph ingestion and does not run in loopback. Local tests do not
@@ -144,7 +144,7 @@ Apache License 2.0. See [LICENSE](LICENSE).
 [pilot-checklist]: docs/how-to/evaluate-a-two-site-workdown-pilot.md
 [search-guide]: docs/how-to/find-a-published-workdown-in-rovo-search.md
 [scout-setup]: docs/how-to/get-started-with-scg-scout.md
-[connector-setup]: docs/how-to/create-the-workdown-connector-connection.md
+[connector-setup]: docs/how-to/set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site
 [demo-runbook]: docs/tutorials/demo-a-shared-epic-in-development.md
 [acceptance-checklist]: docs/how-to/evaluate-a-shared-workdown-artifact.md
 [peer-delivery]: specs/peer-connection.md

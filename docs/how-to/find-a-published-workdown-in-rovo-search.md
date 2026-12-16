@@ -1,6 +1,6 @@
 # Find a published Workdown in Rovo Search
 
-<!-- cspell:words Workdown workdown Frontmatter Rovo -->
+<!-- cspell:words Workdown workdown Frontmatter Rovo reparenting -->
 
 A Workdown published to Teamwork Graph can be discovered as a document in
 Rovo Search, separately from its source Jira issue. This guide captures a
@@ -116,4 +116,4 @@ standalone-document support, or cross-site delivery.
 See the [verification record](../../specs/evidence/publication.md)
 for the implementation evidence and remaining checks.
 
-[connector-setup]: create-the-workdown-connector-connection.md
+[connector-setup]: set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site

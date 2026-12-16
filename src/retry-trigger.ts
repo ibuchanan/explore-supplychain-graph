@@ -1,4 +1,3 @@
-import { getAppContext } from "@forge/api";
 import type { AsyncEvent } from "@forge/events";
 import { installation } from "./adapters/jira/jira";
 import {
@@ -9,7 +8,6 @@ import { eventPrincipal } from "./adapters/jira/jira-event-adapter";
 import { findRegistration } from "./exchange/exchange-registry";
 import { consumeWithdrawal } from "./exchange/withdrawal";
 import { withOperationalLogs } from "./logging/logging";
-import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import { retryPeerRevocation } from "./peer-handshake";
 import { exchange } from "./rpc";
 
@@ -35,11 +33,6 @@ async function handleRetry(
     return consumeWithdrawal(body["connectionId"]);
   if (body?.["kind"] === "peer-revocation")
     return retryPeerRevocation(body, context);
-  if (
-    getAppContext().environmentType !== "DEVELOPMENT" &&
-    !realPeerDeliveryEnabled()
-  )
-    return;
   if (
     !body ||
     typeof body["connection"] !== "string" ||

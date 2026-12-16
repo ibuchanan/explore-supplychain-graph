@@ -12,9 +12,9 @@ peer, manual story, or simulated receipt cannot pass these gates.
 - Confirm both organizations approve the two actual Jira sites and Forge
   installations, app versions, content, audience, and planned side effects.
   Identify a Site Admin on each site and an authorized Destination reader.
-  Confirm peer delivery is explicitly enabled for both approved installations;
-  it is off by default. This runbook is not approval to enable it, deploy,
-  install, or make live changes.
+  Real delivery needs only a ready Peer Connection, so creating one is the
+  approval to share. This runbook is not approval to deploy, install, or make
+  live changes.
 - If using Scout for onboarding, run the [Chat check][scout-setup] on both
   sites with the participating accounts. Record Chat availability separately
   from graph connector binding and Peer Connection readiness. If Chat isn't
@@ -41,8 +41,9 @@ check. Record the observed result and evidence for each check ID.
 
 - [ ] **P1 — Mutual authorization.** One admin from each organization uses
       **Workdown admin → Connectors** to set up the actual directional Peer
-      Connection. Expected: both approvals, connection readiness on both
-      installations, and setup effort are recorded without invitation bundles.
+      Connection, following [the handshake guide][handshake]. Expected: both
+      approvals, connection readiness on both installations, and setup effort
+      are recorded without invitation bundles.
       One local Workdown graph connection is insufficient.
 - [ ] **P2 — Actual recipient artifact.** After configuring the webhook, have
       the authorized Source Project Admin start the Exchange for the approved
@@ -100,5 +101,6 @@ separately and verify what it removed.
 
 [scout-setup]: get-started-with-scg-scout.md#find-scout-and-check-chat
 [local]: evaluate-a-shared-workdown-artifact.md
-[connector]: create-the-workdown-connector-connection.md
+[connector]: set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site
 [automation]: configure-a-destination-automation-webhook.md
+[handshake]: set-up-a-workdown-connection.md#part-2-establish-the-peer-connection-two-admins

@@ -68,5 +68,5 @@ Workdown preview rather than assuming Scout received the issue you have open.
 [install]: ../../README.md#set-up-a-development-installation
 [guides]: ../../README.md#documentation
 [jira-agents]: https://support.atlassian.com/jira-software-cloud/docs/collaborate-on-work-items-with-ai-agents/
-[connector]: create-the-workdown-connector-connection.md
+[connector]: set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site
 [first-workdown]: ../tutorials/publish-your-first-workdown.md

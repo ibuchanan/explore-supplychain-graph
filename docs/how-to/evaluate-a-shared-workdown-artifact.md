@@ -249,7 +249,7 @@ one has passed. A manual receiving action tests usefulness only.
 - [Current API contract](../../src/rpc/openrpc.json)
 
 [demo-runbook]: ../tutorials/demo-a-shared-epic-in-development.md
-[connector-setup]: create-the-workdown-connector-connection.md
+[connector-setup]: set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site
 [operator-card]: ../tutorials/demo-a-shared-epic-in-development.md#operator-card-current-commands-not-end-user-ui
 [search-guide]: find-a-published-workdown-in-rovo-search.md
 [tutorial]: ../tutorials/publish-your-first-workdown.md

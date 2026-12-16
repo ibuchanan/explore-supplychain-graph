@@ -24,7 +24,11 @@ import {
 } from "./exchange-storage";
 import { audit, publishConnectionAudit } from "./logging/audit";
 import { runtimeIdentity } from "./logging/log-events";
-import { connectionSetupLog, withOperationalLogs } from "./logging/logging";
+import {
+  connectionSetupLog,
+  type SetupDetail,
+  withOperationalLogs,
+} from "./logging/logging";
 import {
   claimPeerNonce,
   deletePeerSecret,
@@ -48,7 +52,6 @@ import {
   uuid,
   validKey,
 } from "./peer-connection/peer-wire";
-import { realPeerDeliveryEnabled } from "./peer-delivery-config";
 import { retainedCandidate } from "./publication/destination";
 
 const windowMs = 600_000;
@@ -200,6 +203,18 @@ const outboundPhases = {
   },
 } satisfies Record<OutboundPhase["name"], OutboundPhase>;
 
+// An unconfirmed step with the reason it could not be confirmed.
+const unconfirmed = (
+  phase: OutboundPhase,
+  detail: SetupDetail,
+  peerStatus?: number,
+) =>
+  ({
+    error: phase.uncertain,
+    detail,
+    ...(peerStatus === undefined ? {} : { peerStatus }),
+  }) as const;
+
 const outboundFailures = {
   "acceptance-unconfirmed": ["unconfirmed", "peer-unconfirmed"],
   "readiness-unconfirmed": ["unconfirmed", "peer-unconfirmed"],
@@ -207,6 +222,16 @@ const outboundFailures = {
   "storage-unavailable": ["failed", "storage"],
   "connection-binding-unavailable": ["failed", "binding"],
 } as const;
+
+// Only unconfirmed results carry a detail and the peer's HTTP status.
+const diagnostics = (result: {
+  error: string;
+  detail?: SetupDetail;
+  peerStatus?: number;
+}): [SetupDetail | undefined, number | undefined] => [
+  result.detail,
+  result.peerStatus,
+];
 
 export async function acceptPeer(before: Lifecycle, destination: Descriptor) {
   const record = before.payload.record;
@@ -246,7 +271,7 @@ export async function acceptPeer(before: Lifecycle, destination: Descriptor) {
     });
     if (result.error) {
       const [outcome, reason] = outboundFailures[result.error];
-      connectionSetupLog(stage, outcome, id, reason);
+      connectionSetupLog(stage, outcome, id, reason, ...diagnostics(result));
       return { error: result.error } as const;
     }
     connectionSetupLog(
@@ -267,12 +292,13 @@ async function runOutboundPhase(
 ) {
   const { record, refused } = before.payload;
   const id = record.connectionId;
-  const { uncertain } = phase;
   const existing = before.payload[phase.name];
   const now = Date.now();
   if (refused) return { error: "invitation-rejected" } as const;
   if (!phase.canSend(record, now))
-    return { error: existing ? uncertain : "invitation-rejected" } as const;
+    return existing
+      ? unconfirmed(phase, "invitation-expired")
+      : ({ error: "invitation-rejected" } as const);
   const progress = existing ?? {
     operationId: randomUUID(),
     startedAt: now,
@@ -280,18 +306,18 @@ async function runOutboundPhase(
   };
   const deadline = progress.startedAt + windowMs;
   if (progress.sends >= 3 || now >= deadline)
-    return { error: uncertain } as const;
+    return unconfirmed(phase, "send-window-closed");
   const secret = await readPeerSecret<string>(id, phase.secretName);
   if (!validKey(secret))
-    return {
-      error: existing ? uncertain : "connection-binding-unavailable",
-    } as const;
+    return existing
+      ? unconfirmed(phase, "secret-unavailable")
+      : ({ error: "connection-binding-unavailable" } as const);
   const operational = phase.provision ? await phase.provision(id) : secret;
   if (!validKey(operational)) return { error: "storage-unavailable" } as const;
   const body = phase.body(destination, operational);
   const bodyDigest = digest(body);
   if (existing && existing.digest !== bodyDigest)
-    return { error: uncertain } as const;
+    return unconfirmed(phase, "request-changed");
 
   // Persist the attempt before sending; a failed write here is a storage error,
   // while a failure after the send leaves the remote outcome uncertain.
@@ -338,10 +364,9 @@ async function sendRecordedHandshake(
 ) {
   const { record } = sending.payload;
   const id = record.connectionId;
-  const { uncertain } = phase;
   const sendingAt = Date.now();
   if (sendingAt >= deadline || !phase.canSend(record, sendingAt))
-    return { error: uncertain } as const;
+    return unconfirmed(phase, "send-window-closed");
   const metadata = {
     connectionId: id,
     operationId,
@@ -359,11 +384,13 @@ async function sendRecordedHandshake(
       key.request,
       fields,
     );
+    // A 404 or 503 from the other site is deliberately unsigned, so status is
+    // the only clue the sender gets about why it was not accepted.
     if (!authenticPeerReply(response, content, key.response, fields))
-      return { error: uncertain } as const;
+      return unconfirmed(phase, "unsigned-reply", response.status);
     const outcome = phase.replies.get(response.status);
     if (!outcome || content !== outcome.body)
-      return { error: uncertain } as const;
+      return unconfirmed(phase, "unexpected-reply", response.status);
 
     const { acceptanceProgress: _, ...settled } = record;
     const completedAt = phase.name === "ready" ? Date.now() : undefined;
@@ -384,7 +411,7 @@ async function sendRecordedHandshake(
       ? ({ error: "invitation-rejected" } as const)
       : ({ lifecycle: next } as const);
   } catch {
-    return { error: uncertain } as const;
+    return unconfirmed(phase, "request-failed");
   }
 }
 
@@ -861,7 +888,6 @@ export const activePeer = (
   connection: string,
   direction: "incoming" | "outgoing",
 ) =>
-  realPeerDeliveryEnabled() &&
   record?.connectionId === connection &&
   record.direction === direction &&
   record.state === "active" &&
@@ -1400,6 +1426,14 @@ function operationalHandshake(body: string): "ready" | "revoke" | undefined {
   }
 }
 
+function refuse(
+  stage: "accept-peer" | "ready-peer",
+  detail: "wrong-state" | "not-acceptable",
+) {
+  connectionSetupLog(stage, "refused", undefined, "invitation", detail);
+  return notFound;
+}
+
 async function runPeer(
   request: WebTriggerRequest & { userPath?: string },
   context: { installContext?: string },
@@ -1416,8 +1450,7 @@ async function runPeer(
   )
     return notFound;
   const bytes = Buffer.byteLength(body);
-  if (bytes > (realPeerDeliveryEnabled() ? 262144 * 6 + 2048 : 4096))
-    return notFound;
+  if (bytes > 262144 * 6 + 2048) return notFound;
   const binding = peerBinding(context);
   if (!binding) return notFound;
   const source = await localDescriptor(binding);
@@ -1432,7 +1465,6 @@ async function runPeer(
   if (
     !bootstrap &&
     record.direction === "incoming" &&
-    realPeerDeliveryEnabled() &&
     record.state === "active"
   ) {
     const response = await receiveDelivery(source, before, decoded, body);
@@ -1442,18 +1474,24 @@ async function runPeer(
   const operation = bootstrap ? "accept" : operationalHandshake(body);
   if (operation === "revoke")
     return receiveRevocation(source, before, decoded, body);
+  // Not yet authenticated, so these refusals are logged without a Connection
+  // ID; the sender sees only an unsigned 404 and this is the one local trace.
+  const stage = bootstrap ? "accept-peer" : "ready-peer";
   if (
     !operation ||
     record.direction !== "outgoing" ||
     record.state === "revoked"
-  )
-    return notFound;
+  ) {
+    return refuse(stage, "wrong-state");
+  }
   const message = { source, before, decoded, body };
   const phase =
     operation === "accept"
       ? prepareAcceptance(message, now)
       : prepareReadiness(message);
-  if (!phase) return notFound;
+  if (!phase) {
+    return refuse(stage, "not-acceptable");
+  }
   return finishHandshake(message, phase);
 }
 

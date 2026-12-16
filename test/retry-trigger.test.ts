@@ -75,7 +75,5 @@ it("ignores unregistered, cross-installation and inactive work without resolving
     installContext: "ari:cloud:jira::site/00000000-0000-4000-8000-000000000002",
   });
   await onRetry(event, {});
-  state.environment = "PRODUCTION";
-  await onRetry(event, context);
   expect(state.calls).toEqual([]);
 });

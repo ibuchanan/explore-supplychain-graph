@@ -127,7 +127,7 @@
     {
       "name": "exchange.start",
       "summary": "Start sharing an Epic over an active outbound Peer Connection",
-      "description": "Mutation. Authenticate the caller within the source installation and independently verify current Project Admin authority for the Epic's project at the business boundary. Read and generate through the same caller-scoped eligibility and disclosure behavior as workdown.export. Require an active outbound Connection; pending, revoked, reverse-direction, unknown, or unavailable Connections fail without revealing their state. No destination project, Epic, or per-Exchange destination approval is accepted or required. Real delivery requires a ready Connection and explicit installation opt-in. The fixed loopback remains an explicit Development-only test path and is not a fallback. Resolve the issue key or ID to stable source identity. The pair of Connection and stable Subject identity identifies one Exchange and one document: repeating start never creates another Exchange. Each invocation attempts immediate generation and delivery, including when the Exchange already exists. Allocate a sequence only for changed canonical Workdown bytes; retries of a candidate reuse its identity, sequence, and bytes. Successful completion means the destination durably accepted that candidate or already holds the same or a newer sequence. The returned sequence is the actual destination-held sequence at acknowledgment, not a promise it remains current. No TWG ingestion, Search visibility, Publication, or notification is implied. Generation failure creates no candidate and leaves any previous successful document intact. Once generation succeeds, a failed or uncertain delivery may leave a durable Exchange/candidate or an accepted destination document; an error is not a rollback guarantee. Repeating start is safe for the same Connection and Subject, but may generate a newer candidate if Jira content changed. Concurrent starts must not allocate conflicting sequences or replace newer destination content with older content. Errors expose only code and message, never source data, partial Workdown, credentials, or storage diagnostics.",
+      "description": "Mutation. Authenticate the caller within the source installation and independently verify current Project Admin authority for the Epic's project at the business boundary. Read and generate through the same caller-scoped eligibility and disclosure behavior as workdown.export. Require an active outbound Connection; pending, revoked, reverse-direction, unknown, or unavailable Connections fail without revealing their state. No destination project, Epic, or per-Exchange destination approval is accepted or required. Real delivery requires a ready Connection. The fixed loopback remains an explicit Development-only test path and is not a fallback. Resolve the issue key or ID to stable source identity. The pair of Connection and stable Subject identity identifies one Exchange and one document: repeating start never creates another Exchange. Each invocation attempts immediate generation and delivery, including when the Exchange already exists. Allocate a sequence only for changed canonical Workdown bytes; retries of a candidate reuse its identity, sequence, and bytes. Successful completion means the destination durably accepted that candidate or already holds the same or a newer sequence. The returned sequence is the actual destination-held sequence at acknowledgment, not a promise it remains current. No TWG ingestion, Search visibility, Publication, or notification is implied. Generation failure creates no candidate and leaves any previous successful document intact. Once generation succeeds, a failed or uncertain delivery may leave a durable Exchange/candidate or an accepted destination document; an error is not a rollback guarantee. Repeating start is safe for the same Connection and Subject, but may generate a newer candidate if Jira content changed. Concurrent starts must not allocate conflicting sequences or replace newer destination content with older content. Errors expose only code and message, never source data, partial Workdown, credentials, or storage diagnostics.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2604,6 +2604,27 @@
                       "malformed",
                       "already-recorded"
                     ]
+                  },
+                  "detail": {
+                    "type": "string",
+                    "description": "Why a step is unconfirmed or refused, from a fixed vocabulary. Never free text.",
+                    "enum": [
+                      "send-window-closed",
+                      "invitation-expired",
+                      "secret-unavailable",
+                      "request-changed",
+                      "request-failed",
+                      "unsigned-reply",
+                      "unexpected-reply",
+                      "not-acceptable",
+                      "wrong-state"
+                    ]
+                  },
+                  "peerStatus": {
+                    "type": "integer",
+                    "description": "HTTP status of the other site's reply, when one arrived.",
+                    "minimum": 100,
+                    "maximum": 599
                   }
                 }
               }

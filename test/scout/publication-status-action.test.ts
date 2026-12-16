@@ -90,7 +90,6 @@ let metadata: Record<string, unknown> | undefined;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("WORKDOWN_REAL_PEER_INSTALLATIONS", "test-installation");
   vi.stubGlobal("fetch", boundary.remote);
   connection = {
     connectionId: params.connection,

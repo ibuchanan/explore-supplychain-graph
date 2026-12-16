@@ -1,6 +1,6 @@
 # Forge entry points and Command contract
 
-<!-- cspell:words Workdown webtrigger Rovo -->
+<!-- cspell:words Workdown webtrigger Rovo readback -->
 
 [The manifest][manifest] binds the app's Jira admin UI, resolver, development
 JSON-RPC webtriggers, peer trigger, Jira event trigger, graph connector, and
@@ -26,7 +26,7 @@ The declarations, prompt resource, and capability references are
 checked by [`test/scout/scout-package.test.ts`](../test/scout/scout-package.test.ts).
 Existing end-user guides remain available as a fallback.
 
-### Scout read-only Action boundary
+## Scout read-only Action boundary
 
 The manifest's `scout-export` Action invokes
 [`previewWorkdown`](../src/scout/export-action.ts), which calls the real Command
@@ -54,7 +54,7 @@ The `scout-exchange-status` Action invokes
 [`checkExchangeStatus`](../src/scout/exchange-status-action.ts) through the same
 [trusted adapter](../src/scout/command-action.ts), with the fixed method
 `exchange.status`. It preserves current Subject Project Admin checks and accepts
-only an active outbound Peer Connection under the existing installation gate.
+only an active outbound Peer Connection.
 The current contract cannot safely resolve Destination labels to Exchange
 references without widening access, so Scout asks for the existing Connection ID
 and local Epic document ARI. It never enumerates the Site Admin inventory or
@@ -62,7 +62,7 @@ probes a peer. Prepared sequence, recorded delivery state, and last acknowledged
 sequence are Source-local evidence only; the next step is a separate authorized
 Destination Publication check, not an assertion about Publication or Search.
 
-### Scout Site Admin diagnostic Actions
+## Scout Site Admin diagnostic Actions
 
 `scout-connections` invokes [`listConnections`](../src/scout/connections-action.ts)
 with the fixed method `connections.list`; `scout-operational-logs` invokes

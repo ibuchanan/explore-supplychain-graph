@@ -1,7 +1,6 @@
 import { expect, it, vi } from "vitest";
 import { digest } from "../../src/peer-connection/peer-wire";
 import {
-  enableRealDelivery,
   forge,
   hiddenPeer,
   onPeer,
@@ -16,7 +15,7 @@ it.each([
   ["non-POST method", { method: "GET" }],
   ["user path", { userPath: "/extra" }],
   ["query parameters", { queryParameters: { extra: ["1"] } }],
-  ["oversized UTF-8 body", { body: "é".repeat(2049) }],
+  ["oversized UTF-8 body", { body: "é".repeat(787_457) }],
   ["empty body", { body: "" }],
   ["wrong endpoint", { path: "/other" }],
 ] satisfies [string, Partial<Parameters<typeof onPeer>[0]>][])(
@@ -42,9 +41,8 @@ it("hides invalid binding, missing lifecycle, and a mismatched lifecycle ID", as
   expect(forge.getSecret).not.toHaveBeenCalled();
 });
 
-it("keeps the handshake byte limit even when delivery is enabled", async () => {
+it("keeps the handshake byte limit", async () => {
   const { request, context, body } = peerRequestFixture("ready");
-  enableRealDelivery();
   const atLimit = request(body.padEnd(4096));
   Reflect.deleteProperty(atLimit, "queryParameters");
   expect((await onPeer(atLimit, context)).statusCode).toBe(200);

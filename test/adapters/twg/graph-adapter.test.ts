@@ -58,7 +58,6 @@ const record = {
 
 beforeEach(() => {
   vi.resetAllMocks();
-  vi.stubEnv("WORKDOWN_REAL_PEER_INSTALLATIONS", "");
   forge.context.mockReturnValue(development);
 });
 afterEach(() => vi.unstubAllEnvs());
@@ -106,7 +105,6 @@ describe("onGraphConnectionChange", () => {
 
   it.each([
     ["missing context", created, {}, development],
-    ["inactive runtime", created, installContext, production],
     [
       "unrecognized action",
       { ...created, action: "UNKNOWN" },
@@ -132,9 +130,8 @@ describe("onGraphConnectionChange", () => {
     },
   );
 
-  it("accepts a lifecycle event in production when peer delivery is enabled for the installation", async () => {
+  it("accepts a lifecycle event in production", async () => {
     forge.context.mockReturnValue(production);
-    vi.stubEnv("WORKDOWN_REAL_PEER_INSTALLATIONS", installationId);
     expect(await onGraphConnectionChange(created, installContext)).toEqual({
       success: true,
     });
@@ -145,11 +142,6 @@ describe("onGraphConnectionChange", () => {
 describe("ingestWorkdown", () => {
   it.each([
     ["loopback outside development", production, binding],
-    [
-      "peer delivery disabled",
-      development,
-      { ...binding, connection: "synthetic-peer" },
-    ],
     [
       "installation context unavailable",
       { ...development, installation: undefined },
@@ -207,7 +199,6 @@ describe("ingestWorkdown", () => {
   });
 
   it("does not dispatch peer ingestion when the write journal cannot be recorded", async () => {
-    vi.stubEnv("WORKDOWN_REAL_PEER_INSTALLATIONS", installationId);
     forge.get.mockResolvedValue(connector);
     const connection = "synthetic-peer";
     expect(

@@ -79,9 +79,8 @@ but required by the Publication and logs suites.
   substitutions.
 - **Runtime inputs:** no `[scopes.runtime]` entries are currently declared in
   `secretspec.toml`; the normal loopback workflow does not upload runtime
-  variables. Real peer delivery has an optional, default-off installation
-  allowlist documented in the [peer delivery specification][peer-delivery].
-  It is outside the normal contributor loop.
+  variables. Real peer delivery has no runtime switch: it needs a ready Peer
+  Connection ([peer delivery specification][peer-delivery]).
 
 Fence Rider's [configuration explanation][variables] distinguishes these
 roles. If runtime variables are deliberately introduced later, changes need a
@@ -455,7 +454,7 @@ Ticket-era anonymous discovery examples and obsolete setup instructions are
 not the supported workflow. Consult Git history for those earlier guide
 versions; do not reuse their unauthenticated invocation or no-storage claims.
 
-[connector-setup]: docs/how-to/create-the-workdown-connector-connection.md
+[connector-setup]: docs/how-to/set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site
 [peer-delivery]: specs/peer-connection.md
 [publication-verification]: specs/evidence/publication.md#publication-and-rovo-search-verified--2026-11-19
 [fence-rider]: https://github.com/ibuchanan/ranch-rig-fence-rider

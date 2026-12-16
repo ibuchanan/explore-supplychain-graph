@@ -122,6 +122,7 @@ it("distinguishes a refused import and lost readiness acknowledgment from a comp
       stage: "ready-outbound",
       outcome: "unconfirmed",
       reason: "peer-unconfirmed",
+      detail: "request-failed",
     }),
   );
   expect(events).not.toContainEqual(
@@ -146,6 +147,16 @@ it("does not correlate a peer refusal to a Connection until the peer is authenti
       stage: "accept-peer",
       outcome: "refused",
       reason: "authorization",
+    }),
+  );
+  // The sender cannot tell why the other site said 404, but can report that it did.
+  expect(events).toContainEqual(
+    expect.objectContaining({
+      stage: "accept-outbound",
+      outcome: "unconfirmed",
+      reason: "peer-unconfirmed",
+      detail: "unsigned-reply",
+      peerStatus: 404,
     }),
   );
   const peer = events.find(({ stage }) => stage === "accept-peer");

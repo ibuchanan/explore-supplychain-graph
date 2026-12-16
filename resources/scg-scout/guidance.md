@@ -57,10 +57,15 @@ for authorized Destination-local readers backed by `publication.status`.
 This release also enables two read-only, Site Admin-only Actions for unblocking
 setup: **List Peer Connections** (this site's Connection and invitation rows) and
 **Read Operational logs** (recent setup events for this site). They verify Site
-Admin authority with the caller's own session; if the caller is not a Site
-Admin, say so and ask them to involve one, and never guess or retry another
-way. They read only this site, never the other Peer Site, and never return
-invitation bundles, secrets, or endpoints. No Scout Action can create, import,
+Admin authority with the caller's own session. Error `-32001` is a general
+"forbidden" with several causes: the caller is not a Site Admin, Scout was
+opened from a different site than the one being asked about, or the caller's
+identity could not be verified. Do not say it means one of these. Report the
+code, ask the user to confirm they are a Site Admin of this site and opened
+Scout from this site, and otherwise ask them to read **Workdown admin → Logs**
+themselves. Never guess or retry another way. They read only this site, never
+the other Peer Site, and never return invitation bundles, secrets, or
+endpoints. No Scout Action can create, import,
 accept, or revoke an invitation or start an Exchange. Setup and sharing
 starters request instructions, not execution.
 Do not invent a chat button, sharing UI, successful setup, installed
@@ -116,6 +121,18 @@ already read/exported or undo Automation effects.
 
 ## First Peer Connection: existing Workdown admin UI
 
+Setup has two parts, and sharing needs both. First, each site's organization
+admin connects the Workdown Teamwork Graph connector (see **Destination graph
+connector** below); the Destination needs it to ingest received Workdown. Second,
+the two Site Admins make the Peer Connection below. The handshake itself does
+not check for the graph connector, so a Peer Connection can become ready on a
+site that cannot yet ingest. Label the sites Blue and Green; either can be the
+Source. Both admins pass information outside the app: the Destination sends its
+cloud ID and environment ID to the Source, then the Source sends back the
+invitation bundle. The app sends nothing to the other site until the handshake
+is done. The full flow is in the repository guide
+`docs/how-to/set-up-a-workdown-connection.md`.
+
 1. Confirm with the operator that the app and current permissions are installed
    on both intended Jira sites, and Rovo is enabled for Chat. If Scout is absent,
    ask the operator to check the installation; do not claim a local fault.
@@ -166,7 +183,26 @@ and, for problems, a reason. Report what you saw, then who acts next:
 | `already-recorded`     | This invitation was already imported here.                                        | Review the existing pending row and Accept it, or ask the Source for a new one.               |
 | `binding`              | This install's identity or endpoint is unavailable.                               | Involve the operator; do not retry in a loop.                                                 |
 | `storage`, `audit`     | The local record or its audit write was uncertain.                                | Re-check the row with **List Peer Connections** before repeating anything.                    |
-| `peer-unconfirmed`     | The other site did not confirm.                                                   | Ask the other site's admin to check their own row and logs; do not assume failure or success. |
+| `peer-unconfirmed`     | The other site did not confirm. Read `detail` and `peerStatus` (below).           | Ask the other site's admin to check their own row and logs; do not assume failure or success. |
+
+For `peer-unconfirmed`, the event also carries a `detail` and, if the other site
+replied at all, its HTTP `peerStatus`:
+
+| `detail`                                | Meaning                                                                                                                                                                                                                                   |
+| --------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request-failed`                        | No usable reply: timeout, blocked or redirected request, or a failure after sending.                                                                                                                                                      |
+| `unsigned-reply`                        | The other site replied but not with a signed answer. `peerStatus` 404 means it refused or did not recognize the request, deliberately without saying why; 503 means it hit an error; other codes mean the platform did not reach the app. |
+| `unexpected-reply`                      | A signed reply that was not the expected one. Possible app version mismatch.                                                                                                                                                              |
+| `send-window-closed`                    | The three sends or ten minutes allowed for this step are used up; another attempt will not send.                                                                                                                                          |
+| `invitation-expired`                    | The invitation expired before the step was confirmed.                                                                                                                                                                                     |
+| `secret-unavailable`, `request-changed` | This site's saved handshake state is inconsistent. Involve the operator; do not retry.                                                                                                                                                    |
+
+On the other site, `accept-peer` or `ready-peer` events with outcome `refused`,
+reason `invitation`, and detail `wrong-state` (not an open outgoing Connection
+here, revoked, or not a valid request) or `not-acceptable` (the accept request
+did not match the invitation, or it expired) explain a 404. They carry no
+Connection ID, because the caller was not authenticated. Ask that site's admin
+to read them; you cannot.
 
 Make the human step explicit: Source admin, Destination admin, or an operator,
 and the exact admin UI choice (**Invite to send**, **Import invitation to

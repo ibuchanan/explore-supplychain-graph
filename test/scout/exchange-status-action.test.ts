@@ -74,7 +74,6 @@ let metadata: Record<string, unknown> | undefined;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.stubEnv("WORKDOWN_REAL_PEER_INSTALLATIONS", "test-installation");
   vi.stubGlobal("fetch", boundary.remote);
   connection = {
     connectionId: params.connection,
@@ -194,14 +193,6 @@ it.each([
   expect(
     boundary.entity.mock.calls.some(([name]) => name === "exchange-document"),
   ).toBe(false);
-});
-
-it("does not enable real Peer Connections outside the approved installation configuration", async () => {
-  vi.stubEnv("WORKDOWN_REAL_PEER_INSTALLATIONS", "");
-  await expect(checkExchangeStatus(params, context)).resolves.toEqual({
-    ok: false,
-    code: -32010,
-  });
 });
 
 it.each([
