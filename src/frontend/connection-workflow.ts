@@ -189,17 +189,21 @@ export function createConnectionWorkflow({
       actionError: "",
       copyMessage: "",
     });
-  const copy = async (value: string) => {
+  const copy = async (value: string, selectable = false) => {
     try {
       const verified = await writeClipboard(value);
       update({
         copyMessage:
           verified === false
-            ? "Copy could not be verified. Select the value shown and copy it manually."
+            ? "Copy could not be verified. Select the value in the field and copy it manually."
             : "Copied to clipboard.",
       });
     } catch {
-      update({ copyMessage: "Could not copy to clipboard. Try again." });
+      update({
+        copyMessage: selectable
+          ? "Could not copy to clipboard. Select the value in the field and copy it manually."
+          : "Could not copy to clipboard. Try again.",
+      });
     }
   };
   const find = (connectionId: string) =>
@@ -245,7 +249,7 @@ export function createConnectionWorkflow({
     },
     copySite(field: keyof Pick<Site, "cloudId" | "environmentId">) {
       const value = state.site?.[field];
-      return value ? copy(value) : undefined;
+      return value ? copy(value, true) : undefined;
     },
     copyInvitation() {
       return state.step === "copy" && state.invitation

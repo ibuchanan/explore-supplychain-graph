@@ -63,13 +63,23 @@ vi.mock("@forge/react", () => {
       id,
       value,
       type,
+      isReadOnly,
       onChange,
     }: {
       id: string;
       value: string;
       type?: string;
-      onChange: React.ChangeEventHandler<HTMLInputElement>;
-    }) => <input id={id} value={value} type={type} onChange={onChange} />,
+      isReadOnly?: boolean;
+      onChange?: React.ChangeEventHandler<HTMLInputElement>;
+    }) => (
+      <input
+        id={id}
+        value={value}
+        type={type}
+        readOnly={isReadOnly}
+        onChange={onChange}
+      />
+    ),
     DynamicTable: ({
       head,
       rows,
@@ -130,14 +140,19 @@ it("guides first-time setup without putting site copy controls on the main page"
   expect(
     screen.getAllByRole("button", { name: "Create connection" }),
   ).toHaveLength(1);
-  expect(
-    screen.queryByRole("button", { name: "Copy Jira cloud ID" }),
-  ).toBeNull();
+  expect(screen.queryByRole("button", { name: "Copy" })).toBeNull();
   click("Show site details");
-  expect(screen.getByText(`Jira cloud ID: ${cloudId}`)).toBeTruthy();
-  expect(
-    screen.getByRole("button", { name: "Copy Forge environment ID" }),
-  ).toBeTruthy();
+  // The IDs are read-only fields, so they stay selectable if copy is blocked,
+  // each with a compact copy button in the same row.
+  for (const [label, value] of [
+    ["Jira cloud ID", cloudId],
+    ["Forge environment ID", environmentId],
+  ] as const) {
+    const field = screen.getByLabelText(label) as HTMLInputElement;
+    expect(field.value).toBe(value);
+    expect(field.readOnly).toBe(true);
+  }
+  expect(screen.getAllByRole("button", { name: "Copy" })).toHaveLength(2);
 });
 
 it("authorizes an outgoing invitation, keeps it pending, and offers the bundle only until dismissal", async () => {
@@ -373,6 +388,32 @@ it("requires confirmation before revoking and reports cleanup separately", async
   expect(screen.getByText("Teamwork Graph withdrawal: unknown")).toBeTruthy();
 });
 
+it("copies each site ID from the button in its own row", async () => {
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const readText = vi
+    .fn()
+    .mockResolvedValueOnce(cloudId)
+    .mockResolvedValueOnce(environmentId);
+  vi.stubGlobal("navigator", { clipboard: { writeText, readText } });
+  invoke.mockImplementation(async (method: string) =>
+    method === "connections.siteDetails"
+      ? { ok: true, result: { cloudId, environmentId } }
+      : { ok: true, result: { connections: [] } },
+  );
+  render(<ConnectionWizard />);
+  await screen.findByText("No Peer Connections yet.");
+  click("Show site details");
+  const [cloudCopy, environmentCopy] = screen.getAllByRole("button", {
+    name: "Copy",
+  }) as HTMLElement[];
+  fireEvent.click(cloudCopy as HTMLElement);
+  await waitFor(() => expect(writeText).toHaveBeenLastCalledWith(cloudId));
+  fireEvent.click(environmentCopy as HTMLElement);
+  await waitFor(() =>
+    expect(writeText).toHaveBeenLastCalledWith(environmentId),
+  );
+});
+
 it("does not claim the cloud ID was copied when the clipboard still holds something else", async () => {
   // Reproduces the Loom feedback: the copy button reported success, but
   // pasting produced a stale Loom URL because the write never took effect.
@@ -393,11 +434,15 @@ it("does not claim the cloud ID was copied when the clipboard still holds someth
   await screen.findByText("No Peer Connections yet.");
   click("Show site details");
 
-  click("Copy Jira cloud ID");
+  fireEvent.click(
+    screen.getAllByRole("button", { name: "Copy" })[0] as HTMLElement,
+  );
 
   await screen.findByText(/Copied to clipboard|Could not copy/);
   expect(screen.queryByText("Copied to clipboard.")).toBeNull();
   expect(
-    screen.getByText("Could not copy to clipboard. Try again."),
+    screen.getByText(
+      "Could not copy to clipboard. Select the value in the field and copy it manually.",
+    ),
   ).toBeTruthy();
 });

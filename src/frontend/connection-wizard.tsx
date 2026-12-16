@@ -99,16 +99,20 @@ export function ConnectionWizard({
         </Button>
       )}
       {site && showSite && (
-        <Stack space="space.050">
+        <Stack space="space.100">
           <Text weight="bold">Site details</Text>
-          <Text>Jira cloud ID: {site.cloudId}</Text>
-          <Button onClick={() => void workflow.copySite("cloudId")}>
-            Copy Jira cloud ID
-          </Button>
-          <Text>Forge environment ID: {site.environmentId}</Text>
-          <Button onClick={() => void workflow.copySite("environmentId")}>
-            Copy Forge environment ID
-          </Button>
+          <SiteField
+            id="site-cloud-id"
+            label="Jira cloud ID"
+            value={site.cloudId}
+            onCopy={() => void workflow.copySite("cloudId")}
+          />
+          <SiteField
+            id="site-environment-id"
+            label="Forge environment ID"
+            value={site.environmentId}
+            onCopy={() => void workflow.copySite("environmentId")}
+          />
         </Stack>
       )}
       {!site && page && !busy && (
@@ -319,6 +323,31 @@ export function ConnectionWizard({
           onClose={() => setDetailsId(undefined)}
         />
       )}
+    </Stack>
+  );
+}
+
+/** A read-only field so the value stays selectable even if copying is blocked. */
+function SiteField({
+  id,
+  label,
+  value,
+  onCopy,
+}: {
+  id: string;
+  label: string;
+  value: string;
+  onCopy: () => void;
+}) {
+  return (
+    <Stack space="space.050">
+      <Label labelFor={id}>{label}</Label>
+      <Inline space="space.100" alignBlock="center">
+        <Textfield id={id} value={value} isReadOnly isMonospaced />
+        <Button appearance="subtle" iconBefore="copy" onClick={onCopy}>
+          Copy
+        </Button>
+      </Inline>
     </Stack>
   );
 }
