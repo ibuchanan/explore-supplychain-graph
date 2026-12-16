@@ -1,6 +1,6 @@
 # Charter - Admin Peer Connection
 
-<!-- cspell:words Workdown -->
+<!-- cspell:words Workdown Rovo -->
 
 **Mission:** Explore directional Peer Connection setup in Workdown admin with
 one admin on each approved site to discover where the handoff or readiness
@@ -12,6 +12,11 @@ signals leave admins unsure what they authorized or who needs to act next.
 **Target build / SHA:** (tester fills before session)  
 **Time-box:** 90 min  
 **Tester:** __________ **Date:** __________
+
+**If you get stuck:** Open **SCG Scout** in [Rovo Chat][scout] on the site
+where you're working and ask what to try next. Use your own words and don't
+paste invitation bundles, credentials, or raw endpoint URLs. If Scout is
+unavailable or doesn't get you unstuck, use the [pilot runbook][pilot].
 
 ## Areas
 
@@ -55,6 +60,9 @@ proof of delivery, retention, or Search visibility.
   credentials, or raw endpoint URLs in evidence.
 - Defects as `BUG-*` via `bug-repro-builder`, with sanitized evidence.
 - Coverage notes: areas explored, blocked, or left unvisited.
+- If you sought help, note where you got stuck, whether Scout helped you
+  continue, and whether you needed the fallback. Keep evidence sanitized.
 
+[scout]: ../../docs/how-to/get-started-with-scg-scout.md#find-scout-and-check-chat
 [pilot]: ../../docs/how-to/evaluate-a-two-site-workdown-pilot.md
 [peer]: ../../specs/peer-connection.md

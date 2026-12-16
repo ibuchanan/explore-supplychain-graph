@@ -13,6 +13,11 @@ understanding, and acting on the shared work.
 **Time-box:** 90 min  
 **Tester:** __________ **Date:** __________
 
+**If you get stuck:** Open **SCG Scout** in [Rovo Chat on Blue][scout] and
+ask what to try next. Use your own words and stay in the recipient role. If
+Scout is unavailable or doesn't get you unstuck, use the
+[Rovo Search guide][search].
+
 ## Areas
 
 - Discovery in Blue Rovo Search: ordinary words from the parent description
@@ -63,7 +68,10 @@ Search visibility, and a source link is not a local Workdown viewer.
   matching hit; a miss within the session does not prove permanent absence.
 - Defects as `BUG-*` via `bug-repro-builder`, with sanitized evidence.
 - Coverage notes: areas explored, blocked, or left unvisited.
+- If you sought help, note where you got stuck, whether Scout helped you
+  continue, and whether you needed the fallback. Keep evidence sanitized.
 
+[scout]: ../../docs/how-to/get-started-with-scg-scout.md#find-scout-and-check-chat
 [pilot]: ../../docs/how-to/evaluate-a-two-site-workdown-pilot.md
 [search]: ../../docs/how-to/find-a-published-workdown-in-rovo-search.md
 [disclosure]: ../../specs/adr/0002-workdown-disclosure-boundary.md
