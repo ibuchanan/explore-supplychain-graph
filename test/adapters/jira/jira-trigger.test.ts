@@ -8,6 +8,16 @@ const state = vi.hoisted(() => ({
   deny: false,
   log: [] as unknown[],
   scopes: [] as string[],
+  lookupUnavailable: false,
+  jobs: [] as import("@forge/events").AsyncEvent["body"][],
+}));
+vi.mock("@forge/events", async (original) => ({
+  ...(await original<typeof import("@forge/events")>()),
+  Queue: class {
+    async push(job: { body: import("@forge/events").AsyncEvent["body"] }) {
+      state.jobs.push(job.body);
+    }
+  },
 }));
 vi.mock("@forge/api", () => ({
   getAppContext: () => ({ environmentType: state.environment }),
@@ -20,6 +30,7 @@ vi.mock("@forge-ahead/logging", () => ({
 vi.mock("../../../src/exchange/exchange-registry", () => ({
   registrationsForSubject: async (site: string, document: string) => {
     state.scopes.push(document);
+    if (state.lookupUnavailable) throw new Error("private storage detail");
     return [
       {
         cloudId: site,
@@ -53,6 +64,8 @@ vi.mock("../../../src/rpc", () => ({
 
 import { onJiraChange } from "../../../src/adapters/jira/jira-trigger";
 
+import { onRetry } from "../../../src/retry-trigger";
+
 const context = { installContext: `ari:cloud:jira::site/${cloudId}` };
 beforeEach(() => {
   state.environment = "DEVELOPMENT";
@@ -61,6 +74,8 @@ beforeEach(() => {
   state.log.length = 0;
   state.scopes.length = 0;
   state.deny = false;
+  state.lookupUnavailable = false;
+  state.jobs.length = 0;
 });
 it("binds Subject updates to the installed site and retained sharing principal", async () => {
   await onJiraChange(
@@ -117,4 +132,76 @@ it("does not operate without trusted installation context", async () => {
   await onJiraChange(event, {});
   expect(state.starts).toEqual([]);
   expect(state.scopes).toEqual([]);
+});
+
+it("recovers a failed Subject lookup without a second Jira event", async () => {
+  state.lookupUnavailable = true;
+  await onJiraChange(
+    { eventType: "avi:jira:updated:issue", issue: { id: "10042" } },
+    context,
+  );
+  expect(state.starts).toHaveLength(0);
+  expect(state.jobs).toHaveLength(1);
+  state.lookupUnavailable = false;
+  await onRetry(
+    {
+      body: state.jobs[0]!,
+      queueName: "workdown-retries",
+      jobId: "job",
+      eventId: "event",
+    },
+    context,
+  );
+  expect(state.starts).toHaveLength(1);
+  expect(state.jobs).toHaveLength(1);
+  expect(JSON.stringify(state.log)).not.toContain("private storage detail");
+});
+
+it("requests only three recovery attempts and reports when lookup recovery is exhausted", async () => {
+  state.lookupUnavailable = true;
+  await onJiraChange(
+    { eventType: "avi:jira:updated:issue", issue: { id: "10042" } },
+    context,
+  );
+  expect(state.jobs).toHaveLength(1);
+  const event = {
+    body: state.jobs[0]!,
+    queueName: "workdown-retries",
+    jobId: "job",
+    eventId: "event",
+  };
+  for (const retryCount of [0, 1]) {
+    expect(
+      await onRetry(
+        {
+          ...event,
+          retryContext: {
+            retryCount,
+            retryReason: "FUNCTION_RETRY_REQUEST",
+            retryData: {},
+          },
+        },
+        context,
+      ),
+    ).toMatchObject({ _retry: true });
+  }
+  expect(
+    await onRetry(
+      {
+        ...event,
+        retryContext: {
+          retryCount: 2,
+          retryReason: "FUNCTION_RETRY_REQUEST",
+          retryData: {},
+        },
+      },
+      context,
+    ),
+  ).toBeUndefined();
+  expect(state.scopes).toHaveLength(4);
+  expect(state.jobs).toHaveLength(1);
+  expect(state.log).toContainEqual([
+    { outcome: "exhausted", reason: "unknown" },
+    "workdown.jira-change.recovery",
+  ]);
 });

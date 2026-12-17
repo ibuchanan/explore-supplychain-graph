@@ -8,6 +8,12 @@ const state = vi.hoisted(() => ({
   requests: 0,
   ingestions: 0,
   failNextIngestion: false,
+  subjectStatus: 200,
+  summary: "Shared subject",
+  registrationPresent: true,
+  sharingAllowed: true,
+  connection: "development-loopback",
+  revoked: false,
   enqueue:
     vi.fn<
       (event: {
@@ -82,19 +88,38 @@ vi.mock("../src/exchange/exchange-registry", () => ({
     document: string,
   ) => {
     vi.advanceTimersByTime(state.lookupElapsed);
-    return { cloudId, connection, document, accountId: "admin" };
+    if (state.registrationPresent)
+      return { cloudId, connection, document, accountId: "admin" };
+    return undefined;
   },
   registrationsForSubject: async (cloudId: string) => {
     vi.advanceTimersByTime(state.lookupElapsed);
     return [
       {
         cloudId,
-        connection: "development-loopback",
+        connection: state.connection,
         document: `ari:cloud:jira:${cloudId}:issue/10042`,
         accountId: "admin",
       },
     ];
   },
+}));
+vi.mock("../src/peer-connection/connection-storage", async (original) => ({
+  ...(await original<
+    typeof import("../src/peer-connection/connection-storage")
+  >()),
+  readLifecycle: async (connectionId: string) => ({
+    revision: "test-revision",
+    payload: {
+      record: {
+        connectionId,
+        state: state.revoked ? "revoked" : "active",
+        direction: "outgoing",
+        readiness: "confirmed",
+        credentialGeneration: 1,
+      },
+    },
+  }),
 }));
 vi.mock("../src/adapters/twg/graph", () => ({
   ingestWorkdown: async () => {
@@ -144,6 +169,12 @@ beforeEach(() => {
   state.requests = 0;
   state.ingestions = 0;
   state.failNextIngestion = false;
+  state.subjectStatus = 200;
+  state.summary = "Shared subject";
+  state.registrationPresent = true;
+  state.sharingAllowed = true;
+  state.connection = "development-loopback";
+  state.revoked = false;
   state.enqueue.mockReset().mockResolvedValue({ jobId: "synthetic-job" });
   state.signals = [];
   vi.stubGlobal("fetch", async (url: string) => {
@@ -160,7 +191,7 @@ beforeEach(() => {
       return Response.json({
         permissions: {
           ADMINISTER: { havePermission: true },
-          ADMINISTER_PROJECTS: { havePermission: true },
+          ADMINISTER_PROJECTS: { havePermission: state.sharingAllowed },
         },
       });
     if (path.endsWith("/field/search")) {
@@ -170,12 +201,14 @@ beforeEach(() => {
       return Response.json({ baseUrl: "https://source.example.com" });
     if (path.endsWith("/search/jql"))
       return Response.json({ isLast: true, issues: [] });
+    if (path.includes("/issue/") && state.subjectStatus !== 200)
+      return new Response(null, { status: state.subjectStatus });
     if (path.includes("/issue/"))
       return Response.json({
         id: "10042",
         key: "DEMO-42",
         fields: {
-          summary: "Shared subject",
+          summary: state.summary,
           issuetype: { name: "Epic", hierarchyLevel: 1 },
           updated: "2026-11-15T10:30:00.000Z",
           description: null,
@@ -324,4 +357,77 @@ it("uses the 15-second product-event deadline and preserves the last Publication
   state.elapsed = 0;
   expect(await rpc("document.get", read)).toEqual(previousDocument);
   expect(await rpc("publication.status", read)).toEqual(previousPublication);
+});
+
+const changeEvent = {
+  eventType: "avi:jira:updated:issue",
+  issue: { id: "10042" },
+};
+
+function queuedRefresh(): AsyncEvent {
+  const queued = state.enqueue.mock.calls[0]?.[0];
+  if (!queued) throw new Error("Expected a queued Jira refresh");
+  return {
+    body: queued.body,
+    queueName: "workdown-retries",
+    jobId: "job",
+    eventId: "event",
+  };
+}
+
+it("publishes a changed Subject after the queued recovery of a temporary Jira read failure", async () => {
+  expect(await rpc("exchange.start")).toHaveProperty(
+    "result.updateSequenceNumber",
+    1,
+  );
+  state.summary = "Edited subject";
+  state.subjectStatus = 503;
+  await onJiraChange(changeEvent, context);
+  expect(state.ingestions).toBe(1);
+  expect(state.enqueue).toHaveBeenCalledOnce();
+  state.subjectStatus = 200;
+  await onRetry(queuedRefresh(), context);
+  expect(
+    await rpc("document.get", { connection: params.connection, document }),
+  ).toHaveProperty("result.updateSequenceNumber", 2);
+  expect(state.ingestions).toBe(2);
+  expect(state.enqueue).toHaveBeenCalledOnce();
+});
+
+it.each([
+  "removed registration",
+  "lost project permission",
+  "revoked Peer Connection",
+])("does not publish on recovery after %s", async (reason) => {
+  if (reason === "revoked Peer Connection")
+    state.connection = "00000000-0000-4000-8000-000000000003";
+  state.subjectStatus = 503;
+  await onJiraChange(changeEvent, context);
+  expect(state.enqueue).toHaveBeenCalledOnce();
+  state.subjectStatus = 200;
+  state.registrationPresent = reason !== "removed registration";
+  state.sharingAllowed = reason !== "lost project permission";
+  state.revoked = reason === "revoked Peer Connection";
+  state.requests = 0;
+  expect(await onRetry(queuedRefresh(), context)).toBeUndefined();
+  expect(state.requests).toBe(reason === "removed registration" ? 0 : 1);
+  expect(state.records.size).toBe(0);
+  expect(state.enqueue).toHaveBeenCalledOnce();
+});
+
+it("does not queue recovery for a forbidden Subject read", async () => {
+  state.subjectStatus = 403;
+  await onJiraChange(changeEvent, context);
+  expect(state.enqueue).not.toHaveBeenCalled();
+  expect(state.ingestions).toBe(0);
+});
+
+it("does not add a refresh job when downstream ingestion already owns the retry", async () => {
+  state.failNextIngestion = true;
+  await onJiraChange(changeEvent, context);
+  expect(state.ingestions).toBe(1);
+  expect(state.enqueue).toHaveBeenCalledOnce();
+  expect(state.enqueue.mock.calls[0]?.[0].body).toMatchObject({
+    stage: "ingestion",
+  });
 });

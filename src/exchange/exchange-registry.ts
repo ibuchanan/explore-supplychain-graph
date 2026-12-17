@@ -48,7 +48,9 @@ export async function findRegistration(
     typeof value.accountId !== "string" ||
     !value.accountId.trim()
   )
-    throw new Error("Invalid Exchange registration");
+    throw Object.assign(new Error("Invalid Exchange registration"), {
+      kind: "validation",
+    });
   return value;
 }
 
@@ -64,7 +66,10 @@ async function sourceConnections() {
       if (value?.direction === "outgoing") connections.add(value.connectionId);
     }
     cursor = page.nextCursor;
-    if (cursor && seen.has(cursor)) throw new Error("Repeated registry cursor");
+    if (cursor && seen.has(cursor))
+      throw Object.assign(new Error("Repeated registry cursor"), {
+        kind: "validation",
+      });
     if (cursor) seen.add(cursor);
   } while (cursor);
   return connections;

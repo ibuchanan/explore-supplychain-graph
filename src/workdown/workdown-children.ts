@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
-import { type CommandContext, jiraGet } from "../adapters/jira/jira";
+import { type CommandContext, readSourceJira } from "../adapters/jira/jira";
 
 export const escapeMarkdown = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/[\\`*_{}[\]<>()#+!|~>-]/g, "\\$&");
@@ -152,11 +152,7 @@ async function* searchChildPages(
   });
   const tokens = new Set<string>();
   for (;;) {
-    const response = await jiraGet(
-      context.installation,
-      context.principal.authorization,
-      `search/jql?${query}`,
-    );
+    const response = await readSourceJira(context, `search/jql?${query}`);
     const page = response.ok
       ? readPage(await response.json(), tokens)
       : undefined;

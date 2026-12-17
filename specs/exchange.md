@@ -33,8 +33,16 @@ that event. It checks the loopback and outgoing Connection inventory for that
 exact Subject, without querying other Subjects' registrations. Existing
 registration keys remain valid; no backfill is required. Event selection still
 scales with the number of Connections, not the number of registered Subjects.
-A delivery retry reads one exact registration. Both paths use the current
-sharing principal; Exchange rechecks that principal's Subject authority.
+A transient registry lookup or Jira Source read failure can schedule recovery
+on the existing Forge queue. Registry recovery repeats the Subject lookup;
+Source read recovery looks up only the affected Connection and Subject. Each has
+up to three recovery attempts after the initial failure. Source read recovery
+honors supported Jira `Retry-After` guidance. Recovery and terminal outcomes
+appear in sanitized Forge logs. A missing registration, revoked Connection,
+or authorization denial stops the affected refresh. Delivery, ingestion, and
+notification keep their own retry paths. Both refresh and delivery retry use
+the current sharing principal; Exchange rechecks that principal's Subject
+authority.
 Child-only changes do not trigger refresh. An explicit authorized start also
 regenerates the snapshot; export alone does not. No scheduled refresh,
 source-Epic deletion handling, or reconciliation sweep is provided. See the

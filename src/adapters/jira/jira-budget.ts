@@ -19,7 +19,8 @@ export function withJiraBudget<T>(work: () => T, durationMs = 35_000): T {
 export function checkJiraDeadline() {
   const remaining =
     (invocation.getStore()?.deadline ?? Infinity) - performance.now();
-  if (remaining <= 0) throw new Error("Jira deadline exhausted");
+  if (remaining <= 0)
+    throw new DOMException("Jira deadline exhausted", "TimeoutError");
   return remaining;
 }
 

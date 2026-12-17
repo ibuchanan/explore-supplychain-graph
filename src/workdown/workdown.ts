@@ -1,5 +1,5 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
-import { type CommandContext, jiraGet } from "../adapters/jira/jira";
+import { type CommandContext, readSourceJira } from "../adapters/jira/jira";
 import { checkJiraDeadline } from "../adapters/jira/jira-budget";
 import type { HandlerMap } from "../rpc/generated/contract";
 import { resolveStartDate } from "./start-date";
@@ -141,15 +141,14 @@ const subjectRead: ReadPolicy = {
 };
 
 async function readJiraJson<T>(
-  { installation, principal }: CommandContext,
+  context: CommandContext,
   path: string | (() => string),
   policy: ReadPolicy,
   decode: (body: unknown) => Result<T, ReadFailure>,
 ): Promise<Result<T, ReadFailure>> {
   try {
-    const response = await jiraGet(
-      installation,
-      principal.authorization,
+    const response = await readSourceJira(
+      context,
       typeof path === "string" ? path : path(),
     );
     const failure = policy.statuses?.get(response.status);

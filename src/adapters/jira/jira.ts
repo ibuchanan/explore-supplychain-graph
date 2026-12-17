@@ -1,4 +1,5 @@
 import type { operations } from "@forge-ahead/atlassian-api-types/jira-platform-3";
+import { classifyFailure, type IngestionFailure } from "../../retry";
 import { checkJiraDeadline, countJiraRequest } from "./jira-budget";
 
 type CurrentUser =
@@ -25,6 +26,7 @@ export type Principal = {
 export type CommandContext = {
   installation: Installation;
   principal: Principal;
+  onTransientJiraRead?: (failure: IngestionFailure) => void;
 };
 
 export function installation(context: {
@@ -44,12 +46,23 @@ export async function jiraGet(
   installation: Installation,
   authorization: string | JiraReader,
   path: string,
+  onTransient?: CommandContext["onTransientJiraRead"],
 ): Promise<Pick<Response, "status" | "ok" | "json">> {
-  countJiraRequest();
+  let remaining: number;
+  try {
+    countJiraRequest();
+    remaining = checkJiraDeadline();
+  } catch (error) {
+    if (onTransient) reportTransient(onTransient, classifyFailure(error));
+    throw error;
+  }
   const controller = new AbortController();
   const timer = setTimeout(
-    () => controller.abort(new Error("Jira request timed out")),
-    Math.min(10_000, checkJiraDeadline()),
+    () =>
+      controller.abort(
+        new DOMException("Jira request timed out", "TimeoutError"),
+      ),
+    Math.min(10_000, remaining),
   );
   const aborted = new Promise<never>((_, reject) => {
     controller.signal.addEventListener(
@@ -74,13 +87,48 @@ export async function jiraGet(
           }),
       aborted,
     ]);
-    if (!response.ok) return response;
+    if (!response.ok) {
+      if (onTransient) reportTransient(onTransient, classifyFailure(response));
+      return response;
+    }
     const data = await Promise.race([response.json(), aborted]);
     checkJiraDeadline();
     return { status: response.status, ok: response.ok, json: async () => data };
+  } catch (error) {
+    if (onTransient) {
+      const failure = classifyFailure(error);
+      reportTransient(
+        onTransient,
+        error instanceof TypeError && failure.kind === "unknown"
+          ? { kind: "unavailable" }
+          : failure,
+      );
+    }
+    throw error;
   } finally {
     clearTimeout(timer);
   }
+}
+
+function reportTransient(
+  report: NonNullable<CommandContext["onTransientJiraRead"]>,
+  failure: IngestionFailure,
+) {
+  if (
+    failure.kind === "unavailable" ||
+    failure.kind === "rate-limited" ||
+    failure.kind === "timeout"
+  )
+    report(failure);
+}
+
+export function readSourceJira(context: CommandContext, path: string) {
+  return jiraGet(
+    context.installation,
+    context.principal.authorization,
+    path,
+    context.onTransientJiraRead,
+  );
 }
 
 export async function authenticate(
@@ -158,9 +206,8 @@ export async function isProjectAdmin(
 ): Promise<boolean> {
   if (!issue.trim()) return false;
   try {
-    const response = await jiraGet(
-      context.installation,
-      context.principal.authorization,
+    const response = await readSourceJira(
+      context,
       `mypermissions?permissions=ADMINISTER_PROJECTS&${/^\d+$/.test(issue) ? "issueId" : "issueKey"}=${encodeURIComponent(issue)}`,
     );
     if (!response.ok) return false;

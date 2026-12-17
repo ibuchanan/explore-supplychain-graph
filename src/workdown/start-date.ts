@@ -1,4 +1,4 @@
-import { type CommandContext, jiraGet } from "../adapters/jira/jira";
+import { type CommandContext, readSourceJira } from "../adapters/jira/jira";
 
 type Field = {
   id: string;
@@ -59,9 +59,8 @@ async function catalog(
   let total: number | undefined;
   // Bound pathological or changing catalogs; never return a partial mapping.
   for (let page = 0; page < 1000; page++) {
-    const response = await jiraGet(
-      context.installation,
-      context.principal.authorization,
+    const response = await readSourceJira(
+      context,
       `field/search?expand=stableId&startAt=${fields.size}&maxResults=100${scope}`,
     );
     if (!response.ok) return undefined;

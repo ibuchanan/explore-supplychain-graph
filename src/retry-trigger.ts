@@ -5,6 +5,7 @@ import {
   withJiraBudget,
 } from "./adapters/jira/jira-budget";
 import { eventPrincipal } from "./adapters/jira/jira-event-adapter";
+import { retryJiraRefresh } from "./adapters/jira/jira-trigger";
 import { consumeGraphReplay } from "./adapters/twg/graph";
 import { findRegistration } from "./exchange/exchange-registry";
 import { consumeWithdrawal } from "./exchange/withdrawal";
@@ -30,6 +31,8 @@ async function handleRetry(
   const site = installation(context);
   if (!site) return;
   const body = event.body;
+  if (body?.["kind"] === "jira-refresh")
+    return retryJiraRefresh(body, site, event.retryContext?.retryCount ?? 0);
   if (body?.["kind"] === "graph-replay")
     return consumeGraphReplay(
       body,
