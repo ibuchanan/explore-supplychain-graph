@@ -4,6 +4,7 @@ import { createWebDispatcher } from "@forge-ahead/rpc";
 import { authenticate, installation } from "../adapters/jira/jira";
 import { withJiraBudget } from "../adapters/jira/jira-budget";
 import { bridgeAudit } from "../logging/audit";
+import { logger } from "../logging/logging";
 import { options } from "../rpc";
 
 const dispatcher = createWebDispatcher(options, { requireAudit: true });
@@ -13,7 +14,7 @@ type ActionContext = {
   principal?: { accountId?: string };
   installation?: {
     ari: { installationId: string };
-    contexts: { toString(): string }[];
+    contexts: { cloudId?: string; toString(): string }[];
   };
 };
 
@@ -34,6 +35,17 @@ function commandParams(payload: unknown, cloudId: string) {
   return inputs;
 }
 
+// Pre-dispatch refusals leave no audit event, so record only which gate fired.
+// A fixed number, never an identity, ARI, or payload value.
+function deny(gate: 1 | 2 | 3 | 4 | 5 | 6, method: string) {
+  try {
+    logger.warn({ gate, method }, "workdown.scout.denied");
+  } catch {
+    // Diagnostics must not change the refusal.
+  }
+  return { ok: false, code: -32001 } as const;
+}
+
 export async function runReadAction(
   method:
     | "workdown.export"
@@ -49,18 +61,25 @@ export async function runReadAction(
       const site = installation(context);
       const accountId = context.principal?.accountId;
       if (!site || typeof accountId !== "string" || !accountId.trim())
-        return { ok: false, code: -32001 };
-      if (
-        context.installation &&
-        (context.installation.ari.installationId !==
-          getAppContext().installationAri.installationId ||
+        return deny(1, method);
+      if (context.installation) {
+        if (
+          context.installation.ari.installationId !==
+          getAppContext().installationAri.installationId
+        )
+          return deny(2, method);
+        // Match by the typed cloudId as well as the ARI string, which Forge may format differently.
+        if (
           !context.installation.contexts.some(
-            (entry) => entry.toString() === context.installContext,
-          ))
-      )
-        return { ok: false, code: -32001 };
+            (entry) =>
+              entry.cloudId === site.cloudId ||
+              entry.toString() === context.installContext,
+          )
+        )
+          return deny(6, method);
+      }
       const params = commandParams(payload, site.cloudId);
-      if (!params) return { ok: false, code: -32001 };
+      if (!params) return deny(3, method);
       const verified = await authenticate(
         (path, signal) =>
           api.asUser().requestJira(assumeTrustedRoute(`/rest/api/3/${path}`), {
@@ -73,13 +92,16 @@ export async function runReadAction(
         verified.kind !== "authenticated" ||
         verified.principal.accountId !== accountId
       )
-        return { ok: false, code: -32001 };
+        return deny(4, method);
       const result = await dispatcher.dispatch(
         { jsonrpc: "2.0", id: randomUUID(), method, params },
         { installation: site, principal: verified.principal },
         bridgeAudit(site, accountId),
       );
-      if ("error" in result) return { ok: false, code: result.error.code };
+      if ("error" in result) {
+        if (result.error.code === -32001) deny(5, method);
+        return { ok: false, code: result.error.code };
+      }
       return method === "workdown.export"
         ? { ok: true, workdown: result.result }
         : { ok: true, status: result.result };
