@@ -270,7 +270,19 @@ it("imports a masked invitation without accepting until the admin selects the pe
   expect(screen.queryByLabelText("Destination Jira cloud ID")).toBeNull();
   const input = screen.getByLabelText("Invitation bundle") as HTMLInputElement;
   expect(input.type).toBe("password");
-  fireEvent.change(input, { target: { value: JSON.stringify(bundle) } });
+  const valid = JSON.stringify(bundle);
+  const malformed = valid.slice(0, -1);
+  fireEvent.change(input, { target: { value: malformed } });
+  click("Import");
+  expect(
+    await screen.findByText("Paste a valid invitation bundle."),
+  ).toBeTruthy();
+  expect(input.value).toBe(malformed);
+  expect(invoke).not.toHaveBeenCalledWith(
+    "connections.import",
+    expect.anything(),
+  );
+  fireEvent.change(input, { target: { value: `${input.value}}` } });
   click("Import");
   await screen.findByText("Pending");
   expect(invoke).toHaveBeenCalledWith("connections.import", {
@@ -281,6 +293,21 @@ it("imports a masked invitation without accepting until the admin selects the pe
     expect.anything(),
   );
   expect(screen.queryByLabelText("Invitation bundle")).toBeNull();
+  click("Create connection");
+  click("Import invitation to receive");
+  const reopened = screen.getByLabelText(
+    "Invitation bundle",
+  ) as HTMLInputElement;
+  expect(reopened.value).toBe("");
+  fireEvent.change(reopened, { target: { value: malformed } });
+  click("Cancel");
+  click("Create connection");
+  click("Import invitation to receive");
+  expect(
+    (screen.getByLabelText("Invitation bundle") as HTMLInputElement).value,
+  ).toBe("");
+  expect(screen.queryByText("Paste a valid invitation bundle.")).toBeNull();
+  click("Cancel");
   click("View details");
   expect(screen.getByText(/not filtered by Connection/i)).toBeTruthy();
   click("Open Operational logs");

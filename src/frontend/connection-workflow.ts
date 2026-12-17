@@ -246,11 +246,10 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
     importInvitation() {
       if (!snapshot.canImport) return;
       return run(async () => {
-        const { bundle } = state;
-        update({ actionError: "", bundle: "" });
+        update({ actionError: "" });
         let invitation: Invitation;
         try {
-          invitation = JSON.parse(bundle);
+          invitation = JSON.parse(state.bundle);
         } catch {
           update({ actionError: "Paste a valid invitation bundle." });
           return;
