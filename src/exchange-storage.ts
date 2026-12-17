@@ -1,7 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Filter, FilterConditions, kvs } from "@forge/kvs";
 import { err, ok, type Result } from "@forge-ahead/errors";
-import type { ExchangeStore, RetainedDocument } from "./exchange";
+import {
+  type Binding,
+  exchangeDocumentKey,
+  type ExchangeStore,
+  type RetainedDocument,
+} from "./exchange";
 import { graphExternalId } from "./publication/publication";
 import type { IngestionFailure } from "./retry";
 
@@ -20,6 +25,24 @@ const withdrawalHead = async (connection: string) =>
 const withdrawalItem = async (base: string) =>
   (await entity().get(itemKey(base)))?.payload as InventoryItem | undefined;
 
+export async function nextReplayDocument(binding: Binding, cursor?: string) {
+  const base = cursor ?? (await withdrawalHead(binding.connection));
+  if (!base) return;
+  const item = await withdrawalItem(base);
+  if (!item) return;
+  const row = await entity().get(base);
+  const record = row && retainedMetadata(row);
+  return {
+    next: item.next,
+    document:
+      record &&
+      baseKey(exchangeDocumentKey("destination", binding, record.document)) ===
+        base
+        ? record.document
+        : undefined,
+  };
+}
+
 const graphWritePolicy = {
   begin: { attempts: 3, adjust: (count: number) => count + 1 },
   // Never replay an ambiguous decrement: that could resolve another write.
@@ -36,12 +59,28 @@ function adjustGraphCount(
   return { ...graph, [connector]: adjust(count) };
 }
 
+function checkRetainedRevision(
+  tx: ReturnType<typeof kvs.transact>,
+  key: string,
+  revision?: string,
+) {
+  if (revision !== undefined)
+    tx.check(baseKey(key), {
+      entityName,
+      conditions: new Filter<Stored>().and(
+        "revision",
+        FilterConditions.equalTo(revision),
+      ),
+    });
+}
+
 // Journal a write before dispatch. Only a positive acknowledgment resolves it.
 // Completion can run after revocation, but never changes the lifecycle or content.
 export async function recordGraphWrite(
   key: string,
   connector: string,
   fence?: DeliveryFence,
+  retainedRevision?: string,
 ) {
   const inventoryKey = itemKey(baseKey(key));
   const policy = graphWritePolicy[fence ? "begin" : "complete"];
@@ -53,6 +92,7 @@ export async function recordGraphWrite(
     const revision = randomUUID();
     const tx = kvs.transact();
     if (fence) fenceTransaction(tx, fence);
+    checkRetainedRevision(tx, key, retainedRevision);
     try {
       await tx
         .set<Stored>(
@@ -266,6 +306,7 @@ const entity = () => kvs.entity<Stored>(entityName);
 const snapshotFields = ["version", "publication", "revision"] as const;
 const optionalMetadata = [
   "publishedSequence",
+  "graphProjection",
   "notificationPending",
   "delivery",
   "ingestion",

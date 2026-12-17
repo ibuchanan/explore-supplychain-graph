@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
-import { kvs } from "@forge/kvs";
+import { kvs, WhereConditions } from "@forge/kvs";
 import type { ExchangeRegistration } from "../exchange";
 import { pageConnections } from "../peer-connection/connection-storage";
 
 type Reference = Omit<ExchangeRegistration, "accountId">;
+const registrationPrefix = (cloudId: string) =>
+  `exchange-registration:${cloudId}:`;
 const registrationKey = (reference: Reference) =>
-  `exchange-registration:${reference.cloudId}:` +
+  registrationPrefix(reference.cloudId) +
   createHash("sha256")
     .update(JSON.stringify([reference.connection, reference.document]))
     .digest("hex");
@@ -66,6 +68,29 @@ async function sourceConnections() {
     if (cursor) seen.add(cursor);
   } while (cursor);
   return connections;
+}
+
+export async function pageLoopbackDocuments(cloudId: string, cursor?: string) {
+  const query = kvs
+    .query()
+    .where("key", WhereConditions.beginsWith(registrationPrefix(cloudId)))
+    .limit(10);
+  const page = await (cursor
+    ? query.cursor(cursor)
+    : query
+  ).getMany<ExchangeRegistration>();
+  return {
+    documents: page.results.flatMap(({ key, value }) =>
+      value?.cloudId === cloudId &&
+      value.connection === "development-loopback" &&
+      typeof value.document === "string" &&
+      localDocument(cloudId, value.document) &&
+      key === registrationKey(value)
+        ? [value.document]
+        : [],
+    ),
+    nextCursor: page.nextCursor,
+  };
 }
 
 export async function registrationsForSubject(

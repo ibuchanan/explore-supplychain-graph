@@ -30,6 +30,7 @@ import {
   withOperationalLogs,
 } from "./logging/logging";
 import {
+  activePeer,
   claimPeerNonce,
   deletePeerSecret,
   inspectedRecord,
@@ -883,16 +884,7 @@ function peerBinding(context: {
   return binding;
 }
 
-export const activePeer = (
-  record: Lifecycle["payload"]["record"] | undefined,
-  connection: string,
-  direction: "incoming" | "outgoing",
-) =>
-  record?.connectionId === connection &&
-  record.direction === direction &&
-  record.state === "active" &&
-  record.readiness === "confirmed" &&
-  record.credentialGeneration === 1;
+export { activePeer } from "./peer-connection/connection-storage";
 
 export async function sendPeerDelivery(
   candidate: RetainedDocument,

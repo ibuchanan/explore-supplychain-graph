@@ -23,6 +23,23 @@ visibility, exact downstream byte retention, or structured Frontmatter indexing.
 [Installed loopback evidence][evidence] covers acknowledgment and manual Rovo
 Search, not all sites or worst-case payloads.
 
+## Connector replacement
+
+A trusted Forge connector callback queues a bounded scan for the active
+installation binding. The worker enumerates incoming Peer Connections through
+Destination withdrawal inventory and development loopback through Source
+registrations. Before re-ingesting, it checks that the binding and Connection
+are still eligible and the current retained sequence is already published.
+A newer, unacknowledged retained version remains on the normal Publication
+path; replay does not restore stale versions.
+
+The retained connector and sequence identify the last acknowledged Graph
+projection. Acknowledgment on a previous connector does not suppress replay
+into a replacement. Legacy rows with no connector acknowledgment can be
+replayed. Replay updates projection metadata only: it does not change the
+Publication sequence or send a Publication notification. Search visibility
+still requires separate verification.
+
 ## Destination Automation
 
 `publication.published` is an internal notification, not a Forge App Event.

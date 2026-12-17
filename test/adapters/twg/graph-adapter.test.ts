@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -16,6 +17,9 @@ const forge = vi.hoisted(() => ({
   delete: vi.fn(),
   setObjects: vi.fn(),
   entityGet: vi.fn(),
+  push: vi.fn(),
+  query: vi.fn(),
+  notify: vi.fn(),
 }));
 vi.mock("@forge/api", async (original) => ({
   ...(await original<typeof import("@forge/api")>()),
@@ -27,8 +31,24 @@ vi.mock("@forge/kvs", async (original) => ({
     get: forge.get,
     set: forge.set,
     delete: forge.delete,
+    query: forge.query,
     entity: () => ({ get: forge.entityGet }),
+    transact: () => ({
+      set() {
+        return this;
+      },
+      execute: async () => {},
+    }),
   },
+}));
+vi.mock("@forge/events", async (original) => ({
+  ...(await original<typeof import("@forge/events")>()),
+  Queue: class {
+    push = forge.push;
+  },
+}));
+vi.mock("../../../src/publication/automation-webhook", () => ({
+  notifyAutomation: forge.notify,
 }));
 vi.mock("@forge/teamwork-graph", () => ({
   graph: { setObjects: forge.setObjects },
@@ -142,6 +162,145 @@ describe("onGraphConnectionChange", () => {
   });
 });
 
+it("restores an acknowledged Workdown unchanged without notifying again", async () => {
+  const stored = new Map<string, unknown>();
+  forge.get.mockImplementation(async (key) => stored.get(key));
+  forge.set.mockImplementation(async (key, value) => {
+    stored.set(key, value);
+  });
+  forge.delete.mockImplementation(async (key) => {
+    stored.delete(key);
+  });
+  const base = createHash("sha256")
+    .update(
+      JSON.stringify([
+        cloudId,
+        binding.connection,
+        "destination",
+        record.document,
+      ]),
+    )
+    .digest("hex");
+  const metadata = {
+    version: "7",
+    publication: "[7,false]",
+    payload: {
+      document: record.document,
+      publishedSequence: 7,
+      notificationPending: false,
+    },
+  };
+  forge.entityGet.mockImplementation(async (key: string) => {
+    if (key === base) return metadata;
+    if (key.startsWith(`${base}:`))
+      return {
+        version: "7",
+        payload: key.endsWith(":0")
+          ? Buffer.from(record.workdown).toString("base64")
+          : "",
+      };
+    return undefined;
+  });
+  const registrationHash = createHash("sha256")
+    .update(JSON.stringify([binding.connection, record.document]))
+    .digest("hex");
+  forge.query.mockReturnValue({
+    where() {
+      return this;
+    },
+    limit() {
+      return this;
+    },
+    getMany: async () => ({
+      results: [
+        {
+          key: `exchange-registration:${cloudId}:${registrationHash}`,
+          value: {
+            ...binding,
+            document: record.document,
+            accountId: "previous-admin",
+          },
+        },
+      ],
+    }),
+  });
+  forge.setObjects.mockResolvedValue({
+    success: true,
+    results: {
+      accepted: [
+        { entityType: "atlassian:document", entityId: { id: record.document } },
+      ],
+    },
+  });
+  stored.set(connectorKey, connector);
+  expect(await ingestWorkdown(record, binding)).toEqual(ok({ connector }));
+  await onGraphConnectionChange(
+    { action: "DELETED", connectionId: connector },
+    installContext,
+  );
+  await onGraphConnectionChange(
+    { action: "CREATED", connectionId: "replacement" },
+    installContext,
+  );
+  expect(forge.push).toHaveBeenCalledWith(
+    expect.objectContaining({
+      body: expect.objectContaining({
+        kind: "graph-replay",
+        connector: "replacement",
+      }),
+    }),
+  );
+  for (let i = 0; i < 10; i++) {
+    const queued = forge.push.mock.calls[i]?.[0];
+    if (!queued) break;
+    await graphAdapter.consumeGraphReplay(queued.body, cloudId, 0);
+  }
+  expect(
+    forge.setObjects.mock.calls.map(([request]) => request.connectionId),
+  ).toEqual([connector, "replacement"]);
+  expect(forge.setObjects.mock.calls[1]?.[0].objects).toEqual(
+    forge.setObjects.mock.calls[0]?.[0].objects,
+  );
+  expect(forge.notify).not.toHaveBeenCalled();
+});
+
+it("does not scan for replay after the queued connector has been replaced", async () => {
+  forge.get.mockResolvedValue("active-connector");
+  await graphAdapter.consumeGraphReplay(
+    { cloudId, connector: "old-connector" },
+    cloudId,
+    0,
+  );
+  expect(forge.query).not.toHaveBeenCalled();
+  expect(forge.setObjects).not.toHaveBeenCalled();
+});
+
+it("does not load or reindex a newer retained sequence that was not published", async () => {
+  forge.get.mockResolvedValue(connector);
+  forge.entityGet.mockResolvedValueOnce({
+    version: "8",
+    publication: "[7,false]",
+    payload: {
+      document: record.document,
+      publishedSequence: 7,
+      notificationPending: false,
+    },
+  });
+  await graphAdapter.consumeGraphReplay(
+    {
+      cloudId,
+      connector,
+      phase: "document",
+      connection: binding.connection,
+      document: record.document,
+    },
+    cloudId,
+    0,
+  );
+  expect(forge.entityGet).toHaveBeenCalledTimes(1);
+  expect(forge.setObjects).not.toHaveBeenCalled();
+});
+
 describe("ingestWorkdown", () => {
   it.each([
     ["loopback outside development", production, binding],
@@ -189,7 +348,7 @@ describe("ingestWorkdown", () => {
         ],
       },
     });
-    expect(await ingestWorkdown(record, binding)).toEqual(ok(undefined));
+    expect(await ingestWorkdown(record, binding)).toEqual(ok({ connector }));
     expect(forge.setObjects).toHaveBeenCalledExactlyOnceWith({
       connectionId: connector,
       objects: [

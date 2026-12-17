@@ -45,6 +45,17 @@ export type Lifecycle = {
     >;
   };
 };
+export const activePeer = (
+  record: ConnectionRecord | undefined,
+  connection: string,
+  direction: "incoming" | "outgoing",
+) =>
+  record?.connectionId === connection &&
+  record.direction === direction &&
+  record.state === "active" &&
+  record.readiness === "confirmed" &&
+  record.credentialGeneration === 1;
+
 const lifecycle = () => kvs.entity<Lifecycle>("peer-lifecycle");
 
 export async function readLifecycle(

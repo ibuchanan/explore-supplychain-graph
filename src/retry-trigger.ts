@@ -5,6 +5,7 @@ import {
   withJiraBudget,
 } from "./adapters/jira/jira-budget";
 import { eventPrincipal } from "./adapters/jira/jira-event-adapter";
+import { consumeGraphReplay } from "./adapters/twg/graph";
 import { findRegistration } from "./exchange/exchange-registry";
 import { consumeWithdrawal } from "./exchange/withdrawal";
 import { withOperationalLogs } from "./logging/logging";
@@ -29,6 +30,12 @@ async function handleRetry(
   const site = installation(context);
   if (!site) return;
   const body = event.body;
+  if (body?.["kind"] === "graph-replay")
+    return consumeGraphReplay(
+      body,
+      site.cloudId,
+      event.retryContext?.retryCount ?? 0,
+    );
   if (body?.["kind"] === "withdrawal")
     return consumeWithdrawal(body["connectionId"]);
   if (body?.["kind"] === "peer-revocation")

@@ -37,7 +37,7 @@ export type PublicationDependencies = {
     record: RetainedDocument,
     binding: Binding,
     fence?: { connection: string; revision: string },
-  ) => Promise<Result<void, IngestionFailure>>;
+  ) => Promise<Result<void | { connector: string }, IngestionFailure>>;
   notify?: (
     notification: PublicationNotification,
   ) => Promise<NotificationResult>;
@@ -55,8 +55,19 @@ export type PublicationDependencies = {
   ) => void;
 };
 type StageOutcome =
-  | Result<void, IngestionFailure>
+  | Result<void | { connector: string }, IngestionFailure>
   | Result<"delivered" | "disabled", IngestionFailure>;
+
+function acknowledgedPublication(sequence: number, outcome: StageOutcome) {
+  const value = "value" in outcome ? outcome.value : undefined;
+  return {
+    publishedSequence: sequence,
+    notificationPending: true,
+    ...(typeof value === "object"
+      ? { graphProjection: { connector: value.connector, sequence } }
+      : {}),
+  };
+}
 
 function notifyPublication(
   deps: PublicationDependencies,
@@ -145,7 +156,7 @@ async function runDestination(
 
   async function ingest(
     record: RetainedProgress,
-  ): Promise<Result<void, IngestionFailure>> {
+  ): Promise<Result<void | { connector: string }, IngestionFailure>> {
     if (!deps.ingest) return err({ kind: "unknown" });
     // Chunks are immutable within a version, even as the revision changes.
     if (
@@ -242,7 +253,7 @@ async function runDestination(
       [stage]: status,
       ...(succeeded &&
         (stage === "ingestion"
-          ? { publishedSequence: sequence, notificationPending: true }
+          ? acknowledgedPublication(sequence, outcome)
           : { notificationPending: false })),
     };
     if (!(await saveStage(store, storageKey, record, next, peerFence))) {
@@ -309,6 +320,9 @@ export function retainedCandidate(
     ...(current?.publishedSequence === undefined
       ? {}
       : { publishedSequence: current.publishedSequence }),
+    ...(current?.graphProjection
+      ? { graphProjection: current.graphProjection }
+      : {}),
     ...(current?.notificationPending === undefined
       ? {}
       : { notificationPending: current.notificationPending }),
