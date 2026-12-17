@@ -28,6 +28,7 @@ similar feature is not evidence that an upstream library can replace it.
 - [ADRs](adr/) record decisions that still constrain the app.
 - [Evidence](evidence/) preserves dated tests and research. A passing scenario
   is evidence for that installation and version, not a platform guarantee.
+  See also [web trigger admission evidence](evidence/webtrigger-admission.md).
 - [Design history](design-history/) preserves earlier scope, UI plans, and prior
   art. Use the package specs and implementation for current behavior.
 - [Project explanation](../docs/explanation/why-supplychain-graph-shares-work-packages.md)
