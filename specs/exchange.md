@@ -77,7 +77,8 @@ cannot be established. A delete acknowledgment is insufficient if an
 in-flight ingestion might still recreate the object. Retry deletion within
 policy and report exhaustion rather than declaring success when uncertain.
 Withdrawal cannot recall exports, undo Automation, or promise instant Search
-removal. The [deletion probe][evidence] does not verify installed withdrawal.
+removal. The [historical deletion experiment][evidence] does not verify
+installed withdrawal.
 
 ## Reuse question
 

@@ -439,7 +439,8 @@ checks. Do not introduce an authentication bypass or test-only public Command.
   withdrawal.
 - `src/exchange.ts`, `src/exchange-storage.ts`: loopback retention, version
   allocation, conditional publication acknowledgment, and destination reads.
-- `src/adapters/twg/`: graph ingestion, connector lifecycle, and deletion probe.
+- `src/adapters/twg/`: graph ingestion, connector lifecycle, and the graph
+  deletion adapter for withdrawal.
 - `src/publication/`: Destination stage progression and retry decisions, graph
   projection, notification dispatch, and Destination Automation webhook
   configuration and delivery. Exchange still owns Workdown acceptance and

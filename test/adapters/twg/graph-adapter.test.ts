@@ -1,10 +1,13 @@
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import {
-  ingestWorkdown,
-  onGraphConnectionChange,
-} from "../../../src/adapters/twg/graph";
+import * as graphAdapter from "../../../src/adapters/twg/graph";
+
+const { ingestWorkdown, onGraphConnectionChange } = graphAdapter;
+
+it("does not expose the retired disposable deletion handler to Forge", () => {
+  expect(graphAdapter).not.toHaveProperty("onDeletionProbe");
+});
 
 const forge = vi.hoisted(() => ({
   context: vi.fn(),
