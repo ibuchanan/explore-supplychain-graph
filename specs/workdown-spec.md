@@ -357,10 +357,9 @@ for a unique site-wide type or require a configured type ID. Multiple Jira
 issue types with the same name can therefore qualify independently. Missing
 or unreadable eligibility evidence still fails closed.
 
-**Implementation status:** Ticket 81 tracks this change. Versions that still
-read `WORKDOWN_XRAY_*_TYPE_IDS` continue to require their existing pins. Once a
-version implementing this rule is deployed, no values need to be migrated and
-the four legacy variables can be removed.
+When upgrading from a version that requires `WORKDOWN_XRAY_*_TYPE_IDS`, keep
+the pins until the new version is installed. No values need to be migrated;
+the four legacy variables can then be removed.
 
 #### Jira Test profile
 

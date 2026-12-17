@@ -40,8 +40,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("exports only the approved Test Execution fields without reading related records", async () => {
-  vi.stubEnv(env, pin);
+it("exports only approved Test Execution fields without a type pin or related reads", async () => {
+  vi.stubEnv(env, undefined);
   const reads: string[] = [];
   const response = await call({
     issue: execution,
@@ -97,25 +97,9 @@ Verify checkout before release.
 });
 
 it.each([
-  ["only pins for other Xray profiles", undefined],
-  ["malformed configuration", "{"],
-  ["a pin for another source site", '{"other-site":"10450"}'],
-])("fails closed with %s", async (_scenario, config) => {
-  vi.stubEnv("WORKDOWN_XRAY_TEST_TYPE_IDS", pin);
-  vi.stubEnv("WORKDOWN_XRAY_TEST_SET_TYPE_IDS", pin);
-  vi.stubEnv("WORKDOWN_XRAY_TEST_PLAN_TYPE_IDS", pin);
-  vi.stubEnv(env, config);
-  expect(await call({ issue: execution, params })).toEqual({
-    jsonrpc: "2.0",
-    id: 1,
-    error: { code: -32006, message: "Eligibility undetermined" },
-  });
-});
-
-it.each([
   [
-    "a same-named type with a different ID",
-    { issuetype: { ...execution.fields.issuetype, id: "10451" } },
+    "a type with the wrong name",
+    { issuetype: { ...execution.fields.issuetype, name: "Test Plan" } },
     -32002,
   ],
   [

@@ -38,8 +38,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("exports only the approved Test Set fields without reading member Tests", async () => {
-  vi.stubEnv(env, JSON.stringify({ [cloudId]: typeId }));
+it("exports only approved Test Set fields without a type pin or member reads", async () => {
+  vi.stubEnv(env, undefined);
   const reads: string[] = [];
   const response = await call({
     issue: testSet,
@@ -95,29 +95,9 @@ Group checkout checks.
 });
 
 it.each([
-  ["only the Xray Test pin", undefined],
-  ["malformed Test Set configuration", "{"],
   [
-    "a Test Set pin for another site",
-    '{"00000000-0000-4000-8000-000000000002":"10430"}',
-  ],
-])("fails closed with %s", async (_case, config) => {
-  vi.stubEnv(
-    "WORKDOWN_XRAY_TEST_TYPE_IDS",
-    JSON.stringify({ [cloudId]: typeId }),
-  );
-  vi.stubEnv(env, config);
-  expect(await call({ issue: testSet, params })).toEqual({
-    jsonrpc: "2.0",
-    id: 1,
-    error: { code: -32006, message: "Eligibility undetermined" },
-  });
-});
-
-it.each([
-  [
-    "a same-named type with a different ID",
-    { issuetype: { ...testSet.fields.issuetype, id: "10431" } },
+    "a type with the wrong name",
+    { issuetype: { ...testSet.fields.issuetype, name: "Test" } },
     -32002,
   ],
   [

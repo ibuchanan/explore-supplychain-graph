@@ -33,8 +33,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("exports only the approved Xray Test fields without reading related data", async () => {
-  vi.stubEnv(env, JSON.stringify({ [cloudId]: typeId }));
+it("exports only approved Test fields without a type pin or related reads", async () => {
+  vi.stubEnv(env, undefined);
   const reads: string[] = [];
   const response = await call({
     issue: testIssue,
@@ -99,32 +99,38 @@ it("refuses an indeterminate source identity without a partial document", async 
   expect(response).not.toHaveProperty("result");
 });
 
-it.each([
-  ["no configuration", undefined],
-  ["malformed configuration", "{"],
-  [
-    "configuration for another site",
-    '{"00000000-0000-4000-8000-000000000002":"10420"}',
-  ],
-  ["a non-string type ID", JSON.stringify({ [cloudId]: 10420 })],
-])("fails closed with %s", async (_case, config) => {
-  vi.stubEnv(env, config);
-  expect(await call({ issue: testIssue, params })).toEqual({
-    jsonrpc: "2.0",
-    id: 1,
-    error: { code: -32006, message: "Eligibility undetermined" },
-  });
+it("exports a same-named type with a different ID even if a legacy pin remains", async () => {
+  vi.stubEnv(env, JSON.stringify({ [cloudId]: typeId }));
+  const issue = {
+    ...testIssue,
+    fields: {
+      ...testIssue.fields,
+      issuetype: { ...testIssue.fields.issuetype, id: "10421" },
+    },
+  };
+  const response = await call({ issue, params });
+  expect(response.result).toContain('work_type: "Test"');
 });
 
 it.each([
   [
-    "a different Jira type named Test",
-    { issuetype: { ...testIssue.fields.issuetype, id: "10421" } },
+    "a type with the wrong name",
+    { issuetype: { ...testIssue.fields.issuetype, name: "test" } },
     -32002,
   ],
   [
-    "missing type ID",
-    { issuetype: { ...testIssue.fields.issuetype, id: undefined } },
+    "a nonstandard type",
+    { issuetype: { ...testIssue.fields.issuetype, hierarchyLevel: 1 } },
+    -32002,
+  ],
+  [
+    "a subtask",
+    { issuetype: { ...testIssue.fields.issuetype, subtask: true } },
+    -32002,
+  ],
+  [
+    "unknown type hierarchy",
+    { issuetype: { ...testIssue.fields.issuetype, hierarchyLevel: 0.5 } },
     -32006,
   ],
   ["a secured Test", { security: { id: "10001" } }, -32005],

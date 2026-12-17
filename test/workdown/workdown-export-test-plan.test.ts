@@ -41,8 +41,8 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it("exports only the approved Test Plan fields without traversing related work", async () => {
-  vi.stubEnv(env, pin);
+it("exports only approved Test Plan fields without a type pin or related reads", async () => {
+  vi.stubEnv(env, undefined);
   const reads: string[] = [];
   const response = await call({
     issue: testPlan,
@@ -98,24 +98,9 @@ Verify checkout before release.
 });
 
 it.each([
-  ["only the existing Xray profile pins", undefined],
-  ["malformed Test Plan configuration", "{"],
-  ["a Test Plan pin for another site", '{"other-site":"10440"}'],
-])("fails closed with %s", async (_scenario, config) => {
-  vi.stubEnv("WORKDOWN_XRAY_TEST_TYPE_IDS", pin);
-  vi.stubEnv("WORKDOWN_XRAY_TEST_SET_TYPE_IDS", pin);
-  vi.stubEnv(env, config);
-  expect(await call({ issue: testPlan, params })).toEqual({
-    jsonrpc: "2.0",
-    id: 1,
-    error: { code: -32006, message: "Eligibility undetermined" },
-  });
-});
-
-it.each([
   [
-    "a same-named type with a different ID",
-    { issuetype: { ...testPlan.fields.issuetype, id: "10441" } },
+    "a type with the wrong name",
+    { issuetype: { ...testPlan.fields.issuetype, name: "Test Set" } },
     -32002,
   ],
   [

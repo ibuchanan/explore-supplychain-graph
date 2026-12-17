@@ -227,16 +227,9 @@ type StandaloneType = NonNullable<
 function standaloneTypeFailure(
   type: Epic["fields"]["issuetype"],
   expectedName: StandaloneType,
-  cloudId: string,
 ) {
   if (!isNonblank(type?.name)) return err("eligibility-undetermined" as const);
   if (type.name !== expectedName) return err("profile-mismatch" as const);
-  if (expectedName !== "Bug") {
-    const testTypeId = configuredTestTypeId(cloudId, expectedName);
-    if (!testTypeId || !isJiraId(type.id))
-      return err("eligibility-undetermined" as const);
-    if (type.id !== testTypeId) return err("profile-mismatch" as const);
-  }
   if (
     !Number.isInteger(type.hierarchyLevel) ||
     typeof type.subtask !== "boolean"
@@ -251,40 +244,8 @@ function isJiraId(value: unknown): value is string {
   return typeof value === "string" && /^\d+$/.test(value);
 }
 
-const testTypeIdEnv = {
-  Test: "WORKDOWN_XRAY_TEST_TYPE_IDS",
-  "Test Set": "WORKDOWN_XRAY_TEST_SET_TYPE_IDS",
-  "Test Plan": "WORKDOWN_XRAY_TEST_PLAN_TYPE_IDS",
-  "Test Execution": "WORKDOWN_XRAY_TEST_EXECUTION_TYPE_IDS",
-} as const satisfies Record<Exclude<StandaloneType, "Bug">, string>;
-
-function configuredTestTypeId(
-  cloudId: string,
-  type: keyof typeof testTypeIdEnv,
-): string | undefined {
-  const configured = process.env[testTypeIdEnv[type]];
-  if (!configured) return undefined;
-  try {
-    const ids: unknown = JSON.parse(configured);
-    if (!ids || typeof ids !== "object" || !Object.hasOwn(ids, cloudId))
-      return undefined;
-    const id = (ids as Record<string, unknown>)[cloudId];
-    return isJiraId(id) ? id : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-function checkStandalone(
-  fields: Epic["fields"],
-  expectedName: StandaloneType,
-  cloudId: string,
-) {
-  const failure = standaloneTypeFailure(
-    fields.issuetype,
-    expectedName,
-    cloudId,
-  );
+function checkStandalone(fields: Epic["fields"], expectedName: StandaloneType) {
+  const failure = standaloneTypeFailure(fields.issuetype, expectedName);
   if (failure) return failure;
   if (hasSecurityId(fields.security)) return err("issue-ineligible" as const);
   if (fields.security !== null || fields.project?.simplified !== false)
@@ -387,11 +348,7 @@ export const exportWorkdown: HandlerMap<
   const issue = subject.value;
   const isStandalone = standaloneType !== undefined;
   const start = standaloneType
-    ? checkStandalone(
-        issue.fields,
-        standaloneType,
-        context.installation.cloudId,
-      )
+    ? checkStandalone(issue.fields, standaloneType)
     : await readEpicStartDate(context, issue);
   if ("error" in start) return err(start.error);
   const site = await readJiraJson(context, "serverInfo", fieldRead, decodeSite);
