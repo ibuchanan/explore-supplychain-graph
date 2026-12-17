@@ -31,6 +31,14 @@ with `connection` and `document`; the webhook token does not authorize that
 read. Use the actual sequence returned by the read, which may be newer than
 the notification. Workdown does not guarantee exactly-once rule effects.
 
+Revoking the incoming Peer Connection stops new webhook notifications and
+removes its stored URL and token from Workdown. If Forge logs show
+`workdown.automation.retirement` with `outcome: failed`, call
+`connections.revoke` again on the Destination with the same `connectionId`.
+This retries credential removal without reactivating the Connection. Check
+for `outcome: succeeded` for that Connection in Forge logs. Revocation does
+not disable the Jira Automation rule or undo actions it already ran.
+
 For pilot verification, use the [two-site checklist][pilot]. Record matching
 Automation execution evidence and local effects separately from HTTP success.
 Do not record URLs, tokens, or unapproved content.

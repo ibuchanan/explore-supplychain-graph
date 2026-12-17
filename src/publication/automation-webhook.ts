@@ -3,7 +3,11 @@ import { kvs } from "@forge/kvs";
 import { err, ok } from "@forge-ahead/errors";
 import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
 import type { PublicationNotification } from "../exchange";
-import { readLifecycle } from "../peer-connection/connection-storage";
+import { logger } from "../logging/logging";
+import {
+  type Lifecycle,
+  readLifecycle,
+} from "../peer-connection/connection-storage";
 import { uuid } from "../peer-connection/peer-wire";
 import { classifyFailure } from "../retry";
 import type { Commands } from "../rpc/generated/contract";
@@ -14,6 +18,26 @@ type Configuration = NonNullable<
   Commands["webhooks.set"]["params"]["configuration"]
 >;
 const key = (connection: string) => `automation-webhook:v1:${connection}`;
+
+export async function retireAutomationCredential({
+  connectionId: connection,
+  direction,
+  state,
+}: Lifecycle["payload"]["record"]) {
+  if (state !== "revoked" || direction !== "incoming") return;
+  try {
+    await kvs.deleteSecret(key(connection));
+    logger.info(
+      { connectionId: connection, outcome: "succeeded" },
+      "workdown.automation.retirement",
+    );
+  } catch {
+    logger.warn(
+      { connectionId: connection, outcome: "failed" },
+      "workdown.automation.retirement",
+    );
+  }
+}
 const eligible = async (connection: string) => {
   // Reject invalid storage keys without querying KVS or exposing key errors.
   if (connection.length !== 36 || !uuid.test(connection)) return false;

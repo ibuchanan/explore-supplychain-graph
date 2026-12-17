@@ -53,6 +53,7 @@ import {
   uuid,
   validKey,
 } from "./peer-connection/peer-wire";
+import { retireAutomationCredential } from "./publication/automation-webhook";
 import { retainedCandidate } from "./publication/destination";
 
 const windowMs = 600_000;
@@ -609,6 +610,7 @@ async function tombstone(
     ...["bootstrap", "receipt-keys", "operational"].map((key) =>
       deletePeerSecret(id, key),
     ),
+    retireAutomationCredential(next.payload.record),
     ...(record.direction === "incoming" && receipt
       ? [scheduleWithdrawal(id)]
       : []),
@@ -618,7 +620,11 @@ async function tombstone(
 
 export async function revokePeer(before: Lifecycle, binding: Binding) {
   const { record } = before.payload;
-  if (record.state === "revoked") return inspectedRecord(before);
+  if (record.state === "revoked") {
+    // The tombstone remains authoritative; a Destination admin can retry deletion.
+    await retireAutomationCredential(record);
+    return inspectedRecord(before);
+  }
   const bound = Boolean(
     generation(before) && record.peer.installationId && record.peerEndpoint,
   );

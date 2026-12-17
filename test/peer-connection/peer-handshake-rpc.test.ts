@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   destination,
   forge,
@@ -7,7 +7,10 @@ import {
   peerState,
   rpc,
   sourceCloud,
+  webhookConfiguration,
 } from "./peer-harness";
+
+afterEach(() => vi.restoreAllMocks());
 
 type Operation = "accept" | "ready" | "revoke";
 type Peer = Awaited<ReturnType<typeof invitePeer>>;
@@ -272,14 +275,90 @@ describe("peer revocation", () => {
     { from: "source", initiator: sourceCloud },
     { from: "destination", initiator: destination.cloudId },
   ])(
-    "revokes both installations when initiated from the $from",
+    "revokes both installations and retires the Destination credential when initiated from the $from",
     async ({ initiator }) => {
       const peer = await invitePendingPeer();
       await acceptAndConfirm(peer);
+      const connection = peer.invitation.connectionId;
+      peerState.localCloud = destination.cloudId;
+      expect(
+        JSON.parse(
+          (
+            await rpc("webhooks.set", {
+              connection,
+              configuration: webhookConfiguration,
+            })
+          ).body,
+        ).result,
+      ).toEqual({ connection, configured: true });
+
       expect(await revoke(peer, initiator)).toMatchObject({ state: "revoked" });
       await expectBothRevoked();
+      expect(
+        peer.localStore().has(`secret:automation-webhook:v1:${connection}`),
+      ).toBe(false);
     },
   );
+
+  it("retries failed Destination credential retirement without touching another Connection", async () => {
+    const peer = await invitePendingPeer();
+    await acceptAndConfirm(peer);
+    const connection = peer.invitation.connectionId;
+    const key = `automation-webhook:v1:${connection}`;
+    const otherKey =
+      "automation-webhook:v1:77777777-7777-4777-8777-777777777777";
+    peerState.localCloud = destination.cloudId;
+    await rpc("webhooks.set", {
+      connection,
+      configuration: webhookConfiguration,
+    });
+    peer.localStore().set(`secret:${otherKey}`, webhookConfiguration);
+    const deleteSecret = forge.deleteSecret.getMockImplementation();
+    forge.deleteSecret.mockImplementation(async (name) => {
+      if (name === key) throw new Error("Synthetic secret-store failure");
+      await deleteSecret?.(name);
+    });
+
+    const warn = vi.spyOn(console, "warn");
+    expect(await revoke(peer, sourceCloud)).toMatchObject({ state: "revoked" });
+    await expectBothRevoked();
+    expect(peer.localStore().has(`secret:${key}`)).toBe(true);
+    const { notifyAutomation } = await import(
+      "../../src/publication/automation-webhook"
+    );
+    expect(
+      await notifyAutomation({
+        jsonrpc: "2.0",
+        method: "publication.published",
+        params: {
+          connection,
+          loopback: false,
+          document: "synthetic-document",
+          updateSequenceNumber: 1,
+        },
+      }),
+    ).toEqual({ value: "disabled" });
+    expect(
+      JSON.parse((await rpc("webhooks.get", { connection })).body).error,
+    ).toMatchObject({ code: -32010 });
+    expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({
+        msg: "workdown.automation.retirement",
+        connectionId: connection,
+        outcome: "failed",
+      }),
+    );
+
+    if (!deleteSecret) throw new Error("Missing secret-store fake");
+    forge.deleteSecret.mockImplementation(deleteSecret);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      expect(await revoke(peer)).toMatchObject({ state: "revoked" });
+      expect(peer.localStore().has(`secret:${key}`)).toBe(false);
+      expect(peer.localStore().get(`secret:${otherKey}`)).toEqual(
+        webhookConfiguration,
+      );
+    }
+  });
 
   it("marks an unacknowledged revocation failed after its retry window expires", async () => {
     const peer = await invitePendingPeer();
