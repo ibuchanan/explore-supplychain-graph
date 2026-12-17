@@ -1,7 +1,7 @@
 # Workdown Specification
 
 <!-- cspell:words Workdown Frontmatter Threaddown blockquotes -->
-<!-- cspell:words customfield issuetype duedate -->
+<!-- cspell:words customfield issuetype duedate Rovo -->
 
 Status: format approved by Ian Buchanan on 2026-11-15. Source-profile approval
 and implementation readiness are documented separately; see
@@ -271,9 +271,9 @@ and which ones qualify is a profile decision, not a format-level assumption.
 A profile supplies source identity, readable fields, eligibility, and disclosure
 policy. Format validation is not authorization. The current exporter in
 [`src/workdown/`](../src/workdown/) implements `jira-epic`, `jira-bug`,
-`jira-test`, `jira-test-set`, `jira-test-plan`, and `jira-test-execution` through the
-[Jira adapter](../src/adapters/jira/); it is not a source-neutral API. Only
-`jira-epic` is eligible for Exchange and Jira-triggered refresh.
+`jira-test`, `jira-test-set`, `jira-test-plan`, and `jira-test-execution`
+through the [Jira adapter](../src/adapters/jira/); it is not a source-neutral
+API. Only `jira-epic` is eligible for Exchange and Jira-triggered refresh.
 
 ### Jira Epic profile
 
@@ -315,8 +315,8 @@ and what was actually checked on an installed site.
 
 `workdown.export` accepts `jira-bug` with an issue key or ID and returns a
 read-only, single-work-item Workdown v1 snapshot. It does not store, share,
-refresh, or otherwise synchronize the Bug. Other work types, including Xray
-Test, Test Set, Test Plan, and Test Execution, are not enabled by this profile.
+refresh, or otherwise synchronize the Bug. Other work types, including Test,
+Test Set, Test Plan, and Test Execution, are not enabled by this profile.
 
 | Semantic content | Jira mapping | Workdown location |
 | --- | --- | --- |
@@ -340,77 +340,49 @@ Test, Test Set, Test Plan, and Test Execution, are not enabled by this profile.
   text may be included, embedded media is omitted, and the text is not redacted
   for sensitive content. See [ADR 0002](adr/0002-workdown-disclosure-boundary.md).
 
-### Xray Test profile
+### Jira test work-item profiles
 
-`workdown.export` accepts `jira-test` with a Jira issue key or ID and returns
-one read-only Workdown v1 snapshot with `work_type: Test`. It uses the same
-field allowlist, description rendering, caller authorization, and fail-closed
-rules as `jira-bug`. It does not read or export TestSteps, attachments,
-requirement IDs, or related work. Only Epic remains eligible for Exchange and
-Jira-triggered refresh.
-
-The Jira issue must be named `Test` at hierarchy level `0` and must not be a
-subtask. Its Jira issue-type ID must also match the Xray Test type pinned for
-its source site. Set `WORKDOWN_XRAY_TEST_TYPE_IDS` in the Forge deployment
-environment to a JSON object mapping Jira cloud IDs to verified Xray Test
-issue-type IDs (strings), for example
-`{"00000000-0000-4000-8000-000000000001":"10420"}`. The deployment operator
-must verify the ID against that site's Xray configuration and reverify it if
-Xray is reconfigured. An absent, malformed, or missing site mapping does not
-enable export. A same-named issue type with a different ID is refused.
-
-### Xray Test Set profile
-
-`workdown.export` accepts `jira-test-set` with a Jira issue key or ID and
-returns one read-only Workdown v1 snapshot with `work_type: Test Set`. It uses
+These profiles are available only through `workdown.export`. Each accepts a
+Jira issue key or ID and returns one read-only Workdown v1 snapshot. They use
 the Bug profile's field allowlist, description rendering, caller authorization,
-and fail-closed eligibility rules. It does not read or export member Tests,
-membership IDs, attachments, or other related data. It does not enable
-Exchange or Jira-triggered refresh for Test Sets.
+company-managed project requirement, and fail-closed issue-security checks.
+They do not traverse related work, expose Xray-specific fields, or enable
+admin UI, Rovo Actions, Exchange, Jira-triggered refresh, or destination writes.
 
-The Jira issue must be named `Test Set` at hierarchy level `0` and must not be a
-subtask. Set `WORKDOWN_XRAY_TEST_SET_TYPE_IDS` in the Forge deployment
-environment to a JSON object mapping Jira cloud IDs to separately verified
-Xray Test Set issue-type IDs (strings). It uses the same configuration format
-and verification process as the Xray Test profile, but never falls back to
-`WORKDOWN_XRAY_TEST_TYPE_IDS`. Without a valid pin for the source site, the
-profile refuses export; a same-named issue type with a different ID is refused.
+The requested issue's Jira type name must exactly match the profile's
+`work_type`, its hierarchy level must be `0`, and it must not be a subtask.
+The type may come from Xray, another app, or Jira admin configuration. The
+Command checks the type metadata on the requested issue; it does not search
+for a unique site-wide type or require a configured type ID. Multiple Jira
+issue types with the same name can therefore qualify independently. Missing
+or unreadable eligibility evidence still fails closed.
 
-### Xray Test Plan profile
+**Implementation status:** Ticket 81 tracks this change. Versions that still
+read `WORKDOWN_XRAY_*_TYPE_IDS` continue to require their existing pins. Once a
+version implementing this rule is deployed, no values need to be migrated and
+the four legacy variables can be removed.
 
-`workdown.export` accepts `jira-test-plan` with a Jira issue key or ID and
-returns one read-only Workdown v1 snapshot with `work_type: Test Plan`. It uses
-the Bug profile's field allowlist, description rendering, caller authorization,
-and fail-closed eligibility rules. It does not read or export subtasks, Tests,
-Test Executions, or their IDs. Fields such as assignee, due date, Sprint, and
-attachments are not allowlisted. Exchange and Jira-triggered refresh stay
-Epic-only.
+#### Jira Test profile
 
-The Jira issue must be named `Test Plan` at hierarchy level `0` and must not be
-a subtask. Set `WORKDOWN_XRAY_TEST_PLAN_TYPE_IDS` in the Forge deployment
-environment to a JSON object mapping Jira cloud IDs to separately verified
-Xray Test Plan issue-type IDs (strings). It uses the Xray Test profile's
-verification process but does not fall back to another profile's pin. Without
-a valid pin for the source site, the profile refuses export; a same-named issue
-type with a different ID is refused.
+`jira-test` returns `work_type: Test`. It does not read or export TestSteps,
+attachments, requirement IDs, or related work.
 
-### Xray Test Execution profile
+#### Jira Test Set profile
 
-`workdown.export` accepts `jira-test-execution` with a Jira issue key or ID
-and returns one read-only Workdown v1 snapshot with `work_type: Test Execution`.
-It uses the Bug profile's field allowlist, description rendering, caller
-authorization, and fail-closed eligibility rules. It does not read or export
-Test Runs, evidence, linked defects, or their IDs. Comments, attachments, people
-fields, Sprint, and custom fields are not allowlisted. Exchange and
-Jira-triggered refresh stay Epic-only; no destination writes occur.
+`jira-test-set` returns `work_type: Test Set`. It does not read or export
+member Tests, membership IDs, attachments, or other related data.
 
-The Jira issue must be named `Test Execution` at hierarchy level `0` and must
-not be a subtask. Set `WORKDOWN_XRAY_TEST_EXECUTION_TYPE_IDS` in the Forge
-deployment environment to a JSON object mapping Jira cloud IDs to separately
-verified Xray Test Execution issue-type IDs (strings). Follow the Xray Test
-profile's verification process. No other profile's pin can enable this export.
-A missing or invalid source-site pin or a same-named type with a different ID
-is refused.
+#### Jira Test Plan profile
+
+`jira-test-plan` returns `work_type: Test Plan`. It does not read or export
+subtasks, Tests, Test Executions, or their IDs. Assignee, due date, Sprint,
+and attachments are not allowlisted.
+
+#### Jira Test Execution profile
+
+`jira-test-execution` returns `work_type: Test Execution`. It does not read
+or export Test Runs, evidence, linked defects, or their IDs. Comments,
+attachments, people fields, Sprint, and custom fields are not allowlisted.
 
 ## Complete example
 

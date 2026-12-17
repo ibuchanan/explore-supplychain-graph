@@ -1,6 +1,6 @@
 # CDCC 2.0: MB-Xray to SAG-Xray
 
-<!-- cspell:words CDCC -->
+<!-- cspell:words CDCC Workdown -->
 
 December 2026
 
@@ -8,6 +8,11 @@ December 2026
 
 The need to demonstrate end-to-end traceability stems from technical
 compliance requirements.
+
+The tables describe the Xray-to-Xray use case, not the Workdown export
+allowlist. The [Workdown source profiles](workdown-spec.md#jira-test-work-item-profiles)
+define the standalone Jira snapshots, which do not require Xray ownership or
+include Xray-specific traceability fields or relationships.
 
 ## Mapping List (I)
 
