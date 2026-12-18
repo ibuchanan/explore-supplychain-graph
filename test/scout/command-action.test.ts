@@ -1,3 +1,4 @@
+import { getLogContext } from "@forge-ahead/logging";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const boundary = vi.hoisted(() => ({
@@ -96,6 +97,49 @@ it("refuses a foreign installation and logs gate 2", async () => {
     { gate: 2, method: "connections.list" },
     "workdown.scout.denied",
   );
+});
+
+it("logs a returned command failure with the dispatch request ID, not private error details", async () => {
+  boundary.dispatch.mockResolvedValue({
+    error: { code: -32014, message: "private error" },
+  });
+  let logContext: ReturnType<typeof getLogContext> | undefined;
+  boundary.warn.mockImplementationOnce(() => {
+    logContext = getLogContext();
+  });
+  await expect(
+    runReadAction(
+      "logs.list",
+      { correlationId: "private input" },
+      trusted([entry(cloudId, "x")]),
+    ),
+  ).resolves.toEqual({ ok: false, code: -32014 });
+  expect(logContext).toMatchObject({
+    operation: "scout",
+    requestId: expect.any(String),
+  });
+  expect(logContext?.["requestId"]).toBe(
+    boundary.dispatch.mock.calls[0]?.[0].id,
+  );
+  expect(boundary.warn.mock.calls).toEqual([
+    [
+      { method: "logs.list", code: -32014, stage: "command" },
+      "workdown.scout.failed",
+    ],
+  ]);
+});
+
+it("logs a thrown authentication failure without changing the action result", async () => {
+  boundary.read.mockRejectedValueOnce(new Error("private error"));
+  await expect(
+    runReadAction("connections.list", {}, trusted([entry(cloudId, "x")])),
+  ).resolves.toEqual({ ok: false, code: -32603 });
+  expect(boundary.warn.mock.calls).toEqual([
+    [
+      { method: "connections.list", code: -32603, stage: "authentication" },
+      "workdown.scout.failed",
+    ],
+  ]);
 });
 
 it("logs gate 5 when the command itself reports forbidden", async () => {

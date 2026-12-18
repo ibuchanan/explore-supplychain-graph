@@ -494,6 +494,36 @@ describe("logs.list reader", () => {
     });
     expect(queryCalls).toHaveLength(0);
   });
+  it("logs one sanitized warning when the read deadline expires", async () => {
+    const { listLogs } = await import("../../src/logging/logs");
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    vi.useFakeTimers();
+    try {
+      let finishRead: (response: Response) => void = () => {};
+      const jira = new Promise<Response>((resolve) => {
+        finishRead = resolve;
+      });
+      const result = listLogs(
+        { kind: "operational" },
+        context(() => jira),
+      );
+      await vi.advanceTimersByTimeAsync(1000);
+      await expect(result).resolves.toEqual({ error: "logs-unavailable" });
+      finishRead(Response.json({ private: "never log this" }, { status: 503 }));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(warn).toHaveBeenCalledTimes(1);
+      const record = JSON.parse(String(warn.mock.calls[0]?.[0]));
+      expect(record).toMatchObject({
+        msg: "workdown.logs.read-failed",
+        stage: "authorization",
+        reason: "deadline",
+      });
+      expect(JSON.stringify(record)).not.toContain("never log this");
+    } finally {
+      vi.useRealTimers();
+      warn.mockRestore();
+    }
+  });
   it("rejects tampered and foreign continuation tokens without a storage query", async () => {
     const { listLogs } = await import("../../src/logging/logs");
     nextCursor = "private-forge-cursor";

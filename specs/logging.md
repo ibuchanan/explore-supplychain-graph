@@ -95,6 +95,13 @@ ID can be compared manually across sites; access, clocks, and writes are local,
 so there is no authoritative cross-site event order. Invitation contents,
 credentials, endpoints, payloads, and exception text are excluded.
 
+Forge logs record Scout access refusals as `workdown.scout.denied` with the
+failed gate, and other Action failures as `workdown.scout.failed` with the
+Command, error code, and stage. For `-32014`, look for
+`workdown.logs.read-failed` with the same generated request ID. It shows the
+read stage and whether the deadline expired. These diagnostics are console-only;
+they do not include Action inputs, user or site IDs, or raw exception text.
+
 A Site Admin can also ask **SCG Scout** to read these Operational events through
 the **Read Operational logs** Action, which is fixed to Operational and never
 exposes Audit events. See

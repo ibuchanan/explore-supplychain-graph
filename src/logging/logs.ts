@@ -5,6 +5,7 @@ import { authenticateAdmin, type CommandContext } from "../adapters/jira/jira";
 import type { Commands } from "../rpc/generated/contract";
 import { inputValidators } from "../rpc/generated/validators.js";
 import { readLogEvent, runtimeIdentity } from "./log-events";
+import { logger } from "./logging";
 
 const entityName = "log-event";
 const indexName = "by-kind-time";
@@ -231,16 +232,17 @@ function project(
   return event;
 }
 
+const readDeadline = new Error("logs deadline exhausted");
+type ReadStage =
+  "authorization" | "runtime-identity" | "query" | "storage" | "cursor";
+
 async function withReadDeadline<T>(promise: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
   try {
     return await Promise.race([
       promise,
       new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(new Error("logs deadline exhausted")),
-          1000,
-        );
+        timer = setTimeout(() => reject(readDeadline), 1000);
       }),
     ]);
   } finally {
@@ -252,40 +254,24 @@ export async function listLogs(
   params: Params,
   context: CommandContext,
 ): Promise<Result<Page, string>> {
-  try {
-    return await withReadDeadline(readLogs(params, context));
-  } catch {
-    return err("logs-unavailable");
-  }
-}
-
-async function readLogs(
-  params: Params,
-  context: CommandContext,
-): Promise<Result<Page, string>> {
-  const authorization = context.principal.authorization;
-  let admin: Awaited<ReturnType<typeof authenticateAdmin>>;
-  try {
-    admin = await authenticateAdmin(authorization, context.installation);
-  } catch {
-    return err("logs-unavailable");
-  }
-  if (admin.kind === "forbidden") return err("forbidden");
-  if (admin.kind !== "authenticated") return err("logs-unavailable");
-  if (admin.principal.accountId !== context.principal.accountId)
-    return err("forbidden");
-  let identity: { installationId: string; environment: string };
-  try {
-    identity = runtimeIdentity();
-  } catch {
-    return err("logs-unavailable");
-  }
-  if (!inputValidators["logs.list"](params)) return err("invalid-params");
-  let query = canonicalQuery(params);
-  let expiresAt = Date.now() + cursorTtlMs;
-  let forgeCursor: string | undefined;
-  try {
+  let stage: ReadStage = "authorization";
+  let reason: "indeterminate" | "deadline" | "exception" = "indeterminate";
+  async function readLogs(): Promise<Result<Page, string>> {
+    const { authorization } = context.principal;
+    const admin = await authenticateAdmin(authorization, context.installation);
+    if (admin.kind === "forbidden") return err("forbidden");
+    if (admin.kind !== "authenticated") return err("logs-unavailable");
+    if (admin.principal.accountId !== context.principal.accountId)
+      return err("forbidden");
+    stage = "runtime-identity";
+    const identity = runtimeIdentity();
+    stage = "query";
+    if (!inputValidators["logs.list"](params)) return err("invalid-params");
+    let query = canonicalQuery(params);
+    let expiresAt = Date.now() + cursorTtlMs;
+    let forgeCursor: string | undefined;
     if (params.cursor) {
+      stage = "cursor";
       const continuation = await openCursor(params.cursor, params);
       if (!continuation) return err("invalid-params");
       forgeCursor = continuation.forgeCursor;
@@ -293,6 +279,7 @@ async function readLogs(
       expiresAt = continuation.expiresAt;
     }
     if (!query) return err("invalid-params");
+    stage = "storage";
     const selectedQuery = query;
     let builder = kvs
       .entity<StoredLogRecord>(entityName)
@@ -306,6 +293,7 @@ async function readLogs(
     const events = page.results
       .map((row) => project(row, selectedQuery))
       .filter((event): event is Page["events"][number] => event !== undefined);
+    stage = "cursor";
     const cursor = page.nextCursor
       ? await sealCursor({
           query,
@@ -321,7 +309,18 @@ async function readLogs(
       order,
       ...(cursor ? { nextCursor: cursor } : {}),
     });
-  } catch {
-    return err("logs-unavailable");
   }
+
+  try {
+    const result = await withReadDeadline(readLogs());
+    if (result.isOk() || result.error !== "logs-unavailable") return result;
+  } catch (error) {
+    reason = error === readDeadline ? "deadline" : "exception";
+  }
+  try {
+    logger.warn({ stage, reason }, "workdown.logs.read-failed");
+  } catch {
+    // Diagnostics must not change the read result.
+  }
+  return err("logs-unavailable");
 }
