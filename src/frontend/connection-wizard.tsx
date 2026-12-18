@@ -14,7 +14,7 @@ import {
   Textfield,
 } from "@forge/react";
 import { useEffect, useState, useSyncExternalStore } from "react";
-import { callPeer } from "./bridge";
+import { callPeer, openScoutForInvitationFailure } from "./bridge";
 import {
   type Connection,
   canAccept,
@@ -28,6 +28,25 @@ const setupHeading = {
   receive: "Import an incoming invitation",
   share: "Invitation created",
 };
+
+function InvitationScoutHelp() {
+  const [unavailable, setUnavailable] = useState(false);
+  return unavailable ? (
+    <Text>
+      Could not open SCG Scout here. If Rovo Chat is available on this site,
+      open it and select SCG Scout. Otherwise, check Operational logs and ask
+      your Site Admin for help.
+    </Text>
+  ) : (
+    <Button
+      onClick={async () =>
+        setUnavailable(!(await openScoutForInvitationFailure()))
+      }
+    >
+      Ask SCG Scout
+    </Button>
+  );
+}
 
 export function ConnectionWizard({
   onOpenOperationalLogs,
@@ -119,7 +138,27 @@ export function ConnectionWizard({
             {setupHeading[step]}
           </Heading>
           {actionError && (
-            <SectionMessage appearance="error">{actionError}</SectionMessage>
+            <SectionMessage appearance="error">
+              <Stack space="space.100">
+                <Text>{actionError}</Text>
+                {step === "send" && (
+                  <>
+                    <Text>
+                      For troubleshooting, look for recent invitation setup
+                      events in Operational logs or ask SCG Scout for help.
+                    </Text>
+                    <Inline space="space.100" shouldWrap>
+                      {onOpenOperationalLogs && (
+                        <Button onClick={onOpenOperationalLogs}>
+                          Open Operational logs
+                        </Button>
+                      )}
+                      <InvitationScoutHelp />
+                    </Inline>
+                  </>
+                )}
+              </Stack>
+            </SectionMessage>
           )}
           {step === "choose" && (
             <Inline space="space.100" shouldWrap>

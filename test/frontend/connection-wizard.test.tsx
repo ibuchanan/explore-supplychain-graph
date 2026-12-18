@@ -9,8 +9,12 @@ import {
 import type { ReactNode } from "react";
 import { afterEach, expect, it, vi } from "vitest";
 
-const invoke = vi.hoisted(() => vi.fn());
-vi.mock("@forge/bridge", () => ({ invoke }));
+const { invoke, isEnabled, open } = vi.hoisted(() => ({
+  invoke: vi.fn(),
+  isEnabled: vi.fn(),
+  open: vi.fn(),
+}));
+vi.mock("@forge/bridge", () => ({ invoke, rovo: { isEnabled, open } }));
 vi.mock("@forge/react", () => {
   const Container = ({ children }: { children?: ReactNode }) => (
     <div>{children}</div>
@@ -233,6 +237,58 @@ it("authorizes an outgoing invitation, keeps it pending, and offers the bundle o
   expect(screen.queryByLabelText("Invitation")).toBeNull();
   expect(screen.queryByDisplayValue(JSON.stringify(bundle))).toBeNull();
 });
+
+it.each(["enabled", "disabled", "launch fails"])(
+  "explains a confirmed binding failure and offers diagnostics when Rovo is %s",
+  async (availability) => {
+    invoke.mockImplementation(async (method: string) => {
+      if (method === "connections.siteDetails")
+        return { ok: true, result: { cloudId, environmentId } };
+      if (method === "connections.invite") return { ok: false, code: -32015 };
+      return { ok: true, result: { connections: [] } };
+    });
+    isEnabled.mockResolvedValue(availability !== "disabled");
+    if (availability === "launch fails") open.mockRejectedValue(new Error());
+    else open.mockResolvedValue(undefined);
+    const openOperationalLogs = vi.fn();
+    render(<ConnectionWizard onOpenOperationalLogs={openOperationalLogs} />);
+    await screen.findByText("No Peer Connections yet.");
+    click("Create connection");
+    click("Invite to send");
+    fireEvent.change(screen.getByLabelText("Destination Jira cloud ID"), {
+      target: { value: cloudId },
+    });
+    fireEvent.change(
+      screen.getByLabelText("Destination Forge environment ID"),
+      {
+        target: { value: environmentId },
+      },
+    );
+    click("Create invitation");
+    expect(
+      await screen.findByText(/The invitation was not created/),
+    ).toBeTruthy();
+    expect(screen.queryByLabelText("Invitation")).toBeNull();
+    click("Open Operational logs");
+    expect(openOperationalLogs).toHaveBeenCalledOnce();
+    click("Ask SCG Scout");
+    if (availability === "enabled") {
+      await vi.waitFor(() =>
+        expect(open).toHaveBeenCalledWith({
+          type: "forge",
+          agentName: "SCG Scout",
+          agentKey: "scg-scout",
+          prompt: expect.stringContaining("Operational logs"),
+        }),
+      );
+    } else {
+      expect(
+        await screen.findByText(/open it and select SCG Scout/),
+      ).toBeTruthy();
+      if (availability === "disabled") expect(open).not.toHaveBeenCalled();
+    }
+  },
+);
 
 it("imports a masked invitation without accepting until the admin selects the pending row action", async () => {
   const bundle = { bootstrapSecret: "synthetic-incoming-material" };

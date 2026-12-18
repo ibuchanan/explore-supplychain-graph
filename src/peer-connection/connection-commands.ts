@@ -3,7 +3,7 @@ import { getAppContext, webTrigger } from "@forge/api";
 import { err, ok } from "@forge-ahead/errors";
 import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
 import { publishConnectionAudit } from "../logging/audit";
-import { connectionSetupLog } from "../logging/logging";
+import { connectionSetupLog, type SetupDetail } from "../logging/logging";
 import {
   acceptPeer,
   isForgeEndpoint,
@@ -64,7 +64,14 @@ function invitationRefusal(
   return undefined;
 }
 
-function binding(context: CommandContext) {
+type SetupStage = "invite" | "import" | "accept-outbound";
+
+function bindingFailure(detail: SetupDetail, stage?: SetupStage) {
+  if (stage) connectionSetupLog(stage, "failed", undefined, "binding", detail);
+  return err("connection-binding-unavailable");
+}
+
+function binding(context: CommandContext, stage?: SetupStage) {
   try {
     const runtime = getAppContext();
     const local = {
@@ -78,34 +85,29 @@ function binding(context: CommandContext) {
         (id) => typeof id === "string" && uuid.test(id),
       )
     )
-      return err("connection-binding-unavailable");
-    if (
-      runtime.installation &&
-      (runtime.installation.ari.installationId !== local.installationId ||
+      return bindingFailure("runtime-identity-invalid", stage);
+    if (runtime.installation) {
+      if (runtime.installation.ari.installationId !== local.installationId)
+        return bindingFailure("runtime-installation-mismatch", stage);
+      if (
         !runtime.installation.contexts.some(
           ({ cloudId }) => cloudId === local.cloudId,
-        ))
-    )
-      return err("connection-binding-unavailable");
+        )
+      )
+        return bindingFailure("runtime-site-mismatch", stage);
+    }
     return ok(local);
   } catch {
-    return err("connection-binding-unavailable");
+    return bindingFailure("runtime-context-unavailable", stage);
   }
 }
 
-async function authorizedBinding(context: CommandContext) {
-  if (!(await isSameSiteAdmin(context))) return err("forbidden");
-  return binding(context);
-}
-
-function reportSetupBindingFailure(
-  stage: "import" | "accept-outbound",
-  reason: "forbidden" | "connection-binding-unavailable",
-) {
-  if (reason === "forbidden")
-    connectionSetupLog(stage, "refused", undefined, "authorization");
-  else connectionSetupLog(stage, "failed", undefined, "binding");
-  return err(reason);
+async function authorizedBinding(context: CommandContext, stage?: SetupStage) {
+  if (!(await isSameSiteAdmin(context))) {
+    if (stage) connectionSetupLog(stage, "refused", undefined, "authorization");
+    return err("forbidden");
+  }
+  return binding(context, stage);
 }
 
 const unknownWithdrawalStage = {
@@ -185,9 +187,8 @@ export const connectionCommands = {
     { connectionId }: Commands["connections.accept"]["params"],
     context: CommandContext,
   ) {
-    const identity = await authorizedBinding(context);
-    if ("error" in identity)
-      return reportSetupBindingFailure("accept-outbound", identity.error);
+    const identity = await authorizedBinding(context, "accept-outbound");
+    if ("error" in identity) return err(identity.error);
     const local = identity.value;
     try {
       const lifecycle = await readLifecycle(connectionId).catch(
@@ -283,9 +284,8 @@ export const connectionCommands = {
     { invitation }: Commands["connections.import"]["params"],
     context: CommandContext,
   ) {
-    const identity = await authorizedBinding(context);
-    if ("error" in identity)
-      return reportSetupBindingFailure("import", identity.error);
+    const identity = await authorizedBinding(context, "import");
+    if ("error" in identity) return err(identity.error);
     const local = identity.value;
     const {
       source,
@@ -337,27 +337,23 @@ export const connectionCommands = {
       connectionSetupLog("invite", "refused", undefined, "same-site");
       return err("invalid-params");
     }
-    const identity = binding(context);
-    if ("error" in identity) {
-      connectionSetupLog("invite", "failed", undefined, "binding");
-      return err(identity.error);
-    }
+    const identity = binding(context, "invite");
+    if ("error" in identity) return err(identity.error);
     const local = identity.value;
-    let source: Commands["connections.invite"]["result"]["source"];
+    let peerEndpoint: string;
     try {
-      const peerEndpoint = await webTrigger.getUrl("workdown-peer");
-      if (!isForgeEndpoint(peerEndpoint, local.installationId)) {
-        connectionSetupLog("invite", "failed", undefined, "binding");
-        return err("connection-binding-unavailable");
-      }
-      source = { ...local, peerEndpoint };
+      peerEndpoint = await webTrigger.getUrl("workdown-peer");
     } catch {
-      connectionSetupLog("invite", "failed", undefined, "binding");
-      return err("connection-binding-unavailable");
+      return bindingFailure("peer-endpoint-lookup-failed", "invite");
     }
+    if (
+      typeof peerEndpoint !== "string" ||
+      !isForgeEndpoint(peerEndpoint, local.installationId)
+    )
+      return bindingFailure("peer-endpoint-invalid", "invite");
     const bundle = {
       connectionId: randomUUID(),
-      source,
+      source: { ...local, peerEndpoint },
       destination,
       expiresAt: new Date(Date.now() + invitationLifetime).toISOString(),
       protocolVersion: 1,

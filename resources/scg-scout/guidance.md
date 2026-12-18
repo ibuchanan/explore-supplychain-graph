@@ -185,6 +185,15 @@ and, for problems, a reason. Report what you saw, then who acts next:
 | `storage`, `audit`     | The local record or its audit write was uncertain.                                | Re-check the row with **List Peer Connections** before repeating anything.                    |
 | `peer-unconfirmed`     | The other site did not confirm. Read `detail` and `peerStatus` (below).           | Ask the other site's admin to check their own row and logs; do not assume failure or success. |
 
+For `binding`, report `detail` if present. `runtime-context-unavailable`,
+`runtime-identity-invalid`, `runtime-installation-mismatch`, and
+`runtime-site-mismatch` point to the local Forge installation context.
+`peer-endpoint-lookup-failed` means the Forge URL lookup failed; ask the operator
+to check the local web-trigger registration and access. It does not prove a
+permission denial. `peer-endpoint-invalid` means the returned URL did not pass
+validation for this installation. Ask the operator to compare the event time
+and invocation ID with Forge logs, not to share the URL or invitation bundle.
+
 For `peer-unconfirmed`, the event also carries a `detail` and, if the other site
 replied at all, its HTTP `peerStatus`:
 

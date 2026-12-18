@@ -1,7 +1,23 @@
-import { invoke } from "@forge/bridge";
+import { invoke, rovo } from "@forge/bridge";
 import type { PeerCommands, Result } from "./connection-workflow";
 
 export { invoke };
+
+export async function openScoutForInvitationFailure(): Promise<boolean> {
+  try {
+    if (!(await rovo.isEnabled())) return false;
+    await rovo.open({
+      type: "forge",
+      agentName: "SCG Scout",
+      agentKey: "scg-scout",
+      prompt:
+        "Help me troubleshoot an outgoing Workdown invitation that did not return a bundle. Check recent Peer Connection setup events in Operational logs for this site and suggest what to do next.",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function callPeer<M extends keyof PeerCommands>(
   method: M,

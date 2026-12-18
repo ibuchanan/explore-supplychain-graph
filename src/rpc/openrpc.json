@@ -2607,7 +2607,7 @@
                   },
                   "detail": {
                     "type": "string",
-                    "description": "Why a step is unconfirmed or refused, from a fixed vocabulary. Never free text.",
+                    "description": "Why a setup step failed, was refused, or is unconfirmed. Fixed labels only, never free text.",
                     "enum": [
                       "send-window-closed",
                       "invitation-expired",
@@ -2617,7 +2617,13 @@
                       "unsigned-reply",
                       "unexpected-reply",
                       "not-acceptable",
-                      "wrong-state"
+                      "wrong-state",
+                      "runtime-context-unavailable",
+                      "runtime-identity-invalid",
+                      "runtime-installation-mismatch",
+                      "runtime-site-mismatch",
+                      "peer-endpoint-lookup-failed",
+                      "peer-endpoint-invalid"
                     ]
                   },
                   "peerStatus": {

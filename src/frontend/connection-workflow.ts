@@ -237,8 +237,10 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
         else
           update({
             actionError:
-              errors[response.code] ??
-              "The invitation may not have been created. Check the Connections list for a pending outgoing row. If there is none, try again.",
+              response.code === -32015
+                ? "The invitation was not created. Workdown could not verify this site's Forge installation or peer endpoint. Check Operational logs before retrying."
+                : (errors[response.code] ??
+                  "Workdown could not confirm whether the invitation was saved. Check the Connections list for a pending outgoing row before retrying. If a row exists but you did not receive the bundle, revoke that row before creating another."),
           });
         await load();
       });

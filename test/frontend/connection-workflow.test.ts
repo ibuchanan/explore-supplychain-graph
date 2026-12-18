@@ -17,6 +17,25 @@ const row = {
 };
 const success = <T>(result: T) => ({ ok: true as const, result });
 
+it("asks the admin to check for a pending outgoing row when saving is unconfirmed", async () => {
+  const call = vi.fn(async (method: string) =>
+    method === "connections.invite"
+      ? { ok: false, code: -32603 }
+      : success({ connections: [] }),
+  );
+  const workflow = createConnectionWorkflow({ call: call as PeerCall });
+  await workflow.refresh();
+  workflow.add();
+  workflow.choose("send");
+  workflow.setCloudId(site.cloudId);
+  workflow.setEnvironmentId(site.environmentId);
+  await workflow.authorize();
+
+  expect(workflow.getSnapshot().actionError).toMatch(
+    /could not confirm whether the invitation was saved.*pending outgoing row before retrying/,
+  );
+});
+
 it("serializes invitation authorization and keeps the bundle only until dismissal", async () => {
   const bundle = { bootstrapSecret: "synthetic-one-time-material" };
   const call = vi.fn(async (method: string, _params: unknown) =>

@@ -5,6 +5,7 @@ import {
   forge,
   invitePeer,
   jiraAdmin,
+  peerState,
   rpc,
   sourceCloud,
 } from "./peer-harness";
@@ -207,6 +208,48 @@ it("distinguishes a pending import and intermediate acceptance from confirmed re
   expect(events[7].invocationId).toBe(events[4].invocationId);
   expect(events[3].invocationId).not.toBe(events[7].invocationId);
   expect(JSON.stringify(events)).not.toContain(invitation.bootstrapSecret);
+});
+
+it.each([
+  "runtime-site-mismatch",
+  "peer-endpoint-lookup-failed",
+  "peer-endpoint-invalid",
+])("stores safe invitation binding detail: %s", async (detail) => {
+  jiraAdmin();
+  const privateMarker = "private-diagnostic-value";
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    if (detail === "runtime-site-mismatch")
+      peerState.installationCloudOverride = destination.cloudId;
+    else if (detail === "peer-endpoint-lookup-failed")
+      forge.getUrl.mockRejectedValue(new Error(privateMarker));
+    else
+      forge.getUrl.mockResolvedValue(
+        `https://example.invalid/${privateMarker}`,
+      );
+
+    expect(
+      JSON.parse((await rpc("connections.invite", { destination })).body),
+    ).toMatchObject({ error: { code: -32015 } });
+    const records = operational();
+    expect(records).toHaveLength(1);
+    expect(records[0].event.data).toMatchObject({
+      event: "workdown.connection.setup",
+      stage: "invite",
+      outcome: "failed",
+      reason: "binding",
+      detail,
+      invocationId: expect.any(String),
+    });
+    expect(records[0].correlationId).toBe(records[0].event.data.invocationId);
+    expect(warn.mock.calls.flat().join("\n")).toContain(detail);
+    expect(JSON.stringify([records, warn.mock.calls])).not.toContain(
+      privateMarker,
+    );
+    expect(forge.setSecret).not.toHaveBeenCalled();
+  } finally {
+    warn.mockRestore();
+  }
 });
 
 it("stores confirmed invitation creation under its Connection ID without invitation material", async () => {

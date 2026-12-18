@@ -196,8 +196,8 @@ export const logger = createForgeLogger(
 );
 
 /**
- * Why a handshake step is unconfirmed or refused. A fixed vocabulary, never
- * free text, so no network error or invitation content reaches the log.
+ * Why a setup step failed or is unconfirmed. Fixed labels only, never raw
+ * errors or invitation content.
  */
 export type SetupDetail =
   | "send-window-closed"
@@ -208,7 +208,13 @@ export type SetupDetail =
   | "unsigned-reply"
   | "unexpected-reply"
   | "not-acceptable"
-  | "wrong-state";
+  | "wrong-state"
+  | "runtime-context-unavailable"
+  | "runtime-identity-invalid"
+  | "runtime-installation-mismatch"
+  | "runtime-site-mismatch"
+  | "peer-endpoint-lookup-failed"
+  | "peer-endpoint-invalid";
 
 export function connectionSetupLog(
   stage:

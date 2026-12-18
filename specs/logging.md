@@ -36,8 +36,9 @@ The Audit viewer shows two installation-local domain outcomes:
 Each record contains the local installation and environment, Connection ID,
 local direction, and a timestamp. Credentials, endpoints, and peer payloads
 are excluded. The pre-mutation critical attempt audit, authentication and
-authorization audits, and legacy readback are unchanged. New creation flows
-omit generic success records; failed RPC attempts still have generic outcomes.
+authorization audits, and reads of legacy events are unchanged. New creation
+flows omit generic success records; failed RPC attempts still have generic
+outcomes.
 
 Completion time is persisted with the state transition. A post-commit audit
 failure does not roll back readiness. An eligible duplicate readiness request
@@ -72,10 +73,19 @@ invitation names this site as both ends), `destination-mismatch` (made for
 another site or environment), `expired`, `malformed` (incomplete, altered, or
 from a different app or protocol version), and `already-recorded` (already
 imported here). `invitation` is still used by the peer handshake stages and for
-other invitation or Connection state problems. These reasons never include invitation content. An outbound
-`peer-unconfirmed` means inspect both installations and use the supported retry
+other invitation or Connection state problems. These reasons never include
+invitation content. An outbound `peer-unconfirmed` means inspect both
+installations and use the supported retry
 flow if available; it can also mean the local result could not be settled after
 sending. Never infer that the peer failed or that a mutation was rolled back.
+
+For `binding` during local setup, `detail` distinguishes unreadable Forge
+context (`runtime-context-unavailable`), invalid IDs (`runtime-identity-invalid`),
+installation or site mismatch (`runtime-installation-mismatch` or
+`runtime-site-mismatch`), a failed Forge URL lookup (`peer-endpoint-lookup-failed`),
+and a returned URL that did not pass validation (`peer-endpoint-invalid`). A
+lookup failure alone does not establish a permissions problem. If the runtime
+identity cannot be read, the warning may only be available in Forge logs.
 
 `invocationId` is generated locally. `correlationId` is the Connection ID after
 committed invite/import, an authorized local lookup, or peer authentication;
