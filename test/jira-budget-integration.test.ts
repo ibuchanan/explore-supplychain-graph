@@ -3,8 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   records: new Map<string, unknown>(),
+  logRows: new Map<string, { expiresAt: string }>(),
+  logStorageUnavailable: false,
   elapsed: 0,
   lookupElapsed: 0,
+  lookupUnavailable: false,
   requests: 0,
   ingestions: 0,
   failNextIngestion: false,
@@ -48,6 +51,37 @@ vi.mock("@forge/events", async (original) => ({
     push = state.enqueue;
   },
 }));
+vi.mock("@forge/kvs", async (original) => {
+  const actual = await original<typeof import("@forge/kvs")>();
+  return {
+    ...actual,
+    kvs: Object.assign(Object.create(actual.kvs), {
+      entity(name: string) {
+        if (name !== "log-event") throw Error("Unexpected entity");
+        const query = {
+          index: () => query,
+          where: () => query,
+          sort: () => query,
+          limit: () => query,
+          getMany: async () => ({
+            results: [...state.logRows].reverse().map(([key, value]) => ({
+              key,
+              value,
+              expireTime: value.expiresAt,
+            })),
+          }),
+        };
+        return {
+          set: async (key: string, value: { expiresAt: string }) => {
+            if (state.logStorageUnavailable) throw Error("storage offline");
+            state.logRows.set(key, structuredClone(value));
+          },
+          query: () => query,
+        };
+      },
+    }),
+  };
+});
 vi.mock("../src/exchange-storage", () => ({
   exchangeStore: {
     read: async (key: string) => structuredClone(state.records.get(key)),
@@ -94,6 +128,8 @@ vi.mock("../src/exchange/exchange-registry", () => ({
   },
   registrationsForSubject: async (cloudId: string) => {
     vi.advanceTimersByTime(state.lookupElapsed);
+    if (state.lookupUnavailable) throw Error("private lookup failure");
+    if (!state.registrationPresent) return [];
     return [
       {
         cloudId,
@@ -136,7 +172,9 @@ vi.mock("../src/adapters/twg/graph", () => ({
 import type { AsyncEvent } from "@forge/events";
 import { runSync } from "../src/index";
 import { onJiraChange } from "../src/adapters/jira/jira-trigger";
+import { handler as logsHandler } from "../src/logging/log-resolver";
 import { onRetry } from "../src/retry-trigger";
+import { outputValidators } from "../src/rpc/generated/validators.js";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const context = { installContext: `ari:cloud:jira::site/${cloudId}` };
@@ -164,8 +202,11 @@ async function rpc(method: string, input: object = params) {
 beforeEach(() => {
   vi.useFakeTimers();
   state.records.clear();
+  state.logRows.clear();
+  state.logStorageUnavailable = false;
   state.elapsed = 0;
   state.lookupElapsed = 0;
+  state.lookupUnavailable = false;
   state.requests = 0;
   state.ingestions = 0;
   state.failNextIngestion = false;
@@ -374,6 +415,229 @@ function queuedRefresh(): AsyncEvent {
     eventId: "event",
   };
 }
+
+async function operationalLogs(correlationId?: string) {
+  const response = await logsHandler(
+    {
+      call: {
+        functionKey: "logs.list",
+        payload: {
+          kind: "operational",
+          ...(correlationId && { correlationId }),
+        },
+      },
+      context: { ...context, accountId: "admin", cloudId },
+    },
+    { ...context, principal: { accountId: "admin" } },
+  );
+  const page = (response as { page?: unknown }).page;
+  if (!outputValidators["logs.list"](page))
+    throw Error(
+      `Expected an Operational log page: ${JSON.stringify(response)}`,
+    );
+  return { ...(response as object), page };
+}
+
+function enqueueCorrelation(logs: Awaited<ReturnType<typeof operationalLogs>>) {
+  const data = logs.page.events.find(
+    ({ data }) =>
+      "event" in data &&
+      data.event === "workdown.jira-refresh" &&
+      data.outcome === "queued",
+  )?.data;
+  if (!data || !("correlationId" in data) || !data.correlationId)
+    throw Error("Expected a correlated enqueue in the Operational log page");
+  return data.correlationId;
+}
+
+it("lets a Site Admin follow an acknowledged refresh enqueue to its completion", async () => {
+  state.subjectStatus = 503;
+  await onJiraChange(changeEvent, context);
+  vi.advanceTimersByTime(1);
+  const enqueued = await operationalLogs();
+  expect(enqueued).toMatchObject({
+    ok: true,
+    page: {
+      events: [
+        {
+          data: {
+            event: "workdown.jira-refresh",
+            outcome: "queued",
+            correlationId: expect.any(String),
+          },
+        },
+      ],
+    },
+  });
+  const correlationId = enqueueCorrelation(enqueued);
+  state.subjectStatus = 200;
+  await onRetry(queuedRefresh(), context);
+  vi.advanceTimersByTime(1);
+  const trace = await operationalLogs(correlationId);
+  expect(trace).toMatchObject({
+    ok: true,
+    page: {
+      events: [
+        {
+          data: {
+            event: "workdown.jira-refresh",
+            outcome: "completed",
+            correlationId,
+          },
+        },
+        {
+          data: {
+            event: "workdown.jira-refresh",
+            outcome: "queued",
+            correlationId,
+          },
+        },
+      ],
+    },
+  });
+  expect(JSON.stringify(trace)).not.toMatch(/"10042"|DEMO-42|Shared subject/);
+});
+
+it("reports an unconfirmed enqueue without exposing the queue error", async () => {
+  state.subjectStatus = 503;
+  state.enqueue.mockRejectedValueOnce(Error("private queue error"));
+  await onJiraChange(changeEvent, context);
+  vi.advanceTimersByTime(1);
+  const trace = await operationalLogs();
+  expect(trace).toMatchObject({
+    ok: true,
+    page: {
+      events: [
+        {
+          data: {
+            event: "workdown.jira-refresh",
+            outcome: "enqueue-unconfirmed",
+            correlationId: expect.any(String),
+          },
+        },
+      ],
+    },
+  });
+  expect(JSON.stringify(trace)).not.toContain("private queue error");
+});
+
+it("ties a retry request and an exhausted refresh to the same enqueue", async () => {
+  state.subjectStatus = 503;
+  await onJiraChange(changeEvent, context);
+  vi.advanceTimersByTime(1);
+  const enqueued = await operationalLogs();
+  const correlationId = enqueueCorrelation(enqueued);
+  const event = queuedRefresh();
+  const attempt = (retryCount: number) =>
+    onRetry(
+      {
+        ...event,
+        retryContext: {
+          retryCount,
+          retryReason: "FUNCTION_RETRY_REQUEST",
+          retryData: {},
+        },
+      },
+      context,
+    );
+  expect(await attempt(0)).toMatchObject({ _retry: true });
+  vi.advanceTimersByTime(1);
+  expect(await attempt(2)).toBeUndefined();
+  vi.advanceTimersByTime(1);
+  expect(await operationalLogs(correlationId)).toMatchObject({
+    ok: true,
+    page: {
+      events: [
+        { data: { outcome: "failed", reason: "exhausted", attempt: 3 } },
+        { data: { outcome: "retry-requested", attempt: 1 } },
+        { data: { outcome: "queued" } },
+      ],
+    },
+  });
+});
+
+it("shows that queued recovery skipped a registration that was removed", async () => {
+  state.subjectStatus = 503;
+  await onJiraChange(changeEvent, context);
+  vi.advanceTimersByTime(1);
+  const enqueued = await operationalLogs();
+  const correlationId = enqueueCorrelation(enqueued);
+  state.registrationPresent = false;
+  await onRetry(queuedRefresh(), context);
+  vi.advanceTimersByTime(1);
+  expect(await operationalLogs(correlationId)).toMatchObject({
+    ok: true,
+    page: {
+      events: [
+        { data: { outcome: "skipped", reason: "no-registration", attempt: 1 } },
+        { data: { outcome: "queued" } },
+      ],
+    },
+  });
+});
+
+it("traces Subject lookup recovery when the job has no specific registration", async () => {
+  state.lookupUnavailable = true;
+  await onJiraChange(changeEvent, context);
+  vi.advanceTimersByTime(1);
+  const enqueued = await operationalLogs();
+  const correlationId = enqueueCorrelation(enqueued);
+  state.lookupUnavailable = false;
+  await onRetry(queuedRefresh(), context);
+  vi.advanceTimersByTime(1);
+  expect(await operationalLogs(correlationId)).toMatchObject({
+    ok: true,
+    page: {
+      events: [
+        { data: { outcome: "completed", attempt: 1 } },
+        { data: { outcome: "queued" } },
+      ],
+    },
+  });
+});
+
+it.each([{}, { correlationId: "private-untrusted-value" }])(
+  "runs older or untraceable refresh jobs without treating log metadata as authority (%j)",
+  async (metadata) => {
+    await onRetry(
+      {
+        body: {
+          kind: "jira-refresh",
+          issue: params.issue,
+          connection: params.connection,
+          ...metadata,
+        },
+        queueName: "workdown-retries",
+        jobId: "job",
+        eventId: "event",
+      },
+      context,
+    );
+    expect(state.ingestions).toBe(1);
+    vi.advanceTimersByTime(1);
+    const logs = await operationalLogs();
+    expect(logs).toMatchObject({ ok: true });
+    expect(
+      logs.page.events.map(({ data }) =>
+        "event" in data ? data.event : undefined,
+      ),
+    ).not.toContain("workdown.jira-refresh");
+  },
+);
+
+it("recovers queued work when Operational storage is unavailable", async () => {
+  state.logStorageUnavailable = true;
+  state.subjectStatus = 503;
+  await onJiraChange(changeEvent, context);
+  state.subjectStatus = 200;
+  await onRetry(queuedRefresh(), context);
+  expect(state.ingestions).toBe(1);
+  vi.advanceTimersByTime(1);
+  expect(await operationalLogs()).toMatchObject({
+    ok: true,
+    page: { events: [] },
+  });
+});
 
 it("publishes a changed Subject after the queued recovery of a temporary Jira read failure", async () => {
   expect(await rpc("exchange.start")).toHaveProperty(

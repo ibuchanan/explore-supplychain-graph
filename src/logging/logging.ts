@@ -1,6 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createForgeLogger, getLogContext } from "@forge-ahead/logging";
+import type { StoredOperationalEvent } from "../rpc/generated/contract";
 import { persistEvent, readLogEvent, runtimeIdentity } from "./log-events";
 
 type CapturedEvent = {
@@ -106,6 +107,15 @@ function dataFor(
   };
   const requestId = getLogContext()["requestId"];
   if (validCorrelationId(requestId)) base["correlationId"] = requestId;
+  if (record["msg"] === "workdown.jira-refresh")
+    return {
+      ...base,
+      event: "workdown.jira-refresh",
+      outcome: record["outcome"],
+      correlationId: record["correlationId"],
+      ...(record["attempt"] !== undefined && { attempt: record["attempt"] }),
+      ...(record["reason"] !== undefined && { reason: record["reason"] }),
+    };
   if (record["msg"] === "workdown.connection.setup")
     return setupData(base, record, requestId);
   if (record["msg"] === "workdown.publication") {
@@ -171,7 +181,8 @@ function captureRecord(line: string) {
   if (bytes > 2048 || state.events.length >= 5 || state.bytes + bytes > 10240)
     return;
   if (
-    data["event"] === "workdown.connection.setup" &&
+    (data["event"] === "workdown.connection.setup" ||
+      data["event"] === "workdown.jira-refresh") &&
     !readLogEvent("operational", event)
   )
     return;
@@ -256,6 +267,38 @@ export function connectionSetupLog(
     else logger.info(fields, "workdown.connection.setup");
   } catch {
     // Operational logging must not affect Connection setup.
+  }
+}
+
+type JiraRefreshData = Extract<
+  StoredOperationalEvent["data"],
+  { event: "workdown.jira-refresh" }
+>;
+
+export function jiraRefreshLog(
+  correlationId: unknown,
+  outcome: JiraRefreshData["outcome"],
+  attempt?: number,
+  reason?: JiraRefreshData["reason"],
+) {
+  if (
+    typeof correlationId !== "string" ||
+    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+      correlationId,
+    )
+  )
+    return;
+  try {
+    const level =
+      outcome === "enqueue-unconfirmed" || outcome === "failed"
+        ? "warn"
+        : "info";
+    logger[level](
+      { correlationId, outcome, attempt, reason },
+      "workdown.jira-refresh",
+    );
+  } catch {
+    // Operational logging must not affect Jira refresh recovery.
   }
 }
 

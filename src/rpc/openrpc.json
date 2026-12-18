@@ -2633,6 +2633,62 @@
                     "maximum": 599
                   }
                 }
+              },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "installationId",
+                  "environment",
+                  "level",
+                  "event",
+                  "outcome",
+                  "correlationId"
+                ],
+                "properties": {
+                  "installationId": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "environment": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 200
+                  },
+                  "level": {
+                    "type": "string",
+                    "enum": ["info", "warn"]
+                  },
+                  "event": {
+                    "type": "string",
+                    "enum": ["workdown.jira-refresh"]
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "enum": [
+                      "queued",
+                      "completed",
+                      "enqueue-unconfirmed",
+                      "retry-requested",
+                      "failed",
+                      "skipped"
+                    ]
+                  },
+                  "attempt": { "type": "integer", "minimum": 1, "maximum": 3 },
+                  "reason": {
+                    "type": "string",
+                    "enum": [
+                      "exhausted",
+                      "retry-delay-unsupported",
+                      "no-registration"
+                    ]
+                  },
+                  "correlationId": {
+                    "type": "string",
+                    "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+                  }
+                }
               }
             ]
           }

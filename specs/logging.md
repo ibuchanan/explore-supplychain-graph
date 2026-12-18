@@ -114,6 +114,36 @@ unconfirmed. The wizard test reads the resulting invitation trace through the
 Site Admin resolver and checks denial for a non-admin. No installed two-site
 behavior is verified by these tests.
 
+## Jira refresh recovery diagnostics
+
+Site Admins can inspect `workdown.jira-refresh` events in the Operational
+viewer's event details. Match the `correlationId` between the producer and
+consumer, or filter by that ID using the **Read Operational logs** Action or
+`logs.list`. Each newly queued recovery job carries its own opaque correlation
+ID, reused on retry. It is not a Jira issue identifier or an authorization
+input. Older jobs still run but have no correlated events.
+
+- `queued`: Forge acknowledged the enqueue. `enqueue-unconfirmed`: the push
+  returned an error; the job could still have been accepted.
+- `retry-requested`: the consumer requested another Forge attempt; delivery
+  of that attempt is not confirmed.
+- `completed`: the refresh returned successfully; this does not confirm a
+  Publication. `skipped` with `no-registration`: the lookup found no
+  applicable Exchange registration.
+- `failed`: this attempt did not complete successfully. Where known,
+  `exhausted` or `retry-delay-unsupported` explains why no further retry was
+  requested for this job. A Subject lookup recovery can fan out to individual
+  registrations; separately queued recovery jobs have their own IDs.
+
+Consumer events include a one-based attempt number. No Jira issue IDs,
+job payloads, or raw errors are stored in these events. The same Operational
+access controls, retention, and capture limits apply; a missing event does not
+establish that a job was not queued or run. Required audit is unchanged.
+
+Run `npm test -- test/jira-budget-integration.test.ts` to demonstrate the
+trace through the local Site Admin resolver. This does not verify installed
+Forge queue behavior.
+
 ## Reuse question
 
 - **Keep it local** if only Workdown needs these events. This keeps policy near
