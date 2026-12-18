@@ -287,14 +287,7 @@ export const connectionCommands = {
     const identity = await authorizedBinding(context, "import");
     if ("error" in identity) return err(identity.error);
     const local = identity.value;
-    const {
-      source,
-      destination,
-      connectionId,
-      expiresAt,
-      protocolVersion,
-      bootstrapSecret,
-    } = invitation;
+    const { source, connectionId, expiresAt, bootstrapSecret } = invitation;
     const refusal = invitationRefusal(invitation, local, Date.now());
     if (refusal) {
       connectionSetupLog("import", "refused", undefined, refusal);

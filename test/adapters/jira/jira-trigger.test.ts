@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from "vitest";
+import { assert, beforeEach, expect, it, vi } from "vitest";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const state = vi.hoisted(() => ({
@@ -143,9 +143,11 @@ it("recovers a failed Subject lookup without a second Jira event", async () => {
   expect(state.starts).toHaveLength(0);
   expect(state.jobs).toHaveLength(1);
   state.lookupUnavailable = false;
+  const [body] = state.jobs;
+  assert.isDefined(body);
   await onRetry(
     {
-      body: state.jobs[0]!,
+      body,
       queueName: "workdown-retries",
       jobId: "job",
       eventId: "event",
@@ -164,8 +166,10 @@ it("requests only three recovery attempts and reports when lookup recovery is ex
     context,
   );
   expect(state.jobs).toHaveLength(1);
+  const [body] = state.jobs;
+  assert.isDefined(body);
   const event = {
-    body: state.jobs[0]!,
+    body,
     queueName: "workdown-retries",
     jobId: "job",
     eventId: "event",

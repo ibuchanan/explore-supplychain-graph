@@ -37,7 +37,7 @@ export type PublicationDependencies = {
     record: RetainedDocument,
     binding: Binding,
     fence?: { connection: string; revision: string },
-  ) => Promise<Result<void | { connector: string }, IngestionFailure>>;
+  ) => Promise<Result<undefined | { connector: string }, IngestionFailure>>;
   notify?: (
     notification: PublicationNotification,
   ) => Promise<NotificationResult>;
@@ -55,7 +55,7 @@ export type PublicationDependencies = {
   ) => void;
 };
 type StageOutcome =
-  | Result<void | { connector: string }, IngestionFailure>
+  | Result<undefined | { connector: string }, IngestionFailure>
   | Result<"delivered" | "disabled", IngestionFailure>;
 
 function acknowledgedPublication(sequence: number, outcome: StageOutcome) {
@@ -156,7 +156,7 @@ async function runDestination(
 
   async function ingest(
     record: RetainedProgress,
-  ): Promise<Result<void | { connector: string }, IngestionFailure>> {
+  ): Promise<Result<undefined | { connector: string }, IngestionFailure>> {
     if (!deps.ingest) return err({ kind: "unknown" });
     // Chunks are immutable within a version, even as the revision changes.
     if (
@@ -211,7 +211,9 @@ async function runDestination(
         return { disabled: undefined };
       return { disabled: (await store.readProgress(storageKey)) ?? next };
     } catch (error) {
-      return { outcome: err<void, IngestionFailure>(classifyFailure(error)) };
+      return {
+        outcome: err<undefined, IngestionFailure>(classifyFailure(error)),
+      };
     }
   }
 
