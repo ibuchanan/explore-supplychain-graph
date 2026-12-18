@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { ok } from "@forge-ahead/errors";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { beforeEach, expect, it, vi } from "vitest";
 import type { RetainedDocument } from "../../src/exchange";
 

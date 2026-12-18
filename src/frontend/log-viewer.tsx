@@ -58,8 +58,17 @@ function params(query: Query): Commands["logs.list"]["params"] {
   };
 }
 
-function compactJson(value: unknown) {
-  return JSON.stringify(value);
+function eventSummary({ data, source, type }: LogEvent) {
+  const name = "event" in data ? data.event : type;
+  return [
+    name,
+    "outcome" in data && data.outcome,
+    "reason" in data && `reason: ${data.reason}`,
+    "method" in data && data.method && `method: ${data.method}`,
+    `source: ${source}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function prettyJson(value: unknown) {
@@ -166,7 +175,7 @@ export function LogViewer() {
       { key: "time", content: <Text>{event.time}</Text> },
       {
         key: "event",
-        content: <Text maxLines={1}>{compactJson(event)}</Text>,
+        content: <Text maxLines={1}>{eventSummary(event)}</Text>,
       },
       {
         key: "actions",

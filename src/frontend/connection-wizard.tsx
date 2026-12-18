@@ -132,151 +132,77 @@ export function ConnectionWizard({
       {!site && page && !busy && (
         <Text>Site details are unavailable. Try refreshing.</Text>
       )}
-      {step && (
-        <Stack space="space.100">
-          <Heading as="h3" size="medium">
-            {setupHeading[step]}
-          </Heading>
-          {actionError && (
-            <SectionMessage appearance="error">
+      {step === "send" || step === "share" ? (
+        <OutgoingInvitation
+          step={step}
+          busy={busy}
+          actionError={actionError}
+          cloudId={cloudId}
+          cloudIdError={cloudIdError}
+          environmentId={environmentId}
+          environmentIdError={environmentIdError}
+          canAuthorize={canAuthorize}
+          invitationText={invitationText}
+          onCloudIdChange={workflow.setCloudId}
+          onEnvironmentIdChange={workflow.setEnvironmentId}
+          onAuthorize={workflow.authorize}
+          onClose={workflow.close}
+          onOpenOperationalLogs={onOpenOperationalLogs}
+        />
+      ) : (
+        step && (
+          <Stack space="space.100">
+            <Heading as="h3" size="medium">
+              {setupHeading[step]}
+            </Heading>
+            {actionError && (
+              <SectionMessage appearance="error">
+                <Stack space="space.100">
+                  <Text>{actionError}</Text>
+                </Stack>
+              </SectionMessage>
+            )}
+            {step === "choose" && (
+              <Inline space="space.100" shouldWrap>
+                <Button onClick={() => workflow.choose("send")}>
+                  Invite to send
+                </Button>
+                <Button onClick={() => workflow.choose("receive")}>
+                  Import invitation to receive
+                </Button>
+              </Inline>
+            )}
+            {step === "receive" && (
               <Stack space="space.100">
-                <Text>{actionError}</Text>
-                {step === "send" && (
-                  <>
-                    <Text>
-                      For troubleshooting, look for recent invitation setup
-                      events in Operational logs or ask SCG Scout for help.
-                    </Text>
-                    <Inline space="space.100" shouldWrap>
-                      {onOpenOperationalLogs && (
-                        <Button onClick={onOpenOperationalLogs}>
-                          Open Operational logs
-                        </Button>
-                      )}
-                      <InvitationScoutHelp />
-                    </Inline>
-                  </>
-                )}
+                <Text>
+                  Invitations do not appear here by themselves. Paste the
+                  invitation the Source Site Admin gave you.
+                </Text>
+                <Label labelFor="peer-bundle">Invitation bundle</Label>
+                <Textfield
+                  id="peer-bundle"
+                  type="password"
+                  value={bundle}
+                  onChange={(event) => workflow.setBundle(event.target.value)}
+                />
+                <Text>
+                  Import saves the invitation. Review the pending row before
+                  accepting.
+                </Text>
+                <Button
+                  appearance="primary"
+                  isDisabled={!canImport}
+                  onClick={() => void workflow.importInvitation()}
+                >
+                  Import
+                </Button>
               </Stack>
-            </SectionMessage>
-          )}
-          {step === "choose" && (
-            <Inline space="space.100" shouldWrap>
-              <Button onClick={() => workflow.choose("send")}>
-                Invite to send
-              </Button>
-              <Button onClick={() => workflow.choose("receive")}>
-                Import invitation to receive
-              </Button>
-            </Inline>
-          )}
-          {step === "send" && (
-            <Stack space="space.100">
-              <Text>
-                Ask the Destination Site Admin for both IDs. Creating an
-                invitation does not complete the Connection, and nothing is sent
-                to the Destination automatically: no email or notification.
-                After creating it, copy the invitation and give it to the
-                Destination Site Admin, who imports it with "Import invitation
-                to receive".
-              </Text>
-              <Label labelFor="peer-cloud-id">Destination Jira cloud ID</Label>
-              <Textfield
-                id="peer-cloud-id"
-                value={cloudId}
-                isInvalid={!!cloudIdError}
-                onChange={(event) => workflow.setCloudId(event.target.value)}
-              />
-              {cloudIdError && <Text>{cloudIdError}</Text>}
-              <Label labelFor="peer-environment-id">
-                Destination Forge environment ID
-              </Label>
-              <Textfield
-                id="peer-environment-id"
-                value={environmentId}
-                isInvalid={!!environmentIdError}
-                onChange={(event) =>
-                  workflow.setEnvironmentId(event.target.value)
-                }
-              />
-              {environmentIdError && <Text>{environmentIdError}</Text>}
-              <Button
-                appearance="primary"
-                isDisabled={!canAuthorize}
-                onClick={() => void workflow.authorize()}
-              >
-                Create invitation
-              </Button>
-            </Stack>
-          )}
-          {step === "receive" && (
-            <Stack space="space.100">
-              <Text>
-                Invitations do not appear here by themselves. Paste the
-                invitation the Source Site Admin gave you.
-              </Text>
-              <Label labelFor="peer-bundle">Invitation bundle</Label>
-              <Textfield
-                id="peer-bundle"
-                type="password"
-                value={bundle}
-                onChange={(event) => workflow.setBundle(event.target.value)}
-              />
-              <Text>
-                Import saves the invitation. Review the pending row before
-                accepting.
-              </Text>
-              <Button
-                appearance="primary"
-                isDisabled={!canImport}
-                onClick={() => void workflow.importInvitation()}
-              >
-                Import
-              </Button>
-            </Stack>
-          )}
-          {step === "share" && (
-            <Stack space="space.100">
-              <Text>
-                The invitation is created and Pending. The Connection is not
-                complete until the Destination Site Admin accepts it.
-              </Text>
-              <Heading as="h4" size="small">
-                Next steps to finish connecting
-              </Heading>
-              <Text>
-                1. Select all the text in the Invitation box and copy it with
-                your keyboard, then send it privately to the Destination Site
-                Admin.
-              </Text>
-              <Label labelFor="peer-invitation">Invitation</Label>
-              <TextArea
-                id="peer-invitation"
-                value={invitationText}
-                isReadOnly
-                isMonospaced
-                minimumRows={4}
-              />
-              <Text>
-                2. The Destination Site Admin opens Workdown admin on their site
-                and selects Import invitation to receive.
-              </Text>
-              <Text>3. They review the pending row and select Accept.</Text>
-              <Text>
-                4. Return here and select Refresh. This row becomes Ready.
-              </Text>
-              <Text>
-                The invitation contains a one-time secret. Send it only over a
-                private channel, never in chat. It expires in 24 hours and
-                cannot be shown again after you select Done. If it is lost or
-                expires, revoke the pending row and create a new invitation.
-              </Text>
-            </Stack>
-          )}
-          <Button isDisabled={busy} onClick={workflow.close}>
-            {step === "share" ? "Done" : "Cancel"}
-          </Button>
-        </Stack>
+            )}
+            <Button isDisabled={busy} onClick={workflow.close}>
+              Cancel
+            </Button>
+          </Stack>
+        )
       )}
       {busy && <Spinner label="Working with Peer Connections" />}
       {listError && (
@@ -363,6 +289,145 @@ export function ConnectionWizard({
           onClose={() => setDetailsId(undefined)}
         />
       )}
+    </Stack>
+  );
+}
+
+function OutgoingInvitation({
+  step,
+  busy,
+  actionError,
+  cloudId,
+  cloudIdError,
+  environmentId,
+  environmentIdError,
+  canAuthorize,
+  invitationText,
+  onCloudIdChange,
+  onEnvironmentIdChange,
+  onAuthorize,
+  onClose,
+  onOpenOperationalLogs,
+}: {
+  step: "send" | "share";
+  busy: boolean;
+  actionError: string;
+  cloudId: string;
+  cloudIdError: string;
+  environmentId: string;
+  environmentIdError: string;
+  canAuthorize: boolean;
+  invitationText: string;
+  onCloudIdChange: (value: string) => void;
+  onEnvironmentIdChange: (value: string) => void;
+  onAuthorize: () => void;
+  onClose: () => void;
+  onOpenOperationalLogs: (() => void) | undefined;
+}) {
+  return (
+    <Stack space="space.100">
+      <Heading as="h3" size="medium">
+        {setupHeading[step]}
+      </Heading>
+      {actionError && (
+        <SectionMessage appearance="error">
+          <Stack space="space.100">
+            <Text>{actionError}</Text>
+            {step === "send" && (
+              <>
+                <Text>
+                  For troubleshooting, look for recent invitation setup events
+                  in Operational logs or ask SCG Scout for help.
+                </Text>
+                <Inline space="space.100" shouldWrap>
+                  {onOpenOperationalLogs && (
+                    <Button onClick={onOpenOperationalLogs}>
+                      Open Operational logs
+                    </Button>
+                  )}
+                  <InvitationScoutHelp />
+                </Inline>
+              </>
+            )}
+          </Stack>
+        </SectionMessage>
+      )}
+      {step === "send" && (
+        <Stack space="space.100">
+          <Text>
+            Ask the Destination Site Admin for both IDs. Creating an invitation
+            does not complete the Connection, and nothing is sent to the
+            Destination automatically: no email or notification. After creating
+            it, copy the invitation and give it to the Destination Site Admin,
+            who imports it with "Import invitation to receive".
+          </Text>
+          <Label labelFor="peer-cloud-id">Destination Jira cloud ID</Label>
+          <Textfield
+            id="peer-cloud-id"
+            value={cloudId}
+            isInvalid={!!cloudIdError}
+            onChange={(event) => onCloudIdChange(event.target.value)}
+          />
+          {cloudIdError && <Text>{cloudIdError}</Text>}
+          <Label labelFor="peer-environment-id">
+            Destination Forge environment ID
+          </Label>
+          <Textfield
+            id="peer-environment-id"
+            value={environmentId}
+            isInvalid={!!environmentIdError}
+            onChange={(event) => onEnvironmentIdChange(event.target.value)}
+          />
+          {environmentIdError && <Text>{environmentIdError}</Text>}
+          <Button
+            appearance="primary"
+            isDisabled={!canAuthorize}
+            onClick={() => void onAuthorize()}
+          >
+            Create invitation
+          </Button>
+        </Stack>
+      )}
+      {step === "share" && (
+        <Stack space="space.100">
+          <Text>
+            The invitation is created and Pending. The Connection is not
+            complete until the Destination Site Admin accepts it.
+          </Text>
+          <Heading as="h4" size="small">
+            Next steps to finish connecting
+          </Heading>
+          <Text>
+            1. Select all the text in the Invitation box and copy it with your
+            keyboard, then send it privately to the Destination Site Admin.
+          </Text>
+          <Label labelFor="peer-invitation">Invitation</Label>
+          <TextArea
+            id="peer-invitation"
+            value={invitationText}
+            isReadOnly
+            isMonospaced
+            minimumRows={4}
+          />
+          <Text>
+            2. The Destination Site Admin opens Workdown admin on their site and
+            selects Import invitation to receive.
+          </Text>
+          <Text>3. They review the pending row and select Accept.</Text>
+          <Text>
+            4. Return here and select Refresh. This row becomes Ready.
+          </Text>
+          <Text>
+            The invitation contains a one-time secret. Send it only over a
+            private channel, never in chat. It expires in 24 hours and cannot be
+            shown again after you select Done. If it is lost or expires, revoke
+            the pending row and create a new invitation.
+          </Text>
+        </Stack>
+      )}
+      <Button isDisabled={busy} onClick={onClose}>
+        {step === "share" ? "Done" : "Cancel"}
+      </Button>
     </Stack>
   );
 }

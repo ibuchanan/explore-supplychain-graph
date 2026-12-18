@@ -209,6 +209,9 @@ const operationalEvent = {
   },
 };
 
+const publicationSummary =
+  "workdown.publication · recorded · source: urn:workdown:operational";
+
 describe("LogViewer", () => {
   beforeEach(() => {
     vi.resetModules();
@@ -249,7 +252,9 @@ describe("LogViewer", () => {
     await screen.findByText("No stored events found in this one-hour window");
     fireEvent.click(screen.getByRole("tab", { name: "Audit" }));
     for (const event of events) {
-      const summary = await screen.findByText(JSON.stringify(event));
+      const summary = await screen.findByText(
+        `${event.type} · source: urn:workdown:audit`,
+      );
       const row = summary.closest("tr");
       if (!row) throw Error("Missing event row");
       fireEvent.click(
@@ -286,7 +291,7 @@ describe("LogViewer", () => {
       }),
     );
     expect(await screen.findByText("2026-11-23T16:30:00.000Z")).toBeTruthy();
-    expect(screen.getByText(JSON.stringify(operationalEvent))).toBeTruthy();
+    expect(screen.getByText(publicationSummary)).toBeTruthy();
     expect(screen.getByText("1 event shown. Newest first.")).toBeTruthy();
     expect(screen.getAllByRole("tab").map((tab) => tab.textContent)).toEqual([
       "Operational",
@@ -398,7 +403,7 @@ describe("LogViewer", () => {
     const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);
-    const preview = await screen.findByText(JSON.stringify(event));
+    const preview = await screen.findByText(publicationSummary);
     expect(preview.getAttribute("data-max-lines")).toBe("1");
     const table = screen.getByRole("table", { name: "Stored log events" });
     expect(table.style.tableLayout).toBe("fixed");
@@ -433,7 +438,7 @@ describe("LogViewer", () => {
     ).toBeTruthy();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
     expect(screen.queryByRole("dialog")).toBeNull();
-    expect(screen.getByText(JSON.stringify(event))).toBeTruthy();
+    expect(screen.getByText(publicationSummary)).toBeTruthy();
     expect(invoke).toHaveBeenCalledTimes(1);
   });
 
@@ -480,8 +485,45 @@ describe("LogViewer", () => {
         to: "2026-11-23T17:00:00.000Z",
       }),
     );
+    expect(
+      await screen.findByText(
+        "com.forge-ahead.rpc.outcome · reason: succeeded · method: logs.list · source: urn:workdown:audit",
+      ),
+    ).toBeTruthy();
     expect(await screen.findByText("2026-11-23T16:50:00.000Z")).toBeTruthy();
     expect(screen.queryByText("2026-11-23T16:30:00.000Z")).toBeNull();
+  });
+
+  it("leads with the operational event name and includes its failure reason", async () => {
+    invoke.mockResolvedValue({
+      ok: true,
+      page: {
+        kind: "operational",
+        order: "newest-first",
+        events: [
+          {
+            ...operationalEvent,
+            type: "com.workdown.log.warn",
+            data: {
+              environment: "development",
+              installationId: "install-1",
+              level: "warn",
+              event: "workdown.jira-refresh",
+              outcome: "failed",
+              reason: "exhausted",
+              correlationId: "11111111-1111-4111-8111-111111111111",
+            },
+          },
+        ],
+      },
+    });
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
+    render(<LogViewer />);
+    expect(
+      await screen.findByText(
+        "workdown.jira-refresh · failed · reason: exhausted · source: urn:workdown:operational",
+      ),
+    ).toBeTruthy();
   });
 
   it("loads one continuation batch per click and deduplicates repeated ids", async () => {

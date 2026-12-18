@@ -1,6 +1,6 @@
 import { err, ok } from "@forge-ahead/errors";
 import { createWebDispatcher } from "@forge-ahead/rpc";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { createExchangeCommands } from "../../src/exchange";
 import { options } from "../../src/rpc";

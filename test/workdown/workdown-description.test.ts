@@ -1,5 +1,5 @@
 import { err, ok } from "@forge-ahead/errors";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { descriptionText } from "../../src/workdown/workdown-description";
 

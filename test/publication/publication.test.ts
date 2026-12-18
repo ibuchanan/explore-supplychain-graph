@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, it, vi } from "vitest";
 import {
   createGraphPublisher,
