@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import {
   endpoint,
   forge,
@@ -6,6 +6,32 @@ import {
   peerState,
   sourceCloud,
 } from "./peer-harness";
+
+it("correlates a failed inventory request without exposing its error payload", async () => {
+  jiraAdmin();
+  forge.queryUrls.mockRejectedValue(new Error("private upstream URL token"));
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    expect(await inspect()).toEqual({ ok: false, code: -32603 });
+    const events = info.mock.calls.map(([line]) => JSON.parse(String(line)));
+    expect(events).toHaveLength(2);
+    expect(events[0]).toMatchObject({
+      event: "workdown.connection.peer-endpoint-inspection",
+      requestId: expect.any(String),
+      stage: "resolver-context",
+      outcome: "started",
+    });
+    expect(events[1]).toEqual({
+      event: events[0].event,
+      requestId: events[0].requestId,
+      stage: "query-urls",
+      outcome: "failed",
+    });
+    expect(forge.getUrl).not.toHaveBeenCalled();
+  } finally {
+    info.mockRestore();
+  }
+});
 
 async function inspect() {
   const { handler } = await import("../../src/logging/log-resolver");

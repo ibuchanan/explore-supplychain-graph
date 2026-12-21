@@ -398,6 +398,49 @@ or delete anything, or test which URL an ordinary lookup would select. Reload
 to inspect again. Remove the temporary runner and resolver when the baseline
 has been collected.
 
+For developer-side evidence, search Development Forge logs for
+`workdown.connection.peer-endpoint-inspection`. The `requestId` ties together
+probe arrival and completion, denial, or failure. `stage` distinguishes the
+resolver context, Jira admin check, installation context, and URL listing.
+Completed events show the runtime installation ID, total endpoint count, and
+up to ten hostname-only results; zero is distinct from a list failure. These
+events are not stored in Workdown's Operational log. If no arrival appears,
+check the deployed build and browser console before assuming Forge rejected
+the inventory request.
+
+### Repair a mismatched peer endpoint
+
+Start with the read-only inspection on Blue or Green. Before repairing an
+approved Development installation, arrange a maintenance window: stop
+creating, importing, or accepting invitations on the target. The repair
+checks for active or pending connections (including expired pending rows)
+and refuses an incomplete inventory, but does not lock concurrent setup.
+
+Set `WORKDOWN_PEER_REPAIR_TARGET` to the exact runtime installation ID in
+Forge Development and redeploy. The read-only inspection needs no variable.
+From a temporary, explicit caller in the Workdown admin page bundle, use
+Forge Bridge as a Jira global admin on the target site. Do not attach this
+call to page load.
+
+```ts
+await invoke("diagnostics.peerEndpoint.repair", { installationId });
+```
+
+The repair creates a replacement and checks that it is new, registered, and
+valid before deleting anything. It deletes only the previously listed
+`workdown-peer` URLs with a valid v2 shape and a mismatched hostname ID.
+Valid URLs and other modules are left alone. It then verifies the updated
+inventory and checks that ordinary lookup returns a registered, valid URL.
+This verifies registration and selection, not end-to-end peer delivery.
+
+Search Development Forge logs for `workdown.connection.peer-endpoint-repair`
+and correlate steps by `requestId`. If the result is partial or times out,
+inspect the inventory before taking further action. A durable claim prevents
+replaying an attempted repair; a partial result may mean a URL was created
+or deleted before Forge returned an error. Do not clear the claim or blindly
+retry. After the run, remove the temporary caller, unset the variable, and
+redeploy.
+
 ## Troubleshoot retained but unpublished documents
 
 The [2026-11-19 verification record][publication-verification] reports a

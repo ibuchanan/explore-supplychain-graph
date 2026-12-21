@@ -5,6 +5,7 @@ import { withLogContext } from "@forge-ahead/logging";
 import { createWebDispatcher } from "@forge-ahead/rpc";
 import { authenticateAdmin, installation } from "../adapters/jira/jira";
 import { withJiraBudget } from "../adapters/jira/jira-budget";
+import { repairPeerEndpoint } from "../peer-connection/peer-endpoint-repair";
 import { peerEndpointHostname, peerEndpointIssue } from "../peer-handshake";
 import { options } from "../rpc";
 import type { Commands } from "../rpc/generated/contract";
@@ -22,17 +23,90 @@ const peerCommands = [
 ] as const;
 const dispatcher = createWebDispatcher(options, { requireAudit: true });
 
+type DiagnosticMode = "inspection" | "repair";
+type DiagnosticLog = (fields: Record<string, unknown>) => void;
+
+async function runEndpointDiagnostic(
+  mode: DiagnosticMode,
+  runtime: ReturnType<typeof getAppContext>,
+  cloudId: string,
+  payload: unknown,
+  setStage: (stage: string) => void,
+  log: DiagnosticLog,
+) {
+  setStage("installation-context");
+  const installationId = runtime.installationAri.installationId;
+  if (
+    runtime.installation &&
+    (runtime.installation.ari.installationId !== installationId ||
+      !runtime.installation.contexts.some(
+        (context) => context.cloudId === cloudId,
+      ))
+  ) {
+    log({ outcome: "denied" });
+    return { ok: false, code: -32001 };
+  }
+  if (mode === "repair") {
+    if (!runtime.installation) {
+      log({ outcome: "denied" });
+      return { ok: false, code: -32001 };
+    }
+    setStage("repair");
+    return repairPeerEndpoint(installationId, payload, log);
+  }
+  setStage("query-urls");
+  const urls = await webTrigger.queryUrls("workdown-peer");
+  const endpoints = urls.map(({ url }) => ({
+    hostname: peerEndpointHostname(url) ?? null,
+    issue: peerEndpointIssue(url, installationId) ?? null,
+  }));
+  log({
+    outcome: "completed",
+    runtimeInstallationId: installationId,
+    endpointCount: endpoints.length,
+    endpoints: endpoints.slice(0, 10),
+  });
+  return {
+    ok: true,
+    result: { runtimeInstallationId: installationId, endpoints },
+  };
+}
+
 for (const method of [
   ...peerCommands,
   "connections.siteDetails",
   "diagnostics.peerEndpoint.inspect",
+  "diagnostics.peerEndpoint.repair",
 ] as const) {
   resolver.define(method, async ({ payload, context }) => {
     const requestId = randomUUID();
+    const mode: DiagnosticMode | undefined =
+      method === "diagnostics.peerEndpoint.repair"
+        ? "repair"
+        : method === "diagnostics.peerEndpoint.inspect"
+          ? "inspection"
+          : undefined;
     return withOperationalLogs(() =>
       withLogContext({ operation: "connection-resolver", requestId }, () =>
         withJiraBudget(async () => {
+          let logInspection: DiagnosticLog | undefined;
+          let inspectionStage = "resolver-context";
           try {
+            const runtime = mode ? getAppContext() : undefined;
+            if (runtime) {
+              if (runtime.environmentType !== "DEVELOPMENT")
+                return { ok: false, code: -32001 };
+              logInspection = (fields) =>
+                console.info(
+                  JSON.stringify({
+                    event: `workdown.connection.peer-endpoint-${mode}`,
+                    requestId,
+                    stage: inspectionStage,
+                    ...fields,
+                  }),
+                );
+              logInspection({ outcome: "started" });
+            }
             const site = installation({
               installContext: context["installContext"],
             });
@@ -42,8 +116,11 @@ for (const method of [
               site.cloudId !== context["cloudId"] ||
               typeof accountId !== "string" ||
               !accountId.trim()
-            )
+            ) {
+              logInspection?.({ outcome: "denied" });
               return { ok: false, code: -32001 };
+            }
+            inspectionStage = "jira-admin-check";
             const verified = await authenticateAdmin(
               (path, signal) =>
                 api
@@ -57,8 +134,10 @@ for (const method of [
             if (
               verified.kind !== "authenticated" ||
               verified.principal.accountId !== accountId
-            )
+            ) {
+              logInspection?.({ outcome: "denied" });
               return { ok: false, code: -32001 };
+            }
             if (method === "connections.siteDetails") {
               return {
                 ok: true,
@@ -68,29 +147,17 @@ for (const method of [
                 },
               };
             }
-            if (method === "diagnostics.peerEndpoint.inspect") {
-              const runtime = getAppContext();
-              const installationId = runtime.installationAri.installationId;
-              if (
-                runtime.environmentType !== "DEVELOPMENT" ||
-                (runtime.installation &&
-                  (runtime.installation.ari.installationId !== installationId ||
-                    !runtime.installation.contexts.some(
-                      ({ cloudId }) => cloudId === site.cloudId,
-                    )))
-              )
-                return { ok: false, code: -32001 };
-              const urls = await webTrigger.queryUrls("workdown-peer");
-              return {
-                ok: true,
-                result: {
-                  runtimeInstallationId: installationId,
-                  endpoints: urls.map(({ url }) => ({
-                    hostname: peerEndpointHostname(url) ?? null,
-                    issue: peerEndpointIssue(url, installationId) ?? null,
-                  })),
+            if (mode && runtime && logInspection) {
+              return await runEndpointDiagnostic(
+                mode,
+                runtime,
+                site.cloudId,
+                payload,
+                (stage) => {
+                  inspectionStage = stage;
                 },
-              };
+                logInspection,
+              );
             }
             const result = await dispatcher.dispatch(
               { jsonrpc: "2.0", id: requestId, method, params: payload },
@@ -101,6 +168,7 @@ for (const method of [
               ? { ok: false, code: result.error.code }
               : { ok: true, result: result.result };
           } catch {
+            logInspection?.({ outcome: "failed" });
             return { ok: false, code: -32603 };
           }
         }),
