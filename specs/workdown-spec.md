@@ -273,7 +273,9 @@ policy. Format validation is not authorization. The current exporter in
 [`src/workdown/`](../src/workdown/) implements `jira-epic`, `jira-bug`,
 `jira-test`, `jira-test-set`, `jira-test-plan`, and `jira-test-execution`
 through the [Jira adapter](../src/adapters/jira/); it is not a source-neutral
-API. Only `jira-epic` is eligible for Exchange and Jira-triggered refresh.
+API. `jira-epic` is eligible for `exchange.start` and Jira-triggered refresh.
+`jira-bug` can be delivered only through the opt-in project Bug sharing route;
+it is not accepted by `exchange.start`.
 
 ### Jira Epic profile
 

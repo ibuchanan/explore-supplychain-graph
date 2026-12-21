@@ -185,6 +185,8 @@ describe("application Command contract", () => {
       "connections.revoke",
       "webhooks.set",
       "webhooks.get",
+      "bugSharing.set",
+      "bugSharing.get",
     ]);
   });
 

@@ -109,6 +109,13 @@ modules:
       render: native
       resolver:
         function: log-resolver
+  jira:projectSettingsPage:
+    - key: workdown-bug-sharing
+      title: Workdown Bug sharing
+      resource: bug-sharing-settings
+      render: native
+      resolver:
+        function: bug-sharing-resolver
   graph:connector:
     - key: workdown-documents
       name: Workdown
@@ -150,6 +157,7 @@ modules:
     - key: workdown-jira-changes
       function: jira-change
       events:
+        - avi:jira:created:issue
         - avi:jira:updated:issue
       filter:
         # Prevent feedback if this app starts writing Jira issues.
@@ -174,6 +182,8 @@ modules:
       handler: scout/logs-action.listOperationalLogs
     - key: log-resolver
       handler: logging/log-resolver.handler
+    - key: bug-sharing-resolver
+      handler: exchange/bug-sharing-resolver.handler
     - key: retry
       handler: retry-trigger.onRetry
     - key: jira-change
@@ -191,6 +201,8 @@ resources:
     path: resources/scg-scout
   - key: log-viewer
     path: src/frontend/index.tsx
+  - key: bug-sharing-settings
+    path: src/frontend/bug-sharing-settings.tsx
 permissions:
   scopes:
     storage:app: {}

@@ -3,10 +3,10 @@ import { Filter, FilterConditions, kvs } from "@forge/kvs";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import {
   type Binding,
-  exchangeDocumentKey,
   type ExchangeStore,
+  exchangeDocumentKey,
   type RetainedDocument,
-} from "./exchange";
+} from "./exchange/retained-state";
 import { graphExternalId } from "./publication/publication";
 import type { IngestionFailure } from "./retry";
 

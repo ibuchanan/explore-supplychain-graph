@@ -69,5 +69,15 @@ export const webPolicy = {
     "web": true,
     "execution": "asApp",
     "audit": "standard"
+  },
+  "bugSharing.set": {
+    "web": true,
+    "execution": "asUser",
+    "audit": "standard"
+  },
+  "bugSharing.get": {
+    "web": true,
+    "execution": "asUser",
+    "audit": "standard"
   }
 } as const;

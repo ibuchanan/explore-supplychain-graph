@@ -11,10 +11,11 @@ import { err, ok } from "@forge-ahead/errors";
 import { withLogContext } from "@forge-ahead/logging";
 import { installation } from "./adapters/jira/jira";
 import {
+  commitRetainedSnapshot,
   exchangeDocumentKey,
   type RetainedDocument,
   validRetainedDocument,
-} from "./exchange";
+} from "./exchange/retained-state";
 import { scheduleWithdrawal } from "./exchange/withdrawal";
 import {
   type DeliveryFence,
@@ -1148,8 +1149,6 @@ async function attemptRetention({
   const {
     updateSequenceNumber: previous = 0,
     workdown,
-    publishedSequence: sequence,
-    notificationPending: pending,
     revision: retainedRevision,
   } = current ?? {};
   if (previous === updateSequenceNumber && workdown !== candidate.workdown)
@@ -1175,11 +1174,11 @@ async function attemptRetention({
       );
       return { sequence: retainedSequence };
     }
-    const committed = await exchangeStore.compareAndSet(
+    const committed = await commitRetainedSnapshot(
+      exchangeStore,
       storageKey,
-      previous,
+      current,
       retainedCandidate(candidate, current),
-      { sequence, pending, revision: retainedRevision },
       { fence, operationId, receipt },
     );
     if (!committed) return "retry";

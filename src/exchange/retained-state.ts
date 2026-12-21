@@ -1,0 +1,144 @@
+import { parse } from "yaml";
+import type { RetryStageStatus } from "../rpc/generated/contract";
+import {
+  validateDocumentId,
+  validateRetryStageStatus,
+} from "../rpc/generated/validators.js";
+import { validateWorkdown } from "../workdown/workdown-validation";
+
+export type Binding = { cloudId: string; connection: string };
+export const exchangeDocumentKey = (
+  role: string,
+  binding: Binding,
+  document: string,
+) => JSON.stringify([binding.cloudId, binding.connection, role, document]);
+
+export type RetainedProgress = {
+  delivery?: RetryStageStatus;
+  peerDelivery?: {
+    operationId: string;
+    startedAt: number;
+    acceptedSequence?: number;
+  };
+  ingestion?: RetryStageStatus;
+  notification?: RetryStageStatus;
+  revision?: string;
+  document: string;
+  updateSequenceNumber: number;
+  publishedSequence?: number;
+  graphProjection?: { connector: string; sequence: number };
+  notificationPending?: boolean;
+};
+export type RetainedDocument = RetainedProgress & { workdown: string };
+type PeerWrite = {
+  fence: { connection: string; revision: string };
+  operationId?: string;
+  receipt?: { digest: string; sequence: number; expiresAt: number };
+};
+export type ExchangeStore = {
+  read(key: string): Promise<RetainedDocument | undefined>;
+  readProgress(key: string): Promise<RetainedProgress | undefined>;
+  // Workdown is required for a version change; same-version writes leave it intact.
+  compareAndSet(
+    key: string,
+    previous: number,
+    value: RetainedProgress & { workdown?: string },
+    publication?: {
+      sequence?: number | undefined;
+      pending?: boolean | undefined;
+      revision?: string | undefined;
+    },
+    peer?: PeerWrite,
+  ): Promise<boolean>;
+};
+
+export const workdownIdentity = (workdown: string): string =>
+  (
+    parse(workdown.slice(4, workdown.indexOf("\n---\n", 4))) as {
+      source_id: string;
+    }
+  ).source_id;
+
+export const exportableWorkdown = (workdown: string) =>
+  validateWorkdown(workdown) && Buffer.byteLength(workdown, "utf8") <= 262144;
+
+export function validRetainedProgress(record: RetainedProgress): boolean {
+  return (
+    typeof record === "object" &&
+    record !== null &&
+    validateDocumentId(record.document) &&
+    [record.delivery, record.ingestion, record.notification].every(
+      (status) =>
+        status === undefined ||
+        (validateRetryStageStatus(status) &&
+          (status.nextAttemptAt === null ||
+            (Number.isFinite(Date.parse(status.nextAttemptAt)) &&
+              new Date(status.nextAttemptAt).toISOString() ===
+                status.nextAttemptAt)) &&
+          (status.sequence === null ||
+            status.sequence <= record.updateSequenceNumber) &&
+          (status.lastSuccessfulSequence === null ||
+            status.lastSuccessfulSequence <=
+              (status.sequence ?? record.updateSequenceNumber))),
+    ) &&
+    Number.isSafeInteger(record.updateSequenceNumber) &&
+    record.updateSequenceNumber >= 1 &&
+    (record.publishedSequence === undefined ||
+      (Number.isSafeInteger(record.publishedSequence) &&
+        record.publishedSequence >= 1 &&
+        record.publishedSequence <= record.updateSequenceNumber)) &&
+    (record.notificationPending === undefined ||
+      typeof record.notificationPending === "boolean") &&
+    (!record.notificationPending || record.publishedSequence !== undefined)
+  );
+}
+
+export function validRetainedDocument(record: RetainedDocument): boolean {
+  return (
+    validRetainedProgress(record) &&
+    exportableWorkdown(record.workdown) &&
+    workdownIdentity(record.workdown) === record.document
+  );
+}
+
+export async function readRetainedProgress(
+  store: ExchangeStore,
+  key: string,
+  document: string,
+) {
+  const record = await store.readProgress(key);
+  return record?.document === document && validRetainedProgress(record)
+    ? record
+    : undefined;
+}
+
+export async function readRetainedDocument(
+  store: ExchangeStore,
+  key: string,
+  document: string,
+) {
+  const record = await store.read(key);
+  return record?.document === document && validRetainedDocument(record)
+    ? record
+    : undefined;
+}
+
+export function commitRetainedSnapshot(
+  store: ExchangeStore,
+  key: string,
+  before: RetainedProgress | undefined,
+  next: RetainedProgress & { workdown?: string },
+  peer?: PeerWrite,
+) {
+  return store.compareAndSet(
+    key,
+    before?.updateSequenceNumber ?? 0,
+    next,
+    {
+      sequence: before?.publishedSequence,
+      pending: before?.notificationPending,
+      revision: before?.revision,
+    },
+    peer,
+  );
+}

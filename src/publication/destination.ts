@@ -1,12 +1,11 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
+import type { PublicationNotification, StageStatus } from "../exchange";
 import type {
   Binding,
   ExchangeStore,
-  PublicationNotification,
   RetainedDocument,
   RetainedProgress,
-  StageStatus,
-} from "../exchange";
+} from "../exchange/retained-state";
 import { saveStage } from "../exchange/stage-storage";
 import {
   classifyFailure,

@@ -32,14 +32,20 @@ The field allowlist is not PII or secret redaction. Text inside an allowed
 description is disclosed as written.
 
 The [Jira Bug profile](../workdown-spec.md#jira-bug-profile) is approved for
-caller-scoped, read-only export only. It discloses a Bug's stable source ID,
+caller-scoped, read-only export and opt-in project sharing to one ready outgoing
+Peer Connection. A Project Admin enables the route; background work uses that
+admin's Jira permissions, rechecks project administration, and runs the same
+profile against the current issue in the configured project. Turning sharing
+off or changing its Connector stops queued work for the old route but does not
+recall delivered copies. It discloses a Bug's stable source ID,
 current key and browse URL, summary, work type, description, workflow state,
 priority, and modification time, plus required Workdown metadata. It does not
 traverse related work or look up Start date. Eligibility requires a readable
 standard Bug in a company-managed project with confirmed absence of issue-level
 security. Missing, unreadable, secured, or uncertain inputs fail closed.
 The description renderer is not a redaction mechanism. This decision does not
-extend Exchange, event-driven refresh, or approval to any other work type.
+extend Exchange or event-driven refresh to any work type other than the Epic
+and Bug profiles described here.
 
 The [Test](../workdown-spec.md#jira-test-profile),
 [Test Set](../workdown-spec.md#jira-test-set-profile),

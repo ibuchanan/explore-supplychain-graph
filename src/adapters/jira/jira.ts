@@ -205,10 +205,29 @@ export async function isProjectAdmin(
   context: CommandContext,
 ): Promise<boolean> {
   if (!issue.trim()) return false;
+  return checkProjectAdmin(
+    /^\d+$/.test(issue) ? "issueId" : "issueKey",
+    issue,
+    context,
+  );
+}
+
+export function hasProjectAdminPermission(
+  projectId: string,
+  context: CommandContext,
+) {
+  return checkProjectAdmin("projectId", projectId, context);
+}
+
+async function checkProjectAdmin(
+  field: "projectId" | "issueId" | "issueKey",
+  value: string,
+  context: CommandContext,
+) {
   try {
     const response = await readSourceJira(
       context,
-      `mypermissions?permissions=ADMINISTER_PROJECTS&${/^\d+$/.test(issue) ? "issueId" : "issueKey"}=${encodeURIComponent(issue)}`,
+      `mypermissions?permissions=ADMINISTER_PROJECTS&${field}=${encodeURIComponent(value)}`,
     );
     if (!response.ok) return false;
     const data =

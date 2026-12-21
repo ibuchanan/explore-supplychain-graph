@@ -10,6 +10,7 @@ import { isProjectAdmin } from "../adapters/jira/jira";
 import { dispatchPublication, ingestWorkdown } from "../adapters/twg/graph";
 import { commandErrors } from "../errors/command-errors";
 import { createExchangeCommands } from "../exchange";
+import { bugSharing } from "../exchange/bug-sharing";
 import { rememberExchange } from "../exchange/exchange-registry";
 import { exchangeStore } from "../exchange-storage";
 import { logger } from "../logging/logging";
@@ -93,6 +94,8 @@ export const options: WebOptions<CommandContext> = {
     "connections.revoke": connectionCommands.revoke,
     "webhooks.get": webhookCommands.get,
     "webhooks.set": webhookCommands.set,
+    "bugSharing.get": bugSharing.get,
+    "bugSharing.set": bugSharing.set,
   },
   inputValidators,
   outputValidators: {
@@ -116,6 +119,8 @@ export const options: WebOptions<CommandContext> = {
     "connections.revoke": "asApp",
     "webhooks.get": "asApp",
     "webhooks.set": "asApp",
+    "bugSharing.get": "asUser",
+    "bugSharing.set": "asUser",
   }),
   authorize: () => true,
   // The handler uses the same Jira-verified credential, never Forge impersonation.

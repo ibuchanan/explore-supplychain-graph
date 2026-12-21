@@ -7,6 +7,7 @@ import {
 import { eventPrincipal } from "./adapters/jira/jira-event-adapter";
 import { retryJiraRefresh } from "./adapters/jira/jira-trigger";
 import { consumeGraphReplay } from "./adapters/twg/graph";
+import { consumeBugSharing } from "./exchange/bug-sharing-worker";
 import { findRegistration } from "./exchange/exchange-registry";
 import { consumeWithdrawal } from "./exchange/withdrawal";
 import { observeInvocation } from "./logging/invocation";
@@ -46,20 +47,30 @@ async function handleRetry(
   const site = installation(context);
   if (!site) return;
   const body = event.body;
-  if (body?.["kind"] === "jira-refresh")
-    return retryJiraRefresh(body, site, event.retryContext?.retryCount ?? 0);
-  if (body?.["kind"] === "graph-replay")
-    return consumeGraphReplay(
-      body,
-      site.cloudId,
-      event.retryContext?.retryCount ?? 0,
-    );
-  if (body?.["kind"] === "withdrawal")
-    return consumeWithdrawal(body["connectionId"]);
-  if (body?.["kind"] === "peer-revocation")
-    return retryPeerRevocation(body, context);
+  if (!body) return;
+  const retryCount = event.retryContext?.retryCount ?? 0;
+  switch (body["kind"]) {
+    case "bug-sharing-backfill":
+    case "bug-sharing-issue":
+      return consumeBugSharing(body, site, retryCount);
+    case "jira-refresh":
+      return retryJiraRefresh(body, site, retryCount);
+    case "graph-replay":
+      return consumeGraphReplay(body, site.cloudId, retryCount);
+    case "withdrawal":
+      return consumeWithdrawal(body["connectionId"]);
+    case "peer-revocation":
+      return retryPeerRevocation(body, context);
+  }
+  return retryExchange(event, site, body);
+}
+
+async function retryExchange(
+  event: AsyncEvent,
+  site: NonNullable<ReturnType<typeof installation>>,
+  body: AsyncEvent["body"],
+) {
   if (
-    !body ||
     typeof body["connection"] !== "string" ||
     typeof body["document"] !== "string"
   )

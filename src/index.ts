@@ -12,8 +12,8 @@ import {
   WEB_AND_RETRY_JIRA_BUDGET_MS,
   withJiraBudget,
 } from "./adapters/jira/jira-budget";
-import { audit } from "./logging/audit";
 import { commandErrors } from "./errors/command-errors";
+import { audit } from "./logging/audit";
 import { observeInvocation, type ReturnedOutcome } from "./logging/invocation";
 import { withOperationalLogs } from "./logging/logging";
 import { completeDiscovery, options } from "./rpc";
@@ -40,6 +40,24 @@ function isDevelopment(): boolean {
   }
 }
 
+const authenticatedMethods = new Set<unknown>([
+  "docs.read",
+  "logs.list",
+  "exchange.start",
+  "exchange.status",
+  "document.get",
+  "publication.status",
+  "connections.invite",
+  "connections.import",
+  "connections.list",
+  "connections.accept",
+  "connections.revoke",
+  "webhooks.get",
+  "webhooks.set",
+  "bugSharing.get",
+  "bugSharing.set",
+]);
+
 const handle: typeof adminHandle = async (request, context) => {
   if (!isDevelopment())
     return {
@@ -53,21 +71,10 @@ const handle: typeof adminHandle = async (request, context) => {
   } catch {
     /* Malformed requests retain the existing admin admission policy. */
   }
-  const response = await (method === "docs.read" ||
-    method === "logs.list" ||
-    method === "exchange.start" ||
-    method === "exchange.status" ||
-    method === "document.get" ||
-    method === "publication.status" ||
-    method === "connections.invite" ||
-    method === "connections.import" ||
-    method === "connections.list" ||
-    method === "connections.accept" ||
-    method === "connections.revoke" ||
-    method === "webhooks.get" ||
-    method === "webhooks.set"
+  const admit = authenticatedMethods.has(method)
     ? authenticatedHandle
-    : adminHandle)(request, context);
+    : adminHandle;
+  const response = await admit(request, context);
   if (method === "connections.invite")
     return {
       ...response,

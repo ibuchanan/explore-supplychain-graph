@@ -1,4 +1,8 @@
-import type { ExchangeStore, RetainedProgress } from "../exchange";
+import {
+  commitRetainedSnapshot,
+  type ExchangeStore,
+  type RetainedProgress,
+} from "./retained-state";
 
 export async function saveStage(
   store: ExchangeStore,
@@ -7,15 +11,11 @@ export async function saveStage(
   next: RetainedProgress,
   fence?: { connection: string; revision: string },
 ) {
-  return store.compareAndSet(
+  return commitRetainedSnapshot(
+    store,
     storageKey,
-    record.updateSequenceNumber,
+    record,
     next,
-    {
-      sequence: record.publishedSequence,
-      pending: record.notificationPending,
-      revision: record.revision,
-    },
-    ...(fence ? [{ fence }] : []),
+    fence ? { fence } : undefined,
   );
 }

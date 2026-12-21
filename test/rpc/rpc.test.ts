@@ -148,6 +148,8 @@ describe("discovery dispatcher", () => {
       "connections.revoke",
       "webhooks.set",
       "webhooks.get",
+      "bugSharing.set",
+      "bugSharing.get",
     ]);
   });
 });

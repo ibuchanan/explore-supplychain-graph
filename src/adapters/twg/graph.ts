@@ -4,19 +4,19 @@ import { kvs } from "@forge/kvs";
 import { graph } from "@forge/teamwork-graph";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { createForgeLogger } from "@forge-ahead/logging";
+import { pageLoopbackDocuments } from "../../exchange/exchange-registry";
 import {
   type Binding,
   exchangeDocumentKey,
   validRetainedDocument,
-} from "../../exchange";
+} from "../../exchange/retained-state";
+import { saveStage } from "../../exchange/stage-storage";
 import {
   type DeliveryFence,
   exchangeStore,
   nextReplayDocument,
   recordGraphWrite,
 } from "../../exchange-storage";
-import { pageLoopbackDocuments } from "../../exchange/exchange-registry";
-import { saveStage } from "../../exchange/stage-storage";
 import {
   activePeer,
   pageConnections,

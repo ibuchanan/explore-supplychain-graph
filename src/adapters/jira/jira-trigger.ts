@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { Queue } from "@forge/events";
 import type { ExchangeRegistration } from "../../exchange";
+import { queueBugFromJiraEvent } from "../../exchange/bug-sharing-worker";
 import {
   findRegistration,
   registrationsForSubject,
@@ -125,10 +126,14 @@ export const onJiraChange = (
   context: { installContext?: string },
 ) =>
   withOperationalLogs(() =>
-    withJiraBudget(() => {
+    withJiraBudget(async () => {
       const site = installation(context);
-      if (site) return refreshSubject(event, site);
-      return undefined;
+      if (!site) return;
+      try {
+        return await refreshSubject(event, site);
+      } finally {
+        await queueBugFromJiraEvent(event, site);
+      }
     }, 14_750),
   );
 

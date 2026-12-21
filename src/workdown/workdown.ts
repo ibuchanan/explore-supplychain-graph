@@ -330,7 +330,13 @@ async function readEpicStartDate(context: CommandContext, issue: Epic) {
 export const exportWorkdown: HandlerMap<
   CommandContext,
   string
->["workdown.export"] = async (params, context) => {
+>["workdown.export"] = (params, context) => generateWorkdown(params, context);
+
+export async function generateWorkdown(
+  params: Parameters<typeof exportWorkdown>[0],
+  context: CommandContext,
+  requiredProjectId?: string,
+) {
   if (!params.issue.trim()) return err("invalid-params");
   const standaloneType = standaloneTypes[params.profile];
   const requestedFields = standaloneType
@@ -345,6 +351,11 @@ export const exportWorkdown: HandlerMap<
   );
   if ("error" in subject) return err(subject.error);
   const issue = subject.value;
+  if (
+    requiredProjectId !== undefined &&
+    issue.fields.project?.id !== requiredProjectId
+  )
+    return err("issue-ineligible");
   const isStandalone = standaloneType !== undefined;
   const start = standaloneType
     ? checkStandalone(issue.fields, standaloneType)
@@ -383,7 +394,7 @@ export const exportWorkdown: HandlerMap<
     dueDate,
   );
   return checkDocumentLimits(document, isStandalone);
-};
+}
 
 function disclosureFields(fields: Epic["fields"], isStandalone: boolean) {
   return isStandalone

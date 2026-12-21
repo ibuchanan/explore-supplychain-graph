@@ -1877,10 +1877,156 @@
           }
         }
       ]
+    },
+    {
+      "name": "bugSharing.set",
+      "summary": "Set the project Bug sharing route",
+      "description": "Requires Jira Administer Projects permission for the requested project in the executing installation. Select a ready outgoing Peer Connection and queue a backfill, or pass null to stop future sharing. If recording or queueing the request fails, read the current setting before retrying. A success is not a delivery or indexing receipt.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "projectId",
+          "required": true,
+          "schema": { "$ref": "#/components/schemas/BugSharingProjectId" }
+        },
+        {
+          "name": "connectionId",
+          "required": true,
+          "schema": { "$ref": "#/components/schemas/BugSharingConnectionId" }
+        }
+      ],
+      "result": {
+        "name": "route",
+        "description": "The project route recorded by this request, not a delivery receipt.",
+        "schema": {
+          "title": "Saved Bug sharing route",
+          "description": "The saved Connector choice for the project.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["projectId", "connectionId"],
+          "properties": {
+            "projectId": { "$ref": "#/components/schemas/BugSharingProjectId" },
+            "connectionId": {
+              "$ref": "#/components/schemas/BugSharingConnectionId"
+            }
+          }
+        }
+      },
+      "errors": [
+        { "code": -32602, "message": "Invalid params" },
+        { "code": -32001, "message": "Forbidden" },
+        { "code": -32010, "message": "Connection unavailable" },
+        { "code": -32012, "message": "Storage unavailable" }
+      ],
+      "x-forge-ahead": {
+        "web": true,
+        "execution": "asUser",
+        "audit": "standard"
+      },
+      "examples": [
+        {
+          "name": "Turn off Bug sharing",
+          "description": "Clears the Connector selection without withdrawing copies already shared.",
+          "params": [
+            { "name": "projectId", "value": "10001" },
+            { "name": "connectionId", "value": null }
+          ],
+          "result": {
+            "name": "route",
+            "value": { "projectId": "10001", "connectionId": null }
+          }
+        }
+      ]
+    },
+    {
+      "name": "bugSharing.get",
+      "summary": "Read project Bug sharing settings",
+      "description": "Requires Jira Administer Projects permission for the requested project in the executing installation. Returns the saved route and ready outgoing Peer Connections, without endpoints or credentials.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "projectId",
+          "required": true,
+          "schema": { "$ref": "#/components/schemas/BugSharingProjectId" }
+        }
+      ],
+      "result": {
+        "name": "settings",
+        "description": "The saved route and eligible Connector choices.",
+        "schema": { "$ref": "#/components/schemas/BugSharingSettings" }
+      },
+      "errors": [
+        { "code": -32602, "message": "Invalid params" },
+        { "code": -32001, "message": "Forbidden" },
+        { "code": -32012, "message": "Storage unavailable" }
+      ],
+      "x-forge-ahead": {
+        "web": true,
+        "execution": "asUser",
+        "audit": "standard"
+      },
+      "examples": [
+        {
+          "name": "Read an unconfigured project",
+          "description": "The project is off and has no ready outgoing Connectors to select.",
+          "params": [{ "name": "projectId", "value": "10001" }],
+          "result": {
+            "name": "settings",
+            "value": {
+              "projectId": "10001",
+              "connectionId": null,
+              "connections": []
+            }
+          }
+        }
+      ]
     }
   ],
   "components": {
     "schemas": {
+      "BugSharingProjectId": {
+        "title": "Jira project ID",
+        "type": "string",
+        "pattern": "^[1-9][0-9]{0,19}(?![\\s\\S])",
+        "description": "Stable numeric Jira project ID, represented as a string."
+      },
+      "BugSharingConnectionId": {
+        "title": "Bug sharing Connector selection",
+        "oneOf": [
+          { "$ref": "#/components/schemas/ConnectionUuid" },
+          { "type": "null" }
+        ],
+        "description": "Outgoing Peer Connection ID, or null when sharing is off."
+      },
+      "BugSharingSettings": {
+        "title": "Bug sharing settings",
+        "description": "Project route and ready outgoing Peer Connections, without endpoints or credentials.",
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["projectId", "connectionId", "connections"],
+        "properties": {
+          "projectId": { "$ref": "#/components/schemas/BugSharingProjectId" },
+          "connectionId": {
+            "$ref": "#/components/schemas/BugSharingConnectionId"
+          },
+          "connections": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["connectionId", "destinationCloudId"],
+              "properties": {
+                "connectionId": {
+                  "$ref": "#/components/schemas/ConnectionUuid"
+                },
+                "destinationCloudId": {
+                  "$ref": "#/components/schemas/ConnectionUuid"
+                }
+              }
+            }
+          }
+        }
+      },
       "AutomationWebhookConfiguration": {
         "type": "object",
         "additionalProperties": false,
