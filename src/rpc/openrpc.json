@@ -2626,6 +2626,16 @@
                       "peer-endpoint-invalid"
                     ]
                   },
+                  "peerEndpointIssue": {
+                    "type": "string",
+                    "description": "Local Forge endpoint validation failure. Fixed labels only, never URL components.",
+                    "enum": [
+                      "invalid-endpoint-value",
+                      "hostname-installation-mismatch",
+                      "unexpected-hostname-format",
+                      "invalid-path"
+                    ]
+                  },
                   "peerStatus": {
                     "type": "integer",
                     "description": "HTTP status of the other site's reply, when one arrived.",

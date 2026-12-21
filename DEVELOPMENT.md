@@ -364,6 +364,24 @@ After approval for the target, credential, and write activity, run:
 npm run test:deployed:sequence
 ```
 
+## Diagnose a peer endpoint binding failure
+
+The developer diagnostic runs automatically in Forge Development when
+invitation creation fails to validate the local peer endpoint. It never runs
+in Staging or Production. No configuration is needed.
+
+Retry **Create invitation** on the affected site. In Forge logs, look for
+`workdown.connection.peer-endpoint-diagnostic`. Match its `requestId` to
+`workdown.connection.setup`, or use the Forge invocation ID to retrieve both.
+The diagnostic includes the returned hostname when parseable, the runtime
+installation ID, and the failed check. It excludes the full URL, path, query,
+and fragment, and is not stored in Workdown's Operational log. Share it only
+with authorized collaborators or Forge Support.
+
+```sh
+forge logs -e development --since 15m --limit 50
+```
+
 ## Troubleshoot retained but unpublished documents
 
 The [2026-11-19 verification record][publication-verification] reports a

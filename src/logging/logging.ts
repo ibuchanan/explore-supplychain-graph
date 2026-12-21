@@ -68,7 +68,12 @@ const validCorrelationId = (value: unknown): value is string =>
 const encodedSize = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value), "utf8");
 
-const setupOptionalKeys = ["reason", "detail", "peerStatus"] as const;
+const setupOptionalKeys = [
+  "reason",
+  "detail",
+  "peerStatus",
+  "peerEndpointIssue",
+] as const;
 function setupData(
   base: Record<string, string>,
   record: Record<string, unknown>,
@@ -227,6 +232,13 @@ export type SetupDetail =
   | "peer-endpoint-lookup-failed"
   | "peer-endpoint-invalid";
 
+export type PeerEndpointIssue = NonNullable<
+  Extract<
+    StoredOperationalEvent["data"],
+    { event: "workdown.connection.setup" }
+  >["peerEndpointIssue"]
+>;
+
 export function connectionSetupLog(
   stage:
     | "invite"
@@ -260,8 +272,17 @@ export function connectionSetupLog(
   detail?: SetupDetail,
   /** HTTP status of the other site's reply, when one arrived. */
   peerStatus?: number,
+  peerEndpointIssue?: PeerEndpointIssue,
 ) {
-  const fields = { stage, outcome, connectionId, reason, detail, peerStatus };
+  const fields = {
+    stage,
+    outcome,
+    connectionId,
+    reason,
+    detail,
+    peerStatus,
+    peerEndpointIssue,
+  };
   try {
     if (reason) logger.warn(fields, "workdown.connection.setup");
     else logger.info(fields, "workdown.connection.setup");

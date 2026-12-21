@@ -1,13 +1,19 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { getAppContext, webTrigger } from "@forge/api";
 import { err, ok } from "@forge-ahead/errors";
+import { getLogContext } from "@forge-ahead/logging";
 import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
 import { publishConnectionAudit } from "../logging/audit";
-import { connectionSetupLog, type SetupDetail } from "../logging/logging";
+import {
+  connectionSetupLog,
+  type PeerEndpointIssue,
+  type SetupDetail,
+} from "../logging/logging";
 import {
   acceptPeer,
   isForgeEndpoint,
   localDescriptor,
+  peerEndpointIssue,
   revokePeer,
 } from "../peer-handshake";
 import type { Commands } from "../rpc/generated/contract";
@@ -69,6 +75,36 @@ type SetupStage = "invite" | "import" | "accept-outbound";
 function bindingFailure(detail: SetupDetail, stage?: SetupStage) {
   if (stage) connectionSetupLog(stage, "failed", undefined, "binding", detail);
   return err("connection-binding-unavailable");
+}
+
+function logPeerEndpointDiagnostic(
+  endpoint: unknown,
+  runtimeInstallationId: string,
+  issue: PeerEndpointIssue,
+) {
+  try {
+    if (getAppContext().environmentType !== "DEVELOPMENT") return;
+
+    const url =
+      typeof endpoint === "string" && endpoint.length <= 2048
+        ? URL.parse(endpoint)
+        : null;
+    // Bypass Workdown's Operational log capture. Never emit the routing token.
+    console.warn(
+      JSON.stringify({
+        event: "workdown.connection.peer-endpoint-diagnostic",
+        requestId: getLogContext()["requestId"],
+        issue,
+        runtimeInstallationId,
+        ...(url &&
+          (url.protocol === "https:" || url.protocol === "http:") && {
+            returnedHostname: url.hostname,
+          }),
+      }),
+    );
+  } catch {
+    // Diagnostic logging must not affect the invitation result.
+  }
 }
 
 function binding(context: CommandContext, stage?: SetupStage) {
@@ -339,11 +375,20 @@ export const connectionCommands = {
     } catch {
       return bindingFailure("peer-endpoint-lookup-failed", "invite");
     }
-    if (
-      typeof peerEndpoint !== "string" ||
-      !isForgeEndpoint(peerEndpoint, local.installationId)
-    )
-      return bindingFailure("peer-endpoint-invalid", "invite");
+    const issue = peerEndpointIssue(peerEndpoint, local.installationId);
+    if (issue) {
+      connectionSetupLog(
+        "invite",
+        "failed",
+        undefined,
+        "binding",
+        "peer-endpoint-invalid",
+        undefined,
+        issue,
+      );
+      logPeerEndpointDiagnostic(peerEndpoint, local.installationId, issue);
+      return err("connection-binding-unavailable");
+    }
     const bundle = {
       connectionId: randomUUID(),
       source: { ...local, peerEndpoint },

@@ -26,6 +26,7 @@ import { audit, publishConnectionAudit } from "./logging/audit";
 import { runtimeIdentity } from "./logging/log-events";
 import {
   connectionSetupLog,
+  type PeerEndpointIssue,
   type SetupDetail,
   withOperationalLogs,
 } from "./logging/logging";
@@ -73,17 +74,40 @@ const unavailable = {
 const newSecret = () => randomBytes(32).toString("base64url");
 type Binding = Omit<Descriptor, "peerEndpoint">;
 
+export function peerEndpointIssue(
+  endpoint: unknown,
+  installationId: string,
+): PeerEndpointIssue | undefined {
+  if (
+    !uuid.test(installationId) ||
+    typeof endpoint !== "string" ||
+    endpoint.length > 2048
+  )
+    return "invalid-endpoint-value";
+  const origin = `https://${installationId}.webtrigger.atlassian.app`;
+  if (!endpoint.startsWith(`${origin}/`)) {
+    const hostnameId =
+      /^https:\/\/([0-9a-f-]+)\.webtrigger\.atlassian\.app\//.exec(
+        endpoint,
+      )?.[1];
+    return hostnameId && uuid.test(hostnameId)
+      ? "hostname-installation-mismatch"
+      : "unexpected-hostname-format";
+  }
+  const prefix = `${origin}/public/`;
+  if (
+    !endpoint.startsWith(prefix) ||
+    !/^[A-Za-z0-9_-]+$/.test(endpoint.slice(prefix.length))
+  )
+    return "invalid-path";
+  return undefined;
+}
+
 export function isForgeEndpoint(
   endpoint: string,
   installationId: string,
 ): boolean {
-  const prefix = `https://${installationId}.webtrigger.atlassian.app/public/`;
-  return (
-    uuid.test(installationId) &&
-    endpoint.length <= 2048 &&
-    endpoint.startsWith(prefix) &&
-    /^[A-Za-z0-9_-]+$/.test(endpoint.slice(prefix.length))
-  );
+  return peerEndpointIssue(endpoint, installationId) === undefined;
 }
 
 export async function localDescriptor(binding: Binding): Promise<Descriptor> {

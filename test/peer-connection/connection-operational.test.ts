@@ -210,47 +210,142 @@ it("distinguishes a pending import and intermediate acceptance from confirmed re
   expect(JSON.stringify(events)).not.toContain(invitation.bootstrapSecret);
 });
 
+const privateMarker = "private-diagnostic-value";
+const otherInstallationId = "99999999-9999-4999-8999-999999999999";
 it.each([
-  "runtime-site-mismatch",
-  "peer-endpoint-lookup-failed",
-  "peer-endpoint-invalid",
-])("stores safe invitation binding detail: %s", async (detail) => {
-  jiraAdmin();
-  const privateMarker = "private-diagnostic-value";
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-  try {
-    if (detail === "runtime-site-mismatch")
-      peerState.installationCloudOverride = destination.cloudId;
-    else if (detail === "peer-endpoint-lookup-failed")
-      forge.getUrl.mockRejectedValue(new Error(privateMarker));
-    else
-      forge.getUrl.mockResolvedValue(
-        `https://example.invalid/${privateMarker}`,
-      );
+  { detail: "runtime-site-mismatch" },
+  { detail: "peer-endpoint-lookup-failed" },
+  {
+    detail: "peer-endpoint-invalid",
+    issue: "hostname-installation-mismatch",
+    value: `https://${otherInstallationId}.webtrigger.atlassian.app/public/${privateMarker}`,
+  },
+  {
+    detail: "peer-endpoint-invalid",
+    issue: "unexpected-hostname-format",
+    value: `https://example.invalid/${privateMarker}`,
+  },
+  {
+    detail: "peer-endpoint-invalid",
+    issue: "invalid-path",
+    value: `${endpoint}?key=${privateMarker}`,
+  },
+  {
+    detail: "peer-endpoint-invalid",
+    issue: "invalid-endpoint-value",
+    value: null,
+  },
+])(
+  "stores safe invitation binding detail: $detail $issue",
+  async ({ detail, issue, value }) => {
+    jiraAdmin();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      if (detail === "runtime-site-mismatch")
+        peerState.installationCloudOverride = destination.cloudId;
+      else if (detail === "peer-endpoint-lookup-failed")
+        forge.getUrl.mockRejectedValue(new Error(privateMarker));
+      else forge.getUrl.mockResolvedValue(value);
 
-    expect(
-      JSON.parse((await rpc("connections.invite", { destination })).body),
-    ).toMatchObject({ error: { code: -32015 } });
-    const records = operational();
-    expect(records).toHaveLength(1);
-    expect(records[0].event.data).toMatchObject({
-      event: "workdown.connection.setup",
-      stage: "invite",
-      outcome: "failed",
-      reason: "binding",
-      detail,
-      invocationId: expect.any(String),
-    });
-    expect(records[0].correlationId).toBe(records[0].event.data.invocationId);
-    expect(warn.mock.calls.flat().join("\n")).toContain(detail);
-    expect(JSON.stringify([records, warn.mock.calls])).not.toContain(
-      privateMarker,
+      expect(
+        JSON.parse((await rpc("connections.invite", { destination })).body),
+      ).toMatchObject({ error: { code: -32015 } });
+      const records = operational();
+      expect(records).toHaveLength(1);
+      expect(records[0].event.data).toMatchObject({
+        event: "workdown.connection.setup",
+        stage: "invite",
+        outcome: "failed",
+        reason: "binding",
+        detail,
+        invocationId: expect.any(String),
+      });
+      expect(records[0].correlationId).toBe(records[0].event.data.invocationId);
+      expect(records[0].event.data.peerEndpointIssue).toBe(issue);
+      const warnings = warn.mock.calls.flat().join("\n");
+      expect(warnings).toContain(detail);
+      if (issue) expect(warnings).toContain(`"peerEndpointIssue":"${issue}"`);
+      expect(JSON.stringify([records, warn.mock.calls])).not.toContain(
+        privateMarker,
+      );
+      const operatorLogs = JSON.stringify([
+        records,
+        warn.mock.calls.filter(([line]) =>
+          String(line).includes('"msg":"workdown.connection.setup"'),
+        ),
+      ]);
+      expect(operatorLogs).not.toContain(otherInstallationId);
+      expect(operatorLogs).not.toContain("example.invalid");
+      expect(operatorLogs).not.toContain("webtrigger.atlassian.app");
+      expect(forge.setSecret).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+  },
+);
+
+it.each([
+  { environment: "DEVELOPMENT", enabled: true },
+  { environment: "STAGING", enabled: false },
+  { environment: "PRODUCTION", enabled: false },
+] as const)(
+  "scopes the developer endpoint diagnostic: $environment",
+  async ({ environment, enabled }) => {
+    peerState.environmentType = environment;
+    const runtimeInstallationId = new URL(endpoint).hostname.split(".")[0];
+    const returnedHostname = `${otherInstallationId}.webtrigger.atlassian.app`;
+    forge.getUrl.mockResolvedValue(
+      `https://${returnedHostname}/public/private-token?private-query#private-fragment`,
     );
-    expect(forge.setSecret).not.toHaveBeenCalled();
-  } finally {
-    warn.mockRestore();
-  }
-});
+    jiraAdmin();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { handler } = await import("../../src/logging/log-resolver");
+      expect(
+        await handler(
+          {
+            call: {
+              functionKey: "connections.invite",
+              payload: { destination },
+            },
+            context: { accountId: "admin", cloudId: sourceCloud },
+          },
+          {
+            installContext: `ari:cloud:jira::site/${sourceCloud}`,
+            principal: { accountId: "admin" },
+          },
+        ),
+      ).toEqual({ ok: false, code: -32015 });
+      const records = operational();
+      expect(records).toHaveLength(1);
+      const warnings = warn.mock.calls.map(([line]) =>
+        JSON.parse(String(line)),
+      );
+      const diagnostics = warnings.filter(
+        ({ event }) => event === "workdown.connection.peer-endpoint-diagnostic",
+      );
+      expect(diagnostics).toEqual(
+        enabled
+          ? [
+              {
+                event: "workdown.connection.peer-endpoint-diagnostic",
+                requestId: records[0].event.data.invocationId,
+                issue: "hostname-installation-mismatch",
+                runtimeInstallationId,
+                returnedHostname,
+              },
+            ]
+          : [],
+      );
+      expect(JSON.stringify(records)).not.toContain(returnedHostname);
+      expect(JSON.stringify(warnings)).not.toMatch(
+        /private-(token|query|fragment)/,
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  },
+);
 
 it("stores confirmed invitation creation under its Connection ID without invitation material", async () => {
   jiraAdmin();

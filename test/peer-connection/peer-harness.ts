@@ -72,6 +72,7 @@ export const peerState: {
   localCloud: string;
   destinationInstallation: string;
   installationCloudOverride?: string;
+  environmentType?: "DEVELOPMENT" | "STAGING" | "PRODUCTION";
 } = {
   localCloud: sourceCloud,
   destinationInstallation: defaultDestinationInstallation,
@@ -106,7 +107,7 @@ vi.mock("@forge/api", async (original) => ({
         },
       ],
     },
-    environmentType: "DEVELOPMENT",
+    environmentType: peerState.environmentType ?? "DEVELOPMENT",
   }),
   default: {
     asUser: () => ({
@@ -144,6 +145,7 @@ vi.mock("@forge/kvs", async (original) => ({
 
 afterEach(() => {
   delete peerState.installationCloudOverride;
+  delete peerState.environmentType;
   peerState.localCloud = sourceCloud;
   peerState.destinationInstallation = defaultDestinationInstallation;
   vi.useRealTimers();

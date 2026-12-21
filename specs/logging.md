@@ -83,8 +83,13 @@ For `binding` during local setup, `detail` distinguishes unreadable Forge
 context (`runtime-context-unavailable`), invalid IDs (`runtime-identity-invalid`),
 installation or site mismatch (`runtime-installation-mismatch` or
 `runtime-site-mismatch`), a failed Forge URL lookup (`peer-endpoint-lookup-failed`),
-and a returned URL that did not pass validation (`peer-endpoint-invalid`). A
-lookup failure alone does not establish a permissions problem. If the runtime
+and a returned value that did not pass validation (`peer-endpoint-invalid`).
+For invitation creation, `peerEndpointIssue` distinguishes a Forge hostname
+whose ID differs from the runtime installation (`hostname-installation-mismatch`),
+an unexpected HTTPS origin (`unexpected-hostname-format`), an invalid path or
+suffix (`invalid-path`), and an invalid value (`invalid-endpoint-value`). These
+labels record the check result, not the hostname or any URL component. A lookup
+failure alone does not establish a permissions problem. If the runtime
 identity cannot be read, the warning may only be available in Forge logs.
 
 `invocationId` is generated locally. `correlationId` is the Connection ID after
