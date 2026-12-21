@@ -382,6 +382,22 @@ with authorized collaborators or Forge Support.
 forge logs -e development --since 15m --limit 50
 ```
 
+### Inspect registered peer endpoints without creating one
+
+Open browser Developer Tools on **Workdown admin** for the affected Jira site
+and reload the page. In the console, look for
+`[Workdown peer endpoint inspection]` (enable Info messages if needed). The
+runner is automatic in Forge Development. The backend requires Jira global
+admin permission and checks the Forge environment independently.
+
+The result shows the runtime installation ID and the hostname and validation
+result for each registered `workdown-peer` URL. An empty `endpoints` array means
+Forge listed no URLs for that module in this context. No full URL, routing
+token, or credentials are returned. This runner does not call `getUrl`, create
+or delete anything, or test which URL an ordinary lookup would select. Reload
+to inspect again. Remove the temporary runner and resolver when the baseline
+has been collected.
+
 ## Troubleshoot retained but unpublished documents
 
 The [2026-11-19 verification record][publication-verification] reports a

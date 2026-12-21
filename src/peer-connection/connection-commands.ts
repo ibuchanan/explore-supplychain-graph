@@ -13,6 +13,7 @@ import {
   acceptPeer,
   isForgeEndpoint,
   localDescriptor,
+  peerEndpointHostname,
   peerEndpointIssue,
   revokePeer,
 } from "../peer-handshake";
@@ -85,10 +86,7 @@ function logPeerEndpointDiagnostic(
   try {
     if (getAppContext().environmentType !== "DEVELOPMENT") return;
 
-    const url =
-      typeof endpoint === "string" && endpoint.length <= 2048
-        ? URL.parse(endpoint)
-        : null;
+    const returnedHostname = peerEndpointHostname(endpoint);
     // Bypass Workdown's Operational log capture. Never emit the routing token.
     console.warn(
       JSON.stringify({
@@ -96,10 +94,7 @@ function logPeerEndpointDiagnostic(
         requestId: getLogContext()["requestId"],
         issue,
         runtimeInstallationId,
-        ...(url &&
-          (url.protocol === "https:" || url.protocol === "http:") && {
-            returnedHostname: url.hostname,
-          }),
+        returnedHostname,
       }),
     );
   } catch {

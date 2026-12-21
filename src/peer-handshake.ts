@@ -74,6 +74,16 @@ const unavailable = {
 const newSecret = () => randomBytes(32).toString("base64url");
 type Binding = Omit<Descriptor, "peerEndpoint">;
 
+export function peerEndpointHostname(endpoint: unknown): string | undefined {
+  const url =
+    typeof endpoint === "string" && endpoint.length <= 2048
+      ? URL.parse(endpoint)
+      : null;
+  if (url && (url.protocol === "https:" || url.protocol === "http:"))
+    return url.hostname;
+  return undefined;
+}
+
 export function peerEndpointIssue(
   endpoint: unknown,
   installationId: string,

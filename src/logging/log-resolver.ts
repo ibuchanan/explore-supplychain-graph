@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import api, { assumeTrustedRoute, getAppContext } from "@forge/api";
+import api, { assumeTrustedRoute, getAppContext, webTrigger } from "@forge/api";
 import Resolver from "@forge/resolver";
 import { withLogContext } from "@forge-ahead/logging";
 import { createWebDispatcher } from "@forge-ahead/rpc";
 import { authenticateAdmin, installation } from "../adapters/jira/jira";
 import { withJiraBudget } from "../adapters/jira/jira-budget";
+import { peerEndpointHostname, peerEndpointIssue } from "../peer-handshake";
 import { options } from "../rpc";
 import type { Commands } from "../rpc/generated/contract";
 import { bridgeAudit } from "./audit";
@@ -21,7 +22,11 @@ const peerCommands = [
 ] as const;
 const dispatcher = createWebDispatcher(options, { requireAudit: true });
 
-for (const method of [...peerCommands, "connections.siteDetails"] as const) {
+for (const method of [
+  ...peerCommands,
+  "connections.siteDetails",
+  "diagnostics.peerEndpoint.inspect",
+] as const) {
   resolver.define(method, async ({ payload, context }) => {
     const requestId = randomUUID();
     return withOperationalLogs(() =>
@@ -60,6 +65,30 @@ for (const method of [...peerCommands, "connections.siteDetails"] as const) {
                 result: {
                   cloudId: site.cloudId,
                   environmentId: getAppContext().environmentAri.environmentId,
+                },
+              };
+            }
+            if (method === "diagnostics.peerEndpoint.inspect") {
+              const runtime = getAppContext();
+              const installationId = runtime.installationAri.installationId;
+              if (
+                runtime.environmentType !== "DEVELOPMENT" ||
+                (runtime.installation &&
+                  (runtime.installation.ari.installationId !== installationId ||
+                    !runtime.installation.contexts.some(
+                      ({ cloudId }) => cloudId === site.cloudId,
+                    )))
+              )
+                return { ok: false, code: -32001 };
+              const urls = await webTrigger.queryUrls("workdown-peer");
+              return {
+                ok: true,
+                result: {
+                  runtimeInstallationId: installationId,
+                  endpoints: urls.map(({ url }) => ({
+                    hostname: peerEndpointHostname(url) ?? null,
+                    issue: peerEndpointIssue(url, installationId) ?? null,
+                  })),
                 },
               };
             }

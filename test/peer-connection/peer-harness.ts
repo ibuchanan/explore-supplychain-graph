@@ -51,6 +51,8 @@ const forge = vi.hoisted(() => ({
   set: vi.fn(),
   get: vi.fn(),
   getUrl: vi.fn(),
+  queryUrls: vi.fn(),
+  deleteUrl: vi.fn(),
   query: vi.fn(),
   peerFetch: vi.fn(),
   enqueue: vi.fn().mockResolvedValue({ jobId: "synthetic-job" }),
@@ -115,7 +117,11 @@ vi.mock("@forge/api", async (original) => ({
     }),
   },
   assumeTrustedRoute: (path: string) => path,
-  webTrigger: { getUrl: forge.getUrl },
+  webTrigger: {
+    getUrl: forge.getUrl,
+    queryUrls: forge.queryUrls,
+    deleteUrl: forge.deleteUrl,
+  },
   fetch: forge.peerFetch,
 }));
 vi.mock("@forge/teamwork-graph", async (original) => ({

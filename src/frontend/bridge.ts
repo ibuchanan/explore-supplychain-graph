@@ -1,7 +1,7 @@
-import { invoke, rovo } from "@forge/bridge";
+import { invoke, rovo, view } from "@forge/bridge";
 import type { PeerCommands, Result } from "./connection-workflow";
 
-export { invoke };
+export { invoke, view };
 
 export async function openScoutForInvitationFailure(): Promise<boolean> {
   try {
