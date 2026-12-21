@@ -133,8 +133,9 @@ search result as proof of delivery failure.
   method selector, generic JSON passthrough, discovery, Audit log access, or
   mutating admin Commands. The two diagnostics rely on each Command's own Site
   Admin (`ADMINISTER`) check with the caller's session; Scout Actions never
-  create, import, accept, or revoke an invitation. OpenRPC remains the binding business contract; Action metadata
-  describes the chat-facing inputs rather than redefining validation.
+  create, import, accept, or revoke an invitation. OpenRPC remains the binding
+  business contract; Action metadata describes the chat-facing inputs rather
+  than redefining validation.
 - Reuse the server-side Command dispatcher, validation, business authorization,
   Jira request budgeting, and governed audit/error behavior. Do not call the
   development-only HTTP endpoint or require credentials in the conversation.
@@ -206,6 +207,12 @@ search result as proof of delivery failure.
   Publication. Include a case where Search returns nothing and verify Scout
   reports the evidence without inventing Search visibility or a timing promise.
   Record platform confirmation behavior separately from Command audit evidence.
+- Replay a Source **Create invitation** failure with `peer-endpoint-invalid`
+  and no Connection row. Scout should lead with local Operational evidence,
+  explain that no invitation reached the Destination, and offer a redacted
+  maintainer handoff without asking the Site Admin to inspect Forge. Repeat
+  with and without `peerEndpointIssue`, and mention that another site pair
+  works to check that Scout does not infer a root cause from that comparison.
 - Check representative answers against the installed release and ADRs,
   especially invitation handling, directional trust, Bug versus Epic,
   Destination visibility, and child-only updates. Require accurate meaning and a
