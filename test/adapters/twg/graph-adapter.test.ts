@@ -264,6 +264,70 @@ it("restores an acknowledged Workdown unchanged without notifying again", async 
   expect(forge.notify).not.toHaveBeenCalled();
 });
 
+it("replays retained peer inventory, skipping stale entries and a repeated cursor", async () => {
+  const connection = "00000000-0000-4000-8000-000000000004";
+  const base = createHash("sha256")
+    .update(
+      JSON.stringify([cloudId, connection, "destination", record.document]),
+    )
+    .digest("hex");
+  const rows = new Map<string, unknown>([
+    [
+      connection,
+      {
+        revision: "peer-revision",
+        payload: {
+          record: {
+            connectionId: connection,
+            direction: "incoming",
+            state: "active",
+            readiness: "confirmed",
+            credentialGeneration: 1,
+          },
+        },
+      },
+    ],
+    [`withdrawal-head:${connection}`, { payload: "stale-item" }],
+    ["withdrawal-item:stale-item", { payload: { next: base } }],
+    [`withdrawal-item:${base}`, { payload: { next: base } }],
+    [
+      base,
+      {
+        version: "7",
+        publication: "[7,false]",
+        payload: {
+          document: record.document,
+          publishedSequence: 7,
+          notificationPending: false,
+        },
+      },
+    ],
+  ]);
+  forge.get.mockResolvedValue(connector);
+  forge.entityGet.mockImplementation(async (key: string) => rows.get(key));
+
+  const target = { kind: "graph-replay", cloudId, connector, connection };
+  await graphAdapter.consumeGraphReplay(
+    { ...target, phase: "inventory" },
+    cloudId,
+    0,
+  );
+  expect(forge.push.mock.calls.map(([job]) => job.body)).toEqual([
+    { ...target, phase: "inventory", cursor: base },
+  ]);
+
+  await graphAdapter.consumeGraphReplay(
+    forge.push.mock.calls[0]?.[0].body,
+    cloudId,
+    0,
+  );
+  expect(forge.push.mock.calls.map(([job]) => job.body)).toEqual([
+    { ...target, phase: "inventory", cursor: base },
+    { ...target, phase: "document", document: record.document },
+  ]);
+  expect(forge.setObjects).not.toHaveBeenCalled();
+});
+
 it("does not scan for replay after the queued connector has been replaced", async () => {
   forge.get.mockResolvedValue("active-connector");
   await graphAdapter.consumeGraphReplay(
