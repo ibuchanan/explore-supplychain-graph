@@ -6,7 +6,8 @@
 JSON-RPC webtriggers, peer trigger, Jira event trigger, graph connector, and
 retry consumer. It also registers **SCG Scout** in Jira Rovo Chat on Rovo-enabled
 installations, with [bundled versioned guidance](../resources/scg-scout/guidance.md).
-Scout exposes five read-only GET Actions: **Export Workdown** with explicit
+Scout exposes six read-only GET Actions: **Read Documentation** with an exact
+bundled `docs/` path; **Export Workdown** with explicit
 `profile` and `issue` strings; **Check Exchange status** and **Check
 Publication status**, each with explicit `connection` and `document` strings;
 and two Site Admin diagnostics, **List Peer Connections** and **Read Operational
@@ -24,7 +25,18 @@ Destination audience before running `exchange.start` outside Chat. A chat reply
 or model-supplied flag is not authorization.
 The declarations, prompt resource, and capability references are
 checked by [`test/scout/scout-package.test.ts`](../test/scout/scout-package.test.ts).
-Existing end-user guides remain available as a fallback.
+Scout retrieves end-user guides on demand through Read Documentation.
+
+## Bundled documentation
+
+`docs.read` takes one `path` (for example `docs/how-to/set-up-a-workdown-connection.md`)
+and returns the complete text as a JSON-RPC string result. The authenticated
+Development JSON-RPC route and Scout's **Read Documentation** Action use the
+same Command. The Action returns `{ ok: true, text }` or `{ ok: false, code }`.
+Unknown paths return `-32020`; no path opens a runtime file or fetches a URL.
+The snapshot contains regular, non-hidden Markdown and text files under `docs/`.
+The npm build and deploy scripts regenerate the snapshot from `docs/`. It is
+not checked in. No new scopes or egress are needed.
 
 ## Scout read-only Action boundary
 

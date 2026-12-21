@@ -122,7 +122,9 @@ describe("application Command contract", () => {
         expect(outputValidators[name](example.result.value)).toBe(true);
       }
     }
-    const example = commands.methods[1]?.examples[0]?.result.value;
+    const example = commands.methods.find(
+      (method) => method.name === "exchange.start",
+    )?.examples[0]?.result.value;
     for (const updateSequenceNumber of [
       0,
       -1,
@@ -170,6 +172,7 @@ describe("application Command contract", () => {
   it("does not declare the reserved discovery method", () => {
     expect(commands.methods.map((method) => method.name)).toEqual([
       "workdown.export",
+      "docs.read",
       "exchange.start",
       "document.get",
       "exchange.status",

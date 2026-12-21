@@ -53,7 +53,8 @@ const handle: typeof adminHandle = async (request, context) => {
   } catch {
     /* Malformed requests retain the existing admin admission policy. */
   }
-  const response = await (method === "logs.list" ||
+  const response = await (method === "docs.read" ||
+    method === "logs.list" ||
     method === "exchange.start" ||
     method === "exchange.status" ||
     method === "document.get" ||

@@ -20,6 +20,7 @@ import { activePeer, sendPeerDelivery } from "../peer-handshake";
 import { webhookCommands } from "../publication/automation-webhook";
 import { exportWorkdown } from "../workdown/workdown";
 import { validateWorkdown } from "../workdown/workdown-validation";
+import { readDocs } from "./docs";
 import { webPolicy } from "./generated/policy";
 import { inputValidators, outputValidators } from "./generated/validators.js";
 import document from "./openrpc.json";
@@ -79,6 +80,7 @@ export const options: WebOptions<CommandContext> = {
   webPolicy,
   handlers: {
     "workdown.export": exportWorkdown,
+    "docs.read": readDocs,
     "exchange.start": exchange.start,
     "document.get": exchange.get,
     "publication.status": exchange.status,
@@ -101,6 +103,7 @@ export const options: WebOptions<CommandContext> = {
   errorCatalog: commandErrors,
   selection: () => ({
     "workdown.export": "asUser",
+    "docs.read": "asApp",
     "exchange.start": "asUser",
     "exchange.status": "asUser",
     "document.get": "asApp",

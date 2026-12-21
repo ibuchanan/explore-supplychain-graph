@@ -5,6 +5,7 @@ modules:
       description: Your guide to Supplychain Graph, from first connection to exploratory testing.
       prompt: resource:scg-scout;guidance.md
       actions:
+        - scout-read-docs
         - scout-export
         - scout-exchange-status
         - scout-publication-status
@@ -15,6 +16,17 @@ modules:
         - How do I share an Epic as Workdown?
         - How do I check delivery, Publication, and Search?
   action:
+    - key: scout-read-docs
+      name: Read Documentation
+      function: read-documentation
+      actionVerb: GET
+      description: Read a Supplychain Graph guide bundled with this release. Returns reference text, not live site state. Use an exact docs/ path from the Agent Instructions.
+      inputs:
+        path:
+          title: Documentation path
+          type: string
+          required: true
+          description: Exact repository-relative path, for example docs/how-to/set-up-a-workdown-connection.md. Not a URL.
     - key: scout-export
       name: Export Workdown
       function: preview-workdown
@@ -148,6 +160,8 @@ modules:
       queue: workdown-retries
       function: retry
   function:
+    - key: read-documentation
+      handler: scout/docs-action.readDocumentation
     - key: preview-workdown
       handler: scout/export-action.previewWorkdown
     - key: check-exchange-status

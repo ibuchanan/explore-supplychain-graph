@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import contract from "../../src/rpc/openrpc.json";
 
@@ -21,6 +22,39 @@ const dispatch = (request: unknown) =>
   });
 
 import { validateOpenRpc } from "./openrpc";
+
+describe("docs.read", () => {
+  const read = (params: unknown) =>
+    dispatch({ jsonrpc: "2.0", id: 1, method: "docs.read", params });
+
+  it("returns the entire bundled file as a JSON-RPC string result", async () => {
+    const path = "docs/how-to/evaluate-a-shared-workdown-artifact.md";
+    await expect(read({ path })).resolves.toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      result: readFileSync(path, "utf8"),
+    });
+  });
+
+  it.each(["docs/missing.md", "README.md", "docs/../README.md", "constructor"])(
+    "does not read paths outside the snapshot: %s",
+    async (path) => {
+      await expect(read({ path })).resolves.toMatchObject({
+        error: { code: -32020 },
+      });
+    },
+  );
+
+  it("rejects missing or extra arguments", async () => {
+    for (const params of [
+      {},
+      { path: "docs/reference/reference.md", url: "x" },
+    ])
+      await expect(read(params)).resolves.toMatchObject({
+        error: { code: -32602 },
+      });
+  });
+});
 
 describe("discovery dispatcher", () => {
   it("serves a document valid against the standard OpenRPC meta-schema", async () => {
@@ -101,6 +135,7 @@ describe("discovery dispatcher", () => {
     });
     expect(document.methods.map((method) => method.name)).toEqual([
       "workdown.export",
+      "docs.read",
       "exchange.start",
       "document.get",
       "exchange.status",

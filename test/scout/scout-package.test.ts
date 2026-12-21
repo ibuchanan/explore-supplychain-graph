@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve, sep } from "node:path";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
+import { inputValidators } from "../../src/rpc/generated/validators.js";
 
 const manifest = parse(readFileSync("manifest.yml", "utf8"));
 
@@ -30,32 +31,56 @@ it("resolves the bundled prompt to nonempty versioned guidance", () => {
   );
 });
 
-it("keeps documented Command and profile references aligned with OpenRPC", () => {
+it("provides a valid example for every Scout Action", () => {
+  const guidance = packagedGuidance();
+  const methods = {
+    "Read Documentation": "docs.read",
+    "Export Workdown": "workdown.export",
+    "Check Exchange status": "exchange.status",
+    "Check Publication status": "publication.status",
+    "List Peer Connections": "connections.list",
+    "Read Operational logs": "logs.list",
+  } as const;
+  const examples = Object.fromEntries(
+    Array.from(
+      guidance.matchAll(/^### (.+)\n\n```json\n([\s\S]+?)\n```/gm),
+      ([, name, json]) => [name, JSON.parse(json ?? "")],
+    ),
+  );
+  expect(Object.keys(examples).sort()).toEqual(Object.keys(methods).sort());
+  for (const [name, method] of Object.entries(methods)) {
+    const action = manifest.modules.action.find(
+      (entry: { name: string }) => entry.name === name,
+    );
+    expect(Object.keys(examples[name]).sort()).toEqual(
+      Object.keys(action.inputs).sort(),
+    );
+    const params =
+      method === "logs.list"
+        ? { ...examples[name], kind: "operational" }
+        : examples[name];
+    expect(inputValidators[method](params), name).toBe(true);
+  }
+  for (const [, path] of guidance.matchAll(/`(docs\/[^`]+\.md)`/g)) {
+    if (!path) throw new Error("Missing bundled guide path");
+    expect(readFileSync(path, "utf8").trim(), path).not.toBe("");
+  }
+});
+
+it("lists the exact OpenRPC export profile slugs", () => {
   const guidance = packagedGuidance();
   const contract = JSON.parse(readFileSync("src/rpc/openrpc.json", "utf8"));
-  const commandReferences = Array.from(
-    guidance.matchAll(/`((?:workdown|exchange|publication)\.[a-z]+)`/g),
-    (match) => match[1],
-  );
-  expect([...new Set(commandReferences)].sort()).toEqual([
-    "exchange.start",
-    "exchange.status",
-    "publication.status",
-    "workdown.export",
-  ]);
-  for (const name of commandReferences) {
-    expect(
-      contract.methods.some((method: { name: string }) => method.name === name),
-    ).toBe(true);
-  }
   const exportCommand = contract.methods.find(
     (method: { name: string }) => method.name === "workdown.export",
   );
   const profiles = exportCommand.params.find(
     (param: { name: string }) => param.name === "profile",
   ).schema.enum;
+  const exportSection = guidance
+    .split("### Export Workdown")[1]
+    ?.split("### ")[0];
   const documentedProfiles = Array.from(
-    guidance.matchAll(/^- `(jira-[a-z-]+)`:/gm),
+    exportSection?.matchAll(/`(jira-[a-z-]+)`/g) ?? [],
     (match) => match[1],
   );
   expect(documentedProfiles.sort()).toEqual([...profiles].sort());
@@ -74,7 +99,7 @@ it("routes Exchange starts out of Chat for review of the exact disclosure", () =
   expect(sharing).toMatch(
     /unrestricted within the Destination site's access boundary/,
   );
-  expect(sharing).toMatch(/`exchange\.start` outside Chat/);
+  expect(sharing).toMatch(/authorized workflow outside Chat/);
   expect(sharing).toMatch(/changed selection requires fresh approval/);
 });
 
@@ -92,6 +117,7 @@ it("packages one SCG Scout with setup, sharing, and status starters", () => {
     ],
   });
   expect(manifest.modules["rovo:agent"][0].actions).toEqual([
+    "scout-read-docs",
     "scout-export",
     "scout-exchange-status",
     "scout-publication-status",
@@ -99,6 +125,15 @@ it("packages one SCG Scout with setup, sharing, and status starters", () => {
     "scout-operational-logs",
   ]);
   expect(manifest.modules.action).toEqual([
+    expect.objectContaining({
+      key: "scout-read-docs",
+      name: "Read Documentation",
+      function: "read-documentation",
+      actionVerb: "GET",
+      inputs: {
+        path: expect.objectContaining({ type: "string", required: true }),
+      },
+    }),
     expect.objectContaining({
       key: "scout-export",
       name: "Export Workdown",
@@ -154,4 +189,9 @@ it("packages one SCG Scout with setup, sharing, and status starters", () => {
     (entry: { key: string }) => entry.key === "preview-workdown",
   );
   expect(entry?.handler).toBe("scout/export-action.previewWorkdown");
+  expect(
+    manifest.modules.function.find(
+      (entry: { key: string }) => entry.key === "read-documentation",
+    )?.handler,
+  ).toBe("scout/docs-action.readDocumentation");
 });

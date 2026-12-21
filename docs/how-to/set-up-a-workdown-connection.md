@@ -149,8 +149,25 @@ the request did not match the invitation, or the invitation had expired. These
 events deliberately carry no Connection ID, because the caller was not yet
 authenticated.
 
-For other reasons and next steps, see
-[Unblock an invitation](../../resources/scg-scout/guidance.md#unblock-an-invitation-site-admins).
+### Other setup errors
+
+- `authorization`: Ask a Site Admin to perform the step on the intended site.
+- `same-site` or `destination-mismatch`: Confirm the intended Destination's
+  cloud ID and environment ID with its admin before recreating the invitation.
+- `expired`: Ask the Source admin to create a fresh invitation.
+- `malformed`: Re-copy the full Invitation box through the approved private
+  channel. Do not edit the text or paste it into Chat.
+- `already-recorded`: Check the existing row before creating another invitation.
+- `storage` or `audit`: Check the local row before repeating the step.
+- `secret-unavailable` or `request-changed`: Ask the maintainer to review the
+  saved setup state before retrying.
+- `binding`: Ask the app maintainer to check the local installation or endpoint.
+  If `peer-endpoint-lookup-failed` or `peer-endpoint-invalid` occurs at `invite`,
+  the Source stopped before issuing a bundle or contacting the Destination.
+  This does not indicate a bad Destination ID. Share the site, UI step, UTC
+  time, safe reason, detail, and trace ID privately, not the full endpoint or
+  raw logs. Include the `peerEndpointIssue` label if present.
+
 SCG Scout can list this site's connections and read these logs for a Site
 Admin, but not create, import, or accept an invitation.
 

@@ -142,6 +142,8 @@ out
 # Nuxt.js build / generate output
 .nuxt
 dist
+/src/generated/docs.json
+/src/generated/tmp_rovo_docs_*.json
 
 # Gatsby files
 .cache/

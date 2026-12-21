@@ -41,4 +41,5 @@ export const commandErrors = {
   },
   "acceptance-unconfirmed": { title: "Acceptance unconfirmed", code: -32018 },
   "readiness-unconfirmed": { title: "Readiness unconfirmed", code: -32019 },
+  "docs-not-found": { title: "Documentation not found", code: -32020 },
 } as const satisfies Record<string, CatalogProblemDefinition>;

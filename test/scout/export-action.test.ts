@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const boundary = vi.hoisted(() => ({
@@ -29,6 +30,7 @@ vi.mock("@forge/teamwork-graph", () => ({
   default: { ingest: boundary.ingest },
 }));
 
+import { readDocumentation } from "../../src/scout/docs-action";
 import { previewWorkdown } from "../../src/scout/export-action";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
@@ -70,6 +72,20 @@ beforeEach(() => {
     if (path === "/rest/api/3/serverInfo")
       return Response.json({ baseUrl: "https://source.example.com" });
     throw Error(`Unexpected Jira request: ${path}`);
+  });
+});
+
+it("returns bundled documentation with the standard trusted Action context", async () => {
+  const path = "docs/how-to/set-up-a-workdown-connection.md";
+  await expect(
+    readDocumentation({ path, context: { cloudId } }, context),
+  ).resolves.toEqual({ ok: true, text: readFileSync(path, "utf8") });
+  expect(boundary.read.mock.calls.map(([url]) => url)).toEqual([
+    "/rest/api/3/myself",
+  ]);
+  await expect(readDocumentation({ path }, {})).resolves.toEqual({
+    ok: false,
+    code: -32001,
   });
 });
 

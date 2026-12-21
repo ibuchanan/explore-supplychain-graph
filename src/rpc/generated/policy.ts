@@ -5,6 +5,11 @@ export const webPolicy = {
     "execution": "asUser",
     "audit": "standard"
   },
+  "docs.read": {
+    "web": true,
+    "execution": "asApp",
+    "audit": "standard"
+  },
   "exchange.start": {
     "web": true,
     "execution": "asUser",

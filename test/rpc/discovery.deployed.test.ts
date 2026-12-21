@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
@@ -47,6 +48,17 @@ it("authenticates discovery through the deployed Forge webtrigger", async () => 
   };
   // Boolean assertions avoid dumping private response content on failure.
   expect(isDeepStrictEqual(discovery.result, expected)).toBe(true);
+}, 45_000);
+
+it("reads the complete bundled Markdown through the deployed Forge webtrigger", async () => {
+  const path = "docs/how-to/set-up-a-workdown-connection.md";
+  const expected = readFileSync(
+    new URL(`../../${path}`, import.meta.url),
+    "utf8",
+  );
+  const response = await call("docs.read", { path });
+  expect(response.status).toBe(200);
+  expect(response.result).toBe(expected);
 }, 45_000);
 
 for (const [alias, issue] of Object.entries(scenarios.issues)) {

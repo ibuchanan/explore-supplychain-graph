@@ -125,6 +125,55 @@
       ]
     },
     {
+      "name": "docs.read",
+      "summary": "Read a bundled Supplychain Graph documentation file",
+      "description": "Read-only. Returns the complete UTF-8 text of one documentation file bundled with this app release. The path must exactly match a bundled Markdown or text file under docs/. This does not read the filesystem or fetch a URL.",
+      "paramStructure": "by-name",
+      "params": [
+        {
+          "name": "path",
+          "required": true,
+          "schema": {
+            "title": "Documentation path",
+            "description": "Exact repository-relative path, such as docs/how-to/set-up-a-workdown-connection.md.",
+            "type": "string",
+            "minLength": 1
+          }
+        }
+      ],
+      "result": {
+        "name": "Documentation text",
+        "description": "The file contents exactly as bundled in the app release.",
+        "schema": {
+          "title": "Bundled documentation text",
+          "description": "Unmodified Markdown or plain text, including line endings.",
+          "type": "string"
+        }
+      },
+      "errors": [
+        { "code": -32602, "message": "Invalid params" },
+        { "code": -32020, "message": "Documentation not found" }
+      ],
+      "x-forge-ahead": {
+        "web": true,
+        "execution": "asApp",
+        "audit": "standard"
+      },
+      "examples": [
+        {
+          "name": "Read the reference file",
+          "description": "Read the bundled reference page by its exact repository-relative path.",
+          "params": [
+            { "name": "path", "value": "docs/reference/reference.md" }
+          ],
+          "result": {
+            "name": "Documentation text",
+            "value": "# Reference\n\nThis is just a placeholder.\nRemove this file\nwhen a real reference is ready.\n\n[Diataxis](https://diataxis.fr/reference/) explains:\n\n> Reference guides are technical descriptions of the machinery and how to\n> operate it. Reference material is information-oriented.\n\nIn the context of Forge sample apps,\ntypical reference docs will capture APIs\nsurfaced by webtriggers or `apiRoute`.\n"
+          }
+        }
+      ]
+    },
+    {
       "name": "exchange.start",
       "summary": "Start sharing an Epic over an active outbound Peer Connection",
       "description": "Mutation. Authenticate the caller within the source installation and independently verify current Project Admin authority for the Epic's project at the business boundary. Read and generate through the same caller-scoped eligibility and disclosure behavior as workdown.export. Require an active outbound Connection; pending, revoked, reverse-direction, unknown, or unavailable Connections fail without revealing their state. No destination project, Epic, or per-Exchange destination approval is accepted or required. Real delivery requires a ready Connection. The fixed loopback remains an explicit Development-only test path and is not a fallback. Resolve the issue key or ID to stable source identity. The pair of Connection and stable Subject identity identifies one Exchange and one document: repeating start never creates another Exchange. Each invocation attempts immediate generation and delivery, including when the Exchange already exists. Allocate a sequence only for changed canonical Workdown bytes; retries of a candidate reuse its identity, sequence, and bytes. Successful completion means the destination durably accepted that candidate or already holds the same or a newer sequence. The returned sequence is the actual destination-held sequence at acknowledgment, not a promise it remains current. No TWG ingestion, Search visibility, Publication, or notification is implied. Generation failure creates no candidate and leaves any previous successful document intact. Once generation succeeds, a failed or uncertain delivery may leave a durable Exchange/candidate or an accepted destination document; an error is not a rollback guarantee. Repeating start is safe for the same Connection and Subject, but may generate a newer candidate if Jira content changed. Concurrent starts must not allocate conflicting sequences or replace newer destination content with older content. Errors expose only code and message, never source data, partial Workdown, credentials, or storage diagnostics.",

@@ -55,9 +55,17 @@ function warnFailure(method: string, code: number, stage: string) {
   }
 }
 
+function success(method: string, result: unknown) {
+  if (method === "docs.read") return { ok: true, text: result } as const;
+  if (method === "workdown.export")
+    return { ok: true, workdown: result } as const;
+  return { ok: true, status: result } as const;
+}
+
 export async function runReadAction(
   method:
     | "workdown.export"
+    | "docs.read"
     | "exchange.status"
     | "publication.status"
     | "logs.list"
@@ -120,9 +128,7 @@ export async function runReadAction(
           warnFailure(method, result.error.code, stage);
           return { ok: false, code: result.error.code };
         }
-        return method === "workdown.export"
-          ? { ok: true, workdown: result.result }
-          : { ok: true, status: result.result };
+        return success(method, result.result);
       } catch {
         warnFailure(method, -32603, stage);
         return { ok: false, code: -32603 };

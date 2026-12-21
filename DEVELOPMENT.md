@@ -163,6 +163,19 @@ This is an informational code-generation note, not a deployment failure. The
 app uses Ajv standalone JavaScript validators, and the Forge bundler processes
 the generated module as part of normal packaging; this warning is accepted.
 
+### Build the bundled documentation
+
+Edit the Markdown or text under `docs/`; there is no snapshot to commit.
+`npm run build` generates the ignored `src/generated/docs.json` import before
+TypeScript emits it to `dist/generated/docs.json`. The npm local test,
+typecheck, and Forge lint scripts also generate the input they need.
+`npm run clean` removes both generated copies.
+
+`npm run forge:deploy` regenerates the source-side snapshot before Forge
+bundles the backend from `src/`. If calling Forge directly instead of using
+the npm deploy script, run `npm run build:docs` first. The installed app
+serves the snapshot from its deployed release.
+
 ## Deploy an authorized development change
 
 Deployment and installation are remote writes. Confirm the target app, site,
