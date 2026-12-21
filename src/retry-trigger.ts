@@ -9,6 +9,7 @@ import { retryJiraRefresh } from "./adapters/jira/jira-trigger";
 import { consumeGraphReplay } from "./adapters/twg/graph";
 import { findRegistration } from "./exchange/exchange-registry";
 import { consumeWithdrawal } from "./exchange/withdrawal";
+import { observeInvocation } from "./logging/invocation";
 import { withOperationalLogs } from "./logging/logging";
 import { retryPeerRevocation } from "./peer-handshake";
 import { exchange } from "./rpc";
@@ -18,9 +19,23 @@ export const onRetry = (
   context: { installContext?: string },
 ) =>
   withOperationalLogs(() =>
-    withJiraBudget(
-      () => handleRetry(event, context),
-      WEB_AND_RETRY_JIRA_BUDGET_MS,
+    observeInvocation(
+      "retry",
+      () =>
+        withJiraBudget(
+          () => handleRetry(event, context),
+          WEB_AND_RETRY_JIRA_BUDGET_MS,
+        ),
+      // Forge serializes InvocationError as a plain object in its constructor.
+      (value: unknown) => ({
+        outcome:
+          value &&
+          typeof value === "object" &&
+          "_retry" in value &&
+          value._retry === true
+            ? "retry-requested"
+            : "success",
+      }),
     ),
   );
 

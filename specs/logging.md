@@ -100,6 +100,24 @@ ID can be compared manually across sites; access, clocks, and writes are local,
 so there is no authoritative cross-site event order. Invitation contents,
 credentials, endpoints, payloads, and exception text are excluded.
 
+The RPC webtriggers and retry consumer emit one terminal record in Forge logs
+per invocation (subject to log level and sink availability). They use a generated
+`requestId` and record elapsed time. RPC records distinguish `completed`,
+`refused` (HTTP 4xx or known JSON-RPC refusals), and `failed` (including
+unexpected JSON-RPC errors over HTTP 200). They include the HTTP status and,
+when recognized, the JSON-RPC error code. The consumer records
+`retry-requested` when returning a native Forge retry directive and `failed`
+when it throws; `completed` means it returned normally without requesting a
+retry, not that every job step succeeded. Existing job-specific diagnostics
+still describe recovery and stage outcomes.
+
+A thrown failure can include a fixed `exceptionKind` label in Development and
+Staging, based only on the Forge runtime environment type. Production and
+unknown environments never include it, regardless of `LOG_LEVEL`. These
+terminal records are not
+captured in Site Admin Operational logs. They exclude request and response
+payloads, retry data, raw exception text and stacks in every environment.
+
 Forge logs record Scout access refusals as `workdown.scout.denied` with the
 failed gate, and other Action failures as `workdown.scout.failed` with the
 Command, error code, and stage. For `-32014`, look for

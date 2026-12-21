@@ -22,7 +22,8 @@ vi.mock("@forge/events", async (original) => ({
 vi.mock("@forge/api", () => ({
   getAppContext: () => ({ environmentType: state.environment }),
 }));
-vi.mock("@forge-ahead/logging", () => ({
+vi.mock("@forge-ahead/logging", async (original) => ({
+  ...(await original<typeof import("@forge-ahead/logging")>()),
   createForgeLogger: () => ({
     info: (...args: unknown[]) => state.log.push(args),
   }),

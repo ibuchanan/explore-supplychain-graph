@@ -1,10 +1,15 @@
-import type { AsyncEvent } from "@forge/events";
-import { beforeEach, expect, it, vi } from "vitest";
+import {
+  type AsyncEvent,
+  InvocationError,
+  InvocationErrorCode,
+} from "@forge/events";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const document = `ari:cloud:jira:${cloudId}:issue/10042`;
 const state = vi.hoisted(() => ({
   environment: "DEVELOPMENT",
+  consume: vi.fn(),
   calls: [] as unknown[][],
   present: true,
   lookups: [] as string[][],
@@ -29,7 +34,7 @@ vi.mock("../src/rpc", () => ({
   exchange: {
     consume: async (...args: unknown[]) => {
       state.calls.push(args);
-      return { _retry: true, retryOptions: { retryAfter: 15 } };
+      return state.consume();
     },
   },
 }));
@@ -49,16 +54,32 @@ const event = {
   eventId: "event",
 } satisfies AsyncEvent;
 beforeEach(() => {
+  state.consume.mockReset();
   state.calls.length = 0;
   state.lookups.length = 0;
   state.present = true;
   state.environment = "DEVELOPMENT";
 });
+afterEach(() => vi.restoreAllMocks());
+
 it("binds native retry requests to trusted installation and retained sharing authority", async () => {
-  expect(await onRetry(event, context)).toMatchObject({
-    _retry: true,
-    retryOptions: { retryAfter: 15 },
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  const directive = new InvocationError({
+    retryAfter: 15,
+    retryReason: InvocationErrorCode.FUNCTION_RETRY_REQUEST,
+    retryData: { private: "private retry data" },
   });
+  state.consume.mockReturnValue(directive);
+  expect(await onRetry(event, context)).toBe(directive);
+  expect(info).toHaveBeenCalledTimes(1);
+  const record = JSON.parse(String(info.mock.calls[0]?.[0]));
+  expect(record).toMatchObject({
+    msg: "workdown.retry.retry-requested",
+    outcome: "retry-requested",
+    requestId: expect.any(String),
+  });
+  expect(JSON.stringify(record)).not.toContain("private retry data");
+  expect(JSON.stringify(record)).not.toContain(document);
   expect(state.lookups).toEqual([[cloudId, event.body.connection, document]]);
   expect(state.calls).toMatchObject([
     [
@@ -76,4 +97,20 @@ it("ignores unregistered, cross-installation and inactive work without resolving
   });
   await onRetry(event, {});
   expect(state.calls).toEqual([]);
+});
+
+it("logs and rethrows the original consumer failure", async () => {
+  const output = vi.spyOn(console, "error").mockImplementation(() => {});
+  const failure = new TypeError("private exception text");
+  state.consume.mockRejectedValue(failure);
+  await expect(onRetry(event, context)).rejects.toBe(failure);
+  expect(output).toHaveBeenCalledTimes(1);
+  const record = JSON.parse(String(output.mock.calls[0]?.[0]));
+  expect(record).toMatchObject({
+    msg: "workdown.retry.failed",
+    outcome: "failure",
+    exceptionKind: "type-error",
+    level: "error",
+  });
+  expect(JSON.stringify(record)).not.toContain("private exception text");
 });
