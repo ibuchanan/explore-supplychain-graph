@@ -54,7 +54,10 @@ it("keeps the handshake byte limit", async () => {
 it.each([
   "{",
   "null",
+  '"ready"',
+  "[]",
   "{}",
+  '{"operation":"ready","operation":"revoke"}',
   '{"operation":"ready","extra":true}',
   '{"operation":"ready","operation":"ready"}',
   '{"operation":"revoke","extra":true}',

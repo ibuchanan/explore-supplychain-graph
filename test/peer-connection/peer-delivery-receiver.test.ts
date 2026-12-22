@@ -220,6 +220,31 @@ it.each([
     }),
   ],
   [
+    "missing sequence",
+    JSON.stringify({
+      operation: "deliver",
+      document: candidate.document,
+      workdown: candidate.workdown,
+      extra: true,
+    }),
+  ],
+  [
+    "fractional sequence",
+    JSON.stringify({
+      operation: "deliver",
+      ...candidate,
+      updateSequenceNumber: 1.5,
+    }),
+  ],
+  [
+    "string sequence",
+    JSON.stringify({
+      operation: "deliver",
+      ...candidate,
+      updateSequenceNumber: "12",
+    }),
+  ],
+  [
     "invalid sequence",
     JSON.stringify({
       operation: "deliver",
