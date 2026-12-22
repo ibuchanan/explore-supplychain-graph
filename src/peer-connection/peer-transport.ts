@@ -1,5 +1,4 @@
 import { fetch, type WebTriggerResponse } from "@forge/api";
-import { Queue } from "@forge/events";
 import { claimPeerNonce, type Lifecycle } from "./connection-storage";
 import { peerDescriptor } from "./peer-endpoint";
 import {
@@ -109,8 +108,6 @@ export function uniqueMembers(body: string) {
   }
   return true;
 }
-
-export const peerQueue = new Queue({ key: "workdown-retries" });
 
 export function peerParties(
   local: Descriptor,

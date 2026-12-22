@@ -10,8 +10,9 @@ import {
   readLifecycle,
 } from "../peer-connection/connection-storage";
 import { failureStatus, type IngestionFailure, nativeRetry } from "../retry";
+import { enqueueRetry } from "../retry-queue";
 import { exchange } from "../rpc";
-import { bugSharingQueue, readBugSharingRoute } from "./bug-sharing";
+import { readBugSharingRoute } from "./bug-sharing";
 
 const jiraId = (value: unknown): value is string =>
   typeof value === "string" &&
@@ -154,13 +155,11 @@ async function backfillPage(
     next &&
     next !== token
   )
-    await bugSharingQueue.push({
-      body: {
-        kind: "bug-sharing-backfill",
-        projectId,
-        revision,
-        nextPageToken: next,
-      },
+    await enqueueRetry({
+      kind: "bug-sharing-backfill",
+      projectId,
+      revision,
+      nextPageToken: next,
     });
 }
 
@@ -170,9 +169,8 @@ async function queueBug(
   issue: string,
   delayInSeconds?: number,
 ) {
-  await bugSharingQueue.push({
-    body: { kind: "bug-sharing-issue", projectId, revision, issue },
-    ...(delayInSeconds === undefined ? {} : { delayInSeconds }),
-    concurrency: { key: `bug-sharing:${issue}`, limit: 1 },
-  });
+  await enqueueRetry(
+    { kind: "bug-sharing-issue", projectId, revision, issue },
+    { delayInSeconds, concurrencyKey: `bug-sharing:${issue}` },
+  );
 }

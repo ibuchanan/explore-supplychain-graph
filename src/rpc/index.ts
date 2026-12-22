@@ -1,5 +1,4 @@
 import { getAppContext } from "@forge/api";
-import { Queue } from "@forge/events";
 import {
   createWebDispatcher,
   type OpenRpcDocument,
@@ -22,6 +21,7 @@ import {
   readLifecycle,
 } from "../peer-connection/connection-storage";
 import { webhookCommands } from "../publication/automation-webhook";
+import { documentConcurrencyKey, enqueueRetry } from "../retry-queue";
 import { exportWorkdown, generateWorkdown } from "../workdown/workdown";
 import { validateWorkdown } from "../workdown/workdown-validation";
 import { readDocs } from "./docs";
@@ -29,7 +29,6 @@ import { webPolicy } from "./generated/policy";
 import { inputValidators, outputValidators } from "./generated/validators.js";
 import document from "./openrpc.json";
 
-const retryQueue = new Queue({ key: "workdown-retries" });
 export const exchange = createExchangeCommands({
   store: exchangeStore,
   remember: rememberExchange,
@@ -66,13 +65,9 @@ export const exchange = createExchangeCommands({
   ingest: ingestWorkdown,
   notify: dispatchPublication,
   schedule: async (body, delayInSeconds) => {
-    await retryQueue.push({
-      body,
+    await enqueueRetry(body, {
       delayInSeconds,
-      concurrency: {
-        key: JSON.stringify([body.connection, body.document]),
-        limit: 1,
-      },
+      concurrencyKey: documentConcurrencyKey(body.connection, body.document),
     });
   },
   reportPublication: (stage, outcome) =>

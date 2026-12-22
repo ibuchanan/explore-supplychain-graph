@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { Queue } from "@forge/events";
 import type { ExchangeRegistration } from "../../exchange";
 import { queueBugFromJiraEvent } from "../../exchange/bug-sharing-worker";
 import {
@@ -19,12 +18,12 @@ import {
   retryDirective,
   toInvocationRetry,
 } from "../../retry";
+import { enqueueRetry } from "../../retry-queue";
 import { exchange } from "../../rpc";
 import { type Installation, installation } from "./jira";
 import { withJiraBudget } from "./jira-budget";
 import { eventPrincipal } from "./jira-event-adapter";
 
-const queue = new Queue({ key: "workdown-retries" });
 type RefreshJob = { kind: "jira-refresh"; issue: string; connection?: string };
 
 type RefreshAttempt = { retryCount: number; correlationId: unknown };
@@ -48,10 +47,10 @@ async function recover(
   if (retry && !attempt) {
     const correlationId = randomUUID();
     try {
-      await queue.push({
-        body: { ...job, correlationId },
-        delayInSeconds: retry.delay,
-      });
+      await enqueueRetry(
+        { ...job, correlationId },
+        { delayInSeconds: retry.delay },
+      );
       jiraRefreshLog(correlationId, "queued");
     } catch {
       outcome = "enqueue-failed";

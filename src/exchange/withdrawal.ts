@@ -1,4 +1,3 @@
-import { Queue } from "@forge/events";
 import { err, type Result } from "@forge-ahead/errors";
 import { removeWorkdownObject } from "../adapters/twg/graph";
 import { nextWithdrawalTarget } from "../exchange-storage";
@@ -13,13 +12,13 @@ import {
   failureStatus,
   type IngestionFailure,
 } from "../retry";
+import { enqueueRetry } from "../retry-queue";
 import type { Commands } from "../rpc/generated/contract";
 
 type Status = NonNullable<
   Commands["connections.revoke"]["result"]["withdrawal"]
 >;
 type Stage = keyof Status;
-const queue = new Queue({ key: "workdown-retries" });
 const status = (state: Status[Stage]["state"]): Status[Stage] => ({
   state,
   lastFailure: null,
@@ -32,11 +31,10 @@ export async function scheduleWithdrawal(
   connectionId: string,
   delayInSeconds = 0,
 ) {
-  await queue.push({
-    body: { kind: "withdrawal", connectionId },
-    delayInSeconds,
-    concurrency: { key: `withdrawal:${connectionId}`, limit: 1 },
-  });
+  await enqueueRetry(
+    { kind: "withdrawal", connectionId },
+    { delayInSeconds, concurrencyKey: `withdrawal:${connectionId}` },
+  );
 }
 
 type Progress = NonNullable<Lifecycle["payload"]["withdrawalProgress"]>;

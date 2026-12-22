@@ -1,5 +1,4 @@
 import { getAppContext } from "@forge/api";
-import { Queue } from "@forge/events";
 import { kvs } from "@forge/kvs";
 import { graph } from "@forge/teamwork-graph";
 import { err, ok, type Result } from "@forge-ahead/errors";
@@ -30,6 +29,7 @@ import {
   type IngestionFailure,
 } from "../../publication/publication";
 import { classifyFailure, failureStatus, nativeRetry } from "../../retry";
+import { enqueueRetry } from "../../retry-queue";
 import { installation } from "../jira/jira";
 import { receivedWorkdownUrl } from "../jira/received-workdown-url";
 
@@ -88,12 +88,11 @@ export function createGraphConnectionHandler(deps: {
     return { success: true };
   };
 }
-const replayQueue = new Queue({ key: "workdown-retries" });
 async function enqueueReplay(body: ReplayJob) {
-  await replayQueue.push({
-    body: { kind: "graph-replay", ...body },
-    concurrency: { key: `graph-replay:${body.cloudId}`, limit: 1 },
-  });
+  await enqueueRetry(
+    { kind: "graph-replay", ...body },
+    { concurrencyKey: `graph-replay:${body.cloudId}` },
+  );
 }
 
 type ReplayJob = {

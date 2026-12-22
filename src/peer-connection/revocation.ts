@@ -3,6 +3,7 @@ import { scheduleWithdrawal } from "../exchange/withdrawal";
 import { audit } from "../logging/audit";
 import { runtimeIdentity } from "../logging/log-events";
 import { retireAutomationCredential } from "../publication/automation-webhook";
+import { enqueueRetry } from "../retry-queue";
 import {
   deletePeerSecret,
   inspectedRecord,
@@ -19,7 +20,6 @@ import {
   authenticPeerReply,
   notFound,
   peerParties,
-  peerQueue,
   postPeer,
   rejected,
 } from "./peer-transport";
@@ -177,21 +177,21 @@ async function sendRevocation(before: Lifecycle, binding: Binding) {
   const delay = retryDelays[sends - 1];
   const queued =
     delay !== undefined &&
-    (await peerQueue
-      .push({
-        body: {
-          kind: "peer-revocation",
-          connectionId: id,
-          operationId: revocation.operationId,
-          sends,
-        },
+    (await enqueueRetry(
+      {
+        kind: "peer-revocation",
+        connectionId: id,
+        operationId: revocation.operationId,
+        sends,
+      },
+      {
         delayInSeconds: delay + Math.floor(Math.random() * 3),
-        concurrency: { key: `peer-revocation:${id}`, limit: 1 },
-      })
-      .then(
-        () => true,
-        () => false,
-      ));
+        concurrencyKey: `peer-revocation:${id}`,
+      },
+    ).then(
+      () => true,
+      () => false,
+    ));
   if (expired()) {
     await finish(current, "failed");
     return;

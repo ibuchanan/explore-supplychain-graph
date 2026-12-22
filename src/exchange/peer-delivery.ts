@@ -18,7 +18,6 @@ import {
   authenticPeerReply,
   notFound,
   peerParties,
-  peerQueue,
   postPeer,
   rejected,
   uniqueMembers,
@@ -32,6 +31,7 @@ import {
   validKey,
 } from "../peer-connection/peer-wire";
 import { retainedCandidate } from "../publication/destination";
+import { documentConcurrencyKey, enqueueRetry } from "../retry-queue";
 import {
   commitRetainedSnapshot,
   exchangeDocumentKey,
@@ -321,10 +321,10 @@ async function enqueueRetainedDelivery(
   sequence: number,
 ) {
   try {
-    await peerQueue.push({
-      body: { connection, document, sequence, stage: "ingestion" },
-      concurrency: { key: JSON.stringify([connection, document]), limit: 1 },
-    });
+    await enqueueRetry(
+      { connection, document, sequence, stage: "ingestion" },
+      { concurrencyKey: documentConcurrencyKey(connection, document) },
+    );
   } catch {
     // Durable retention is independent of enqueue; status remains pending.
   }

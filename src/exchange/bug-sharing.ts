@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { Queue } from "@forge/events";
 import { kvs } from "@forge/kvs";
 import { err, ok } from "@forge-ahead/errors";
 import {
@@ -11,6 +10,7 @@ import {
   pageConnections,
   readLifecycle,
 } from "../peer-connection/connection-storage";
+import { enqueueRetry } from "../retry-queue";
 import type { Commands } from "../rpc/generated/contract";
 
 type BugSharingRoute = {
@@ -20,8 +20,6 @@ type BugSharingRoute = {
 };
 const routeKey = (cloudId: string, projectId: string) =>
   `bug-sharing:v1:${cloudId}:${projectId}`;
-
-export const bugSharingQueue = new Queue({ key: "workdown-retries" });
 
 export const readBugSharingRoute = (cloudId: string, projectId: string) =>
   kvs.get<BugSharingRoute>(routeKey(cloudId, projectId));
@@ -47,8 +45,10 @@ export const bugSharing = {
           accountId: context.principal.accountId,
           revision,
         } satisfies BugSharingRoute);
-        await bugSharingQueue.push({
-          body: { kind: "bug-sharing-backfill", projectId, revision },
+        await enqueueRetry({
+          kind: "bug-sharing-backfill",
+          projectId,
+          revision,
         });
       }
       return ok({ projectId, connectionId });
