@@ -42,6 +42,7 @@ vi.mock("@forge/teamwork-graph", () => ({
 }));
 
 import { checkPublicationStatus } from "../../src/scout/publication-status-action";
+import { readReceivedWorkdown } from "../../src/scout/received-workdown-action";
 
 // The Destination installation is local; the document ARI names the Source
 // site. Destination-local reads must not require or inherit Source access.
@@ -211,6 +212,63 @@ it("reads Publication status for a Destination-local reader without Source autho
   expect(boundary.read.mock.calls.map(([path]) => path)).toEqual([
     "/rest/api/3/myself",
   ]);
+});
+
+it("reads the latest retained Workdown for a Destination reader without Source access", async () => {
+  metadata = { ...metadata, publishedSequence: 2 };
+  await expect(readReceivedWorkdown(params, context)).resolves.toEqual({
+    ok: true,
+    connection: params.connection,
+    loopback: false,
+    document: params.document,
+    updateSequenceNumber: 3,
+    workdown,
+  });
+  expect(boundary.read.mock.calls.map(([path]) => path)).toEqual([
+    "/rest/api/3/myself",
+  ]);
+});
+
+it("does not return Workdown to a denied Destination reader", async () => {
+  boundary.read.mockResolvedValueOnce(new Response(null, { status: 403 }));
+  await expect(readReceivedWorkdown(params, context)).resolves.toEqual({
+    ok: false,
+    code: -32001,
+  });
+  expect(boundary.entity).not.toHaveBeenCalledWith("exchange-document");
+});
+
+it("does not read retained Workdown when the page is on the wrong site", async () => {
+  await expect(
+    readReceivedWorkdown(
+      { ...params, context: { cloudId: sourceCloudId } },
+      context,
+    ),
+  ).resolves.toEqual({ ok: false, code: -32001 });
+  expect(boundary.read).not.toHaveBeenCalled();
+  expect(boundary.entity).not.toHaveBeenCalledWith("exchange-document");
+});
+
+it("does not return Workdown on a non-incoming Connection", async () => {
+  connection = { ...connection, direction: "outgoing" };
+  await expect(readReceivedWorkdown(params, context)).resolves.toEqual({
+    ok: false,
+    code: -32010,
+  });
+  expect(boundary.entity).not.toHaveBeenCalledWith("exchange-document");
+});
+
+it.each([
+  { connection: params.connection },
+  { document: params.document },
+  { ...params, document: "https://source.example/browse/DEMO-42" },
+  { ...params, document: [params.document, params.document] },
+])("requires an exact retained reference, not %j", async (input) => {
+  await expect(readReceivedWorkdown(input, context)).resolves.toEqual({
+    ok: false,
+    code: -32602,
+  });
+  expect(boundary.entity).not.toHaveBeenCalledWith("exchange-document");
 });
 
 it("distinguishes unavailable retained state from safe storage failure", async () => {

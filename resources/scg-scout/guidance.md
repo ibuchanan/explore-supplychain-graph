@@ -85,6 +85,28 @@ In a two-site Exchange, use the exact local incoming Connection ID and
 document ARI on the Destination with an authorized reader. Report retention,
 ingestion, and notification separately; confirm Search in Rovo Search.
 
+### Read Received Workdown
+
+```json
+{
+  "connection": "6a2cc780-bcd5-4db4-b6bc-892973577c5a",
+  "document": "ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10042"
+}
+```
+
+Use this Action for the latest retained copy on the Destination, not **Export
+Workdown** or **Check Publication status**. Require both the exact local
+incoming Connection ID and the retained document ARI. If either is missing or
+ambiguous, or the user only gives a Source Jira link, ask for the missing
+reference without guessing or probing the Source. On `-32602`, ask for the
+exact reference; on `-32010` or `-32013`, report that it is unavailable on the
+current site and ask the user to check the reference.
+
+Report the returned `updateSequenceNumber`. Answer only from fields present
+in the returned `workdown`; say when a field is not included. A received Bug's
+description is not its Jira comment thread: Jira comments are not included.
+This is not a fresh export, Publication, or proof of Search visibility.
+
 ### List Peer Connections
 
 ```json

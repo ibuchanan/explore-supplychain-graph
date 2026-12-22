@@ -38,6 +38,7 @@ it("provides a valid example for every Scout Action", () => {
     "Export Workdown": "workdown.export",
     "Check Exchange status": "exchange.status",
     "Check Publication status": "publication.status",
+    "Read Received Workdown": "document.get",
     "List Peer Connections": "connections.list",
     "Read Operational logs": "logs.list",
   } as const;
@@ -121,6 +122,7 @@ it("packages one SCG Scout with setup, sharing, and status starters", () => {
     "scout-export",
     "scout-exchange-status",
     "scout-publication-status",
+    "scout-received-workdown",
     "scout-connections",
     "scout-operational-logs",
   ]);
@@ -165,6 +167,16 @@ it("packages one SCG Scout with setup, sharing, and status starters", () => {
       },
     }),
     expect.objectContaining({
+      key: "scout-received-workdown",
+      name: "Read Received Workdown",
+      function: "read-received-workdown",
+      actionVerb: "GET",
+      inputs: {
+        connection: expect.objectContaining({ type: "string", required: true }),
+        document: expect.objectContaining({ type: "string", required: true }),
+      },
+    }),
+    expect.objectContaining({
       key: "scout-connections",
       function: "list-connections",
       actionVerb: "GET",
@@ -185,6 +197,11 @@ it("packages one SCG Scout with setup, sharing, and status starters", () => {
       (entry: { key: string }) => entry.key === "check-publication",
     )?.handler,
   ).toBe("scout/publication-status-action.checkPublicationStatus");
+  expect(
+    manifest.modules.function.find(
+      (entry: { key: string }) => entry.key === "read-received-workdown",
+    )?.handler,
+  ).toBe("scout/received-workdown-action.readReceivedWorkdown");
   const entry = manifest.modules.function.find(
     (entry: { key: string }) => entry.key === "preview-workdown",
   );

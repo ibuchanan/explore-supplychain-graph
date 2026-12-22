@@ -23,6 +23,18 @@ store, share, or publish anything. Scout can explain how to share an Epic, but
 it cannot start an Exchange from Chat. Never paste credentials, invitation
 bundles, or webhook URLs into Chat.
 
+## Read received Workdown
+
+On the Destination site, ask Scout to read received Workdown and give the
+exact Destination-local incoming Peer Connection ID and Workdown document ARI.
+A Source Jira link alone is not enough. Scout uses your access on the
+Destination; you do not need access to the Source Jira issue.
+
+Scout reports the latest retained update sequence and can answer questions
+about fields in that copy. For a Bug, the description is not the Jira comment
+thread: comments are not included. This read does not publish an update or
+confirm that the retained copy is searchable.
+
 ## Enable Jira issue mentions and assignments
 
 Chat is available by default on a Rovo-enabled installation. To assign Jira

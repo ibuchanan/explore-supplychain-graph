@@ -126,11 +126,14 @@ search result as proof of delivery failure.
   Workdown** (`workdown.export`, read-only), **Start Exchange**
   (`exchange.start`, mutation), **Check Exchange status** (`exchange.status`,
   read-only Source view), **Check Publication status**
-  (`publication.status`, read-only Destination view), and two read-only Site
-  Admin diagnostics, **List Peer Connections** (`connections.list`) and **Read
-  Operational logs** (`logs.list`, fixed to `kind: operational`). Use explicit
-  scalar inputs and appropriate Forge action verbs. Do not expose an arbitrary
-  method selector, generic JSON passthrough, discovery, Audit log access, or
+  (`publication.status`, read-only Destination view), **Read Received
+  Workdown** (`document.get`, latest Destination-retained content and update
+  sequence, given the exact incoming Connection ID and document ARI), and two
+  read-only Site Admin diagnostics: **List Peer Connections**
+  (`connections.list`) and **Read Operational logs** (`logs.list`, fixed to
+  `kind: operational`). Use explicit scalar inputs and appropriate Forge action
+  verbs. Do not expose an arbitrary method selector, generic JSON passthrough,
+  discovery, Audit log access, or
   mutating admin Commands. The two diagnostics rely on each Command's own Site
   Admin (`ADMINISTER`) check with the caller's session; Scout Actions never
   create, import, accept, or revoke an invitation. OpenRPC remains the binding

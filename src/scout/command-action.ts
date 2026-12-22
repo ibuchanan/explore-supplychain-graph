@@ -7,6 +7,7 @@ import { withJiraBudget } from "../adapters/jira/jira-budget";
 import { bridgeAudit } from "../logging/audit";
 import { logger } from "../logging/logging";
 import { options } from "../rpc";
+import type { Commands } from "../rpc/generated/contract";
 
 const dispatcher = createWebDispatcher(options, { requireAudit: true });
 
@@ -19,7 +20,10 @@ type ActionContext = {
   };
 };
 
-function commandParams(payload: unknown, cloudId: string) {
+const jiraDocumentAri =
+  /^ari:cloud:jira:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:issue\/[0-9]+$/i;
+
+function commandParams(payload: unknown, cloudId: string, method: string) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload))
     return {};
   const { context: pageContext, ...inputs } = payload as Record<
@@ -33,6 +37,14 @@ function commandParams(payload: unknown, cloudId: string) {
       ("cloudId" in pageContext && pageContext.cloudId !== cloudId))
   )
     return undefined;
+  // Let the dispatcher reject the missing document instead of looking up a
+  // Source URL or issue key as an opaque document ID.
+  if (
+    method === "document.get" &&
+    (typeof inputs["document"] !== "string" ||
+      !jiraDocumentAri.test(inputs["document"]))
+  )
+    delete inputs["document"];
   return inputs;
 }
 
@@ -59,6 +71,11 @@ function success(method: string, result: unknown) {
   if (method === "docs.read") return { ok: true, text: result } as const;
   if (method === "workdown.export")
     return { ok: true, workdown: result } as const;
+  if (method === "document.get")
+    return {
+      ok: true,
+      ...(result as Commands["document.get"]["result"]),
+    } as const;
   return { ok: true, status: result } as const;
 }
 
@@ -68,6 +85,7 @@ export async function runReadAction(
     | "docs.read"
     | "exchange.status"
     | "publication.status"
+    | "document.get"
     | "logs.list"
     | "connections.list",
   payload: unknown,
@@ -99,7 +117,7 @@ export async function runReadAction(
             return deny(6, method);
         }
         stage = "input";
-        const params = commandParams(payload, site.cloudId);
+        const params = commandParams(payload, site.cloudId, method);
         if (!params) return deny(3, method);
         stage = "authentication";
         const verified = await authenticate(

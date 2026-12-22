@@ -9,6 +9,7 @@ modules:
         - scout-export
         - scout-exchange-status
         - scout-publication-status
+        - scout-received-workdown
         - scout-connections
         - scout-operational-logs
       conversationStarters:
@@ -75,6 +76,22 @@ modules:
           type: string
           required: true
           description: Exact retained Workdown document ARI from an existing Exchange reference. Ask for the reference when only an issue key, link, or ambiguous description is available.
+    - key: scout-received-workdown
+      name: Read Received Workdown
+      function: read-received-workdown
+      actionVerb: GET
+      description: Read the latest retained Workdown and update sequence on the Destination. Requires an exact incoming Connection ID and document ARI. Not a fresh export, Publication status, or Search check. Never probe the Source.
+      inputs:
+        connection:
+          title: Destination incoming Connection ID
+          type: string
+          required: true
+          description: Exact Destination-local incoming Connection ID from an existing Workdown reference. Ask if missing or ambiguous.
+        document:
+          title: Workdown document ID
+          type: string
+          required: true
+          description: Exact retained Workdown document ARI. Ask if missing or ambiguous; a Source Jira issue key or URL is not the reference.
     - key: scout-connections
       name: List Peer Connections
       function: list-connections
@@ -176,6 +193,8 @@ modules:
       handler: scout/exchange-status-action.checkExchangeStatus
     - key: check-publication
       handler: scout/publication-status-action.checkPublicationStatus
+    - key: read-received-workdown
+      handler: scout/received-workdown-action.readReceivedWorkdown
     - key: list-connections
       handler: scout/connections-action.listConnections
     - key: read-operational-logs
