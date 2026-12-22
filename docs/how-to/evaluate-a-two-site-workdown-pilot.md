@@ -87,6 +87,25 @@ check. Record the observed result and evidence for each check ID.
       Expected: feedback and remaining work are recorded; no value claim is
       inferred merely from a successful payload transfer.
 
+## Verify the received Bug viewer
+
+If the pilot includes the [received Bug viewer][bug-viewer], agree on approved
+Bug content and review the Source project sharing scope first: enabling Bug
+sharing can send existing eligible Bugs as well as future updates. This check
+is separate from P1–P7 for the Epic.
+
+- [ ] **B1 — Search opens on Blue.** Record graph acknowledgment, then find a
+      newly published Bug as a Blue recipient with neither Site Admin nor
+      Green Jira access. Open the **Document** result. Expected: the viewer
+      stays on Blue and shows the retained Bug without an admin handoff.
+- [ ] **B2 — Inspect the receipt.** Compare Automation details with an
+      authorized Blue-local retained read. Expected: exact Workdown text and
+      retained sequence match; the separate source link still targets Green.
+      Do not record credentials, webhook URLs, or unapproved content.
+
+Record indexing and click-through separately. Graph acknowledgment alone
+cannot pass B1. Mark either check **Not run** or **Blocked** when applicable.
+
 ## Decide whether to expand
 
 Record **Pass**, **Fail**, or **Not yet proven** for the pilot, along with the
@@ -99,6 +118,7 @@ received artifact respects the agreed sharing boundary, and the receiving rule
 creates useful local work with a usable reference. Assign any cleanup
 separately and verify what it removed.
 
+[bug-viewer]: inspect-a-received-bug-workdown.md
 [scout-setup]: get-started-with-scg-scout.md#find-scout-and-check-chat
 [local]: evaluate-a-shared-workdown-artifact.md
 [connector]: set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site

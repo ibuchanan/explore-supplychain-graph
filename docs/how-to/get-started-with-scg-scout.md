@@ -26,6 +26,10 @@ bundles, or webhook URLs into Chat.
 
 ## Read received Workdown
 
+For a newly published peer Bug, start with the [Destination viewer][bug-viewer]
+when a Search result links to it. Use Scout when you have the exact receipt
+reference or want to ask questions about the retained copy.
+
 On the Destination site, ask Scout to read received Workdown and give the
 exact Destination-local incoming Peer Connection ID and Workdown document ARI.
 A Source Jira link alone is not enough. Scout uses your access on the
@@ -78,6 +82,7 @@ Workdown preview rather than assuming Scout received the issue you have open.
   the [connector guide][connector] and [first Workdown tutorial][first-workdown].
   A Chat reply does not verify either step.
 
+[bug-viewer]: inspect-a-received-bug-workdown.md
 [install]: ../../README.md#set-up-a-development-installation
 [guides]: ../../README.md#documentation
 [jira-agents]: https://support.atlassian.com/jira-software-cloud/docs/collaborate-on-work-items-with-ai-agents/

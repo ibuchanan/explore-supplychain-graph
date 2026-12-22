@@ -31,6 +31,7 @@ import {
 } from "../../publication/publication";
 import { classifyFailure, failureStatus, nativeRetry } from "../../retry";
 import { installation } from "../jira/jira";
+import { receivedWorkdownUrl } from "../jira/received-workdown-url";
 
 const logger = createForgeLogger({ name: "workdown", pretty: false });
 const connectionKey = (cloudId: string) =>
@@ -191,12 +192,23 @@ export async function ingestWorkdown(
   binding: Binding,
   fence?: DeliveryFence,
   replayConnector?: string,
-): Promise<Result<{ connector: string }, IngestionFailure>> {
+): Promise<
+  Result<{ connector: string; receivedBugViewer?: true }, IngestionFailure>
+> {
   let failure: IngestionFailure | undefined;
   let dispatchedConnector: string | undefined;
+  let receivedBugViewer: true | undefined;
   const key = exchangeDocumentKey("destination", binding, record.document);
   const accepted = await createGraphPublisher({
     ...publisherDependencies,
+    receivedBugUrl:
+      !replayConnector || record.graphProjection?.receivedBugViewer
+        ? async (binding, document) => {
+            const url = await receivedWorkdownUrl(binding, document);
+            receivedBugViewer = true;
+            return url;
+          }
+        : undefined,
     setObjects: async (request) => {
       if (replayConnector)
         await checkReplayDispatch(
@@ -228,7 +240,10 @@ export async function ingestWorkdown(
     // the provider already acknowledged.
     await recordGraphWrite(key, dispatchedConnector).catch(() => undefined);
   }
-  return ok({ connector: dispatchedConnector });
+  return ok({
+    connector: dispatchedConnector,
+    ...(receivedBugViewer && { receivedBugViewer }),
+  });
 }
 
 export async function consumeGraphReplay(
@@ -442,7 +457,7 @@ async function replayDocument(
     {
       ...current,
       graphProjection: {
-        connector: outcome.value.connector,
+        ...outcome.value,
         sequence: record.updateSequenceNumber,
       },
     },

@@ -27,6 +27,8 @@ type RetryAccess =
 const notDue = (status: StageStatus, now: () => number) =>
   status.nextAttemptAt !== null && Date.parse(status.nextAttemptAt) > now();
 
+type GraphAcknowledgment = { connector: string; receivedBugViewer?: true };
+
 export type PublicationDependencies = {
   schedule?: ((body: RetryBody, delay: number) => Promise<void>) | undefined;
   now?: () => number;
@@ -36,7 +38,7 @@ export type PublicationDependencies = {
     record: RetainedDocument,
     binding: Binding,
     fence?: { connection: string; revision: string },
-  ) => Promise<Result<undefined | { connector: string }, IngestionFailure>>;
+  ) => Promise<Result<undefined | GraphAcknowledgment, IngestionFailure>>;
   notify?: (
     notification: PublicationNotification,
   ) => Promise<NotificationResult>;
@@ -54,7 +56,7 @@ export type PublicationDependencies = {
   ) => void;
 };
 type StageOutcome =
-  | Result<undefined | { connector: string }, IngestionFailure>
+  | Result<undefined | GraphAcknowledgment, IngestionFailure>
   | Result<"delivered" | "disabled", IngestionFailure>;
 
 function acknowledgedPublication(sequence: number, outcome: StageOutcome) {
@@ -63,7 +65,7 @@ function acknowledgedPublication(sequence: number, outcome: StageOutcome) {
     publishedSequence: sequence,
     notificationPending: true,
     ...(typeof value === "object"
-      ? { graphProjection: { connector: value.connector, sequence } }
+      ? { graphProjection: { ...value, sequence } }
       : {}),
   };
 }
@@ -155,7 +157,7 @@ async function runDestination(
 
   async function ingest(
     record: RetainedProgress,
-  ): Promise<Result<undefined | { connector: string }, IngestionFailure>> {
+  ): Promise<Result<undefined | GraphAcknowledgment, IngestionFailure>> {
     if (!deps.ingest) return err({ kind: "unknown" });
     // Chunks are immutable within a version, even as the revision changes.
     if (

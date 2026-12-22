@@ -17,9 +17,11 @@ readable when Publication fails. Use the same scoped external ID for ingest
 and withdrawal; the mapping is implemented in [`publication.ts`][publisher].
 
 Destination workspace visibility is intentionally unrestricted within its
-access boundary; there is no Source Jira permission mirroring. Search links
-point to the Source Epic. A graph acknowledgment does not establish Search
-visibility, exact downstream byte retention, or structured Frontmatter indexing.
+access boundary; there is no Source Jira permission mirroring. New peer Bug
+Publications link to the [Destination viewer][viewer]; Epics keep their Source
+links. No backfill rewrites existing Bug links. A graph acknowledgment does
+not establish Search visibility, exact downstream byte retention, or
+structured Frontmatter indexing.
 [Installed loopback evidence][evidence] covers acknowledgment and manual Rovo
 Search, not all sites or worst-case payloads.
 
@@ -67,6 +69,7 @@ binding, and recipient rule policy out of a generic adapter. Moving the whole
 stage machine would also move Exchange ordering and retry assumptions; keep it
 local unless another workflow needs and can test those same guarantees.
 
+[viewer]: received-workdown-viewer/UI_SPEC.md
 [source]: ../src/publication/
 [graph]: ../src/adapters/twg/
 [publisher]: ../src/publication/publication.ts

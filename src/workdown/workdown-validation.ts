@@ -144,19 +144,25 @@ function tagsMatch(tags: string[] = []): boolean {
   );
 }
 
-export function validateWorkdown(text: unknown): boolean {
+export function readWorkdown(text: unknown) {
   const parts = splitDocument(text);
-  if (!parts) return false;
+  if (!parts) return;
   try {
     const data = readFrontmatter(parts.yaml);
-    return (
-      data !== undefined &&
+    if (
+      data &&
       datesMatch(data) &&
       tagsMatch(data.tags) &&
       sourcesMatch(data) &&
       bodyMatches(parts.body, data.title, data.children ?? [])
-    );
+    )
+      return { metadata: data, body: parts.body };
+    return undefined;
   } catch {
-    return false;
+    return undefined;
   }
+}
+
+export function validateWorkdown(text: unknown): boolean {
+  return readWorkdown(text) !== undefined;
 }

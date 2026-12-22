@@ -91,6 +91,9 @@ function readAcknowledgment(
 export function createGraphPublisher(deps: {
   connectionId: (binding: Binding) => Promise<string | undefined>;
   setObjects: (request: types.SetObjectsRequest) => Promise<unknown>;
+  receivedBugUrl?:
+    | ((binding: Binding, document: string) => Promise<string>)
+    | undefined;
   report?: (
     outcome:
       | "connection-unavailable"
@@ -133,6 +136,7 @@ export function createGraphPublisher(deps: {
       ) as {
         title: string;
         resource: string;
+        work_type?: string;
         created_at?: string;
         updated_at?: string;
       };
@@ -149,7 +153,12 @@ export function createGraphPublisher(deps: {
             id: externalId,
             updateSequenceNumber: record.updateSequenceNumber,
             displayName: metadata.title,
-            url: metadata.resource,
+            url:
+              metadata.work_type === "Bug" &&
+              binding.connection !== "development-loopback" &&
+              deps.receivedBugUrl
+                ? await deps.receivedBugUrl(binding, record.document)
+                : metadata.resource,
             createdAt: metadata.created_at ?? timestamp,
             lastUpdatedAt: timestamp,
             permissions: [

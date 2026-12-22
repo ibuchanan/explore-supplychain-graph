@@ -5,7 +5,9 @@
 A Workdown published to Teamwork Graph can be discovered as a document in
 Rovo Search, separately from its source Jira issue. This guide captures a
 manual check observed on the development installation on 2026-11-19. It is
-not a guarantee about every query, user, site, or indexing delay.
+not a guarantee about every query, user, site, or indexing delay. For newly
+published peer Bugs, see [Inspect a received Bug Workdown][bug-viewer] for the
+Destination viewer and its live verification status.
 
 ## What you can do
 
@@ -16,7 +18,7 @@ not a guarantee about every query, user, site, or indexing delay.
   the document in the observed check; this does not establish structured
   metadata filtering or exact Frontmatter preservation.
 - Open the result to navigate to the source Epic. The app currently supplies
-  the source Jira issue URL, not a separate Workdown viewer.
+  the source Jira issue URL for Epic results, not the Bug viewer.
 
 The Workdown result is an additional discovery route, not a replacement for
 Jira Search or evidence that Rovo Chat can answer questions from this content.
@@ -116,4 +118,5 @@ standalone-document support, or cross-site delivery.
 See the [verification record](../../specs/evidence/publication.md)
 for the implementation evidence and remaining checks.
 
+[bug-viewer]: inspect-a-received-bug-workdown.md
 [connector-setup]: set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site

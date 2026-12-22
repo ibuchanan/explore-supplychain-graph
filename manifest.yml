@@ -114,6 +114,13 @@ modules:
           type: number
           required: false
           description: Optional maximum candidate events, 1 to 20. Omit to use the default.
+  jira:globalPage:
+    - key: received-workdown
+      title: Received Workdown
+      resource: received-workdown
+      render: native
+      resolver:
+        function: received-bug-resolver
   jira:adminPage:
     - key: workdown-logs
       title: Workdown admin
@@ -198,6 +205,8 @@ modules:
       handler: logging/log-resolver.handler
     - key: bug-sharing-resolver
       handler: exchange/bug-sharing-resolver.handler
+    - key: received-bug-resolver
+      handler: exchange/received-workdown-resolver.handler
     - key: retry
       handler: retry-trigger.onRetry
     - key: jira-change
@@ -217,6 +226,8 @@ resources:
     path: src/frontend/index.tsx
   - key: bug-sharing-settings
     path: src/frontend/bug-sharing-settings.tsx
+  - key: received-workdown
+    path: src/frontend/received-workdown.tsx
 permissions:
   scopes:
     storage:app: {}

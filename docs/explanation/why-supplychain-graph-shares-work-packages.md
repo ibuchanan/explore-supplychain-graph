@@ -1,111 +1,140 @@
-# Why Supplychain Graph shares work packages, not Jira projects
+# How Supplychain Graph supports cross-site Bug traceability
 
-<!-- cspell:words Supplychain supplychain Workdown Frontmatter Rovo -->
+<!-- cspell:words Supplychain Workdown Frontmatter Rovo Xray -->
 
-Two companies can be accountable for the same delivery without working in the
-same Jira site. A manufacturer and a supplier might need to agree on a component
-interface before either commits to building it. Each team needs enough context
-from the other to act, but neither needs the other's entire backlog, workflow, or
-access model. Supplychain Graph explores whether sharing an approved work
-package is enough to coordinate that work.
+Imagine a supplier's test on **Green** finds a defect that could block a
+manufacturer's integration gate on **Blue**. Green needs to keep the original
+Bug and its test evidence. Blue needs enough information to assess impact,
+assign follow-up, and tell Green what it found. Neither team needs to give the
+other access to its Jira projects.
 
-## Why exchange a document instead of synchronizing issues?
+Supplychain Graph gives Blue a **versioned, read-only copy of approved Bug
+context**. It lets Blue trace local follow-up to a specific Green Bug and
+received version. That is one part of [Test Traceability][requirements]. It
+is not an end-to-end Xray trace from requirement to test, run, defect, fix,
+and retest, and it is not proof of compliance.
 
-Email, spreadsheets, and manual exports are easy to start, but the recipient
-has to work out which copy is current and what changed. Field-by-field sync can
-be the right choice when both sides need to edit corresponding records. It also
-requires the two sides to agree on mappings, permissions, and what to do when
-workflows change or updates conflict. Consolidating both teams onto one site
-would avoid some sync problems but would change who operates the shared system.
+## Follow one Bug from Green to Blue
 
-Supplychain Graph takes a different approach: **share the context the partner
-needs, not the Jira state the source team uses to manage it.** For example, an
-Epic can carry the interface decision in its description, with an approved date
-and titles of relevant child work. The recipient can use that context to plan
-its own work without matching the source team's statuses, project hierarchy,
-or field IDs. In return for that independence, the recipient gets a read-only
-snapshot, not a way to update the source or a complete view of its progress.
+1. **Authorize the route.** The app is installed independently on both sites.
+   Two Site Admins approve a directional [Peer Connection][connection] from
+   Green to Blue. It authorizes delivery between those installations, not
+   access to Green Jira. The Destination's Teamwork Graph connector is a
+   separate, local binding that makes received content discoverable.
+2. **Choose what can leave Green.** A Green Project Admin opts an eligible
+   company-managed project into [Workdown Bug sharing][bug-sharing] for one
+   ready outgoing connection. Turning it on queues existing eligible Bugs;
+   subsequent Jira create and update events can refresh them. Background work
+   rechecks the enabling admin's authority and the Bug's eligibility. A Bug
+   with issue-level security, uncertain eligibility, or an incomplete required
+   read is not shared. This is a project-level decision, not approval of each
+   individual Bug as it arrives.
+3. **Send a versioned snapshot.** The [Bug profile][bug-profile] produces one
+   standalone Workdown document: Markdown with YAML Frontmatter. The app
+   sends it through the Exchange, and Blue retains the latest accepted
+   version. Changed Workdown advances the sequence; identical content does
+   not create a new version. The original issue remains on Green.
+4. **Publish and find it on Blue.** Blue publishes the retained Workdown to
+   Teamwork Graph, which makes the document eligible for discovery in Rovo
+   Search. New peer Bug publications use a Blue-local viewer link. The
+   [viewer][viewer] reads the latest retained copy under Blue permissions and
+   keeps **Open source issue on Green** separate. Existing results are not
+   backfilled just to change their links. The viewer path is locally tested;
+   live Search click-through remains a pilot check.
+5. **Decide and act on Blue.** A recipient can inspect the viewer or ask
+   [SCG Scout][scout] about a retained copy using the exact incoming connection
+   ID and document ARI. Blue can also configure an optional [Jira Automation
+webhook][automation] on the incoming connection. After graph acknowledgment,
+   the webhook sends `connection`, `document`, and `updateSequenceNumber`, not
+   the Bug body. A rule that needs the content reads Blue-local `document.get`
+   with separate authentication. The rule, not Workdown, owns any local issue
+   creation, routing, field mapping, or duplicate handling.
 
-## Two decisions: which site can receive, and what it receives
+**Disclosure is a separate decision from delivery.** Source authorization
+controls what can leave Green. Once shared, the document is visible within
+Blue's workspace boundary; Green Jira permissions are not mirrored. The
+allowlist limits fields, not what people write in those fields. It does not
+redact sensitive descriptions. If only a narrower group on Blue may see the
+Bug, this design is not a fit. See the [disclosure][disclosure] and
+[visibility][visibility] decisions.
 
-One Forge app is installed independently on each site. A **Peer Connection**
-lets two Site Admins authorize delivery in one direction. Agreement from both
-sides does not grant two-way sharing: sending in reverse needs a separate
-Connection. The design has no shared customer-data store or central Forge Remote
-coordinator. Each installation keeps its own records and enforces its side of
-the relationship. See the [Peer Connection security decision][peer-security]
-for how the app binds trust to the selected installations.
+## What the Bug snapshot can and cannot trace
 
-A Source Project Admin then decides which Epic to share. An **Exchange** shares
-that Epic as one versioned **Workdown** document: Markdown with YAML Frontmatter
-and a fixed Jira disclosure profile. The profile includes selected Epic context
-and eligible direct-child title snapshots, not arbitrary fields, comments,
-attachments, or linked issues. If a required read cannot be completed, the app
-fails the candidate rather than sharing a partial result. The Destination
-neither approves each Epic separately nor needs to pair it with a local Epic.
-This keeps the agreement reusable without making every Source Epic shareable by
-default.
+| Traceability need                    | What the app provides today                                                                                                                                                                                                                                          |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Identify the original defect         | `source_id` is the stable Green Jira issue ARI and is also the receipt's `document` value. The current Jira key and browse URL are human-facing references, not the correlation key or a grant of access.                                                            |
+| Know which snapshot Blue used        | `connection` and `document` identify the received copy. The retained `updateSequenceNumber` identifies the version read; it can be newer than the notified or indexed version. The source modification time describes the Green Jira issue, not Blue's receipt time. |
+| Understand and triage the defect     | The snapshot carries title, description, source status, priority, and source modification time when present. Blue decides what source status or priority means for its own workflow. A source status of Done is not proof of a fix or a passing retest.              |
+| Preserve a link from local follow-up | A Blue-owned rule or recipient can record the receipt identifiers and processed sequence on local follow-up. The app does not create that follow-up or preserve a full archive of past versions; a later viewer read returns the latest retained copy.               |
+| Reconstruct test evidence            | The Bug does not carry assignee, comments, attachments, custom fields, or relationships to requirements, Xray test runs, execution evidence, or retests. Those links and evidence must be maintained separately.                                                     |
 
-**Source access checks and Destination visibility are different controls.**
-Source authority governs whether an Epic can be shared. At the Destination,
-Teamwork Graph does not replicate Source Jira permissions; the indexed document
-is unrestricted within the Destination workspace's access boundary. The field
-allowlist limits what leaves the Source but does not redact sensitive text in
-allowed fields. If the intended audience is narrower than the Destination
-workspace, this Explore design is not a fit. See the [visibility][visibility]
-and [disclosure][disclosure] decisions.
+For example, Blue could route the received Bug for integration triage and
+record which sequence triggered that action. If Blue reproduces the defect
+or verifies a fix, that result should go back to Green through an agreed
+handoff so Green can record it against the appropriate test evidence. Blue's
+internal assignment changes need not go back. The incoming connection does
+not write to the original Green Bug. A separate Blue → Green Peer Connection
+can share a separately eligible document, not patch the original issue or
+attach a test result to an Xray run.
 
-## What the receiving team can rely on
+## What each checkpoint proves
 
-Forge handles authorization, Exchange state, delivery, and local retention.
-Teamwork Graph makes retained content available for discovery through a local
-graph connector; Rovo Search is a way to find the resulting document, not a
-query against the Source Jira site. Keeping these roles separate makes it
-possible to tell where an update stopped:
+| Checkpoint               | Evidence and limits                                                                                                                                                                            |
+| ------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Retention**            | Blue accepted and stored a sequence. An authorized `document.get` can read it even if publication has not succeeded.                                                                           |
+| **Publication**          | Teamwork Graph acknowledged ingestion of that sequence. This does not prove that Search has indexed it.                                                                                        |
+| **Discovery and access** | A real Blue recipient can find the Document in Rovo Search and open it. Finding it and opening the Blue viewer are separate checks.                                                            |
+| **Local action**         | Automation run history and the actual Blue effect show what the rule did. Webhook HTTP success alone does not. Use the sequence actually read and design for duplicate or stale notifications. |
+| **Return of evidence**   | Green separately records the verification outcome against the relevant test or run. Nothing about receipt, indexing, or a Blue issue proves that this happened.                                |
 
-| Milestone        | What it establishes                                                                                                                                                                                                                        |
-| ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| **Retention**    | The Destination has accepted and stored a document sequence. An authorized Destination-local `document.get` can read the latest retained version without Source access.                                                                    |
-| **Publication**  | Teamwork Graph has acknowledged ingestion for that sequence. A retained update can be ahead of the published sequence.                                                                                                                     |
-| **Discovery**    | A recipient can find the published document in Search. A graph acknowledgment does not establish when it will appear. The result links to the Source Epic as provenance, not to a Destination viewer.                                      |
-| **Local action** | An optional Destination-owned Jira Automation rule can act on a Publication. A webhook response does not show that the rule ran or created anything. The app does not decide which project receives the work or write a Jira issue itself. |
+[Operational Logs][logs] help diagnose connection setup and publication
+stages, but they are not a receipt ledger and do not provide the Bug's document
+ARI and sequence. For those, use the viewer, the retained read, or captured
+webhook evidence as appropriate. Bounded retries help with transient failures;
+there is no scheduled reconciliation. Turning off Bug sharing stops new work
+on that route but does not recall copies. Revocation and [withdrawal][withdrawal]
+can block access and clean up app-managed copies, but cannot take back exports
+or undo Automation effects.
 
-Only updates to the shared Epic trigger automatic refresh. Child-only changes
-can remain stale until the next Epic update or an explicit Exchange start.
-Bounded retries help with transient failures; they are not a delivery guarantee
-or a periodic reconciliation job. Revocation blocks access and new delivery on
-a side once recorded there; withdrawal of app-managed copies is separate. It
-cannot recall exports or undo completed Automation actions. See the
-[withdrawal design][withdrawal] for what cleanup status actually means.
+## How the other features fit
 
-## What Explore has and hasn't shown
+- **Epic sharing** answers a broader planning question: a Project Admin
+  explicitly shares one Epic with selected direct-child context. It is not a
+  prerequisite for a Bug to cross sites. Epic Search links still lead to the
+  source Epic, and child-only edits do not trigger Epic refresh.
+- **Standalone exports** let a caller preview eligible Jira Workdown without
+  sending anything. The Test, Test Set, Test Plan, and Test Execution profiles
+  are [export-only][test-profiles]; they do not carry Xray-specific records,
+  traverse traceability relationships, or join the sharing pipeline.
+- **Setup and diagnostic tools** serve different roles. Workdown admin manages
+  connections and exposes local logs; Scout can guide setup or read authorized
+  local information. Neither tool replaces the recipient view, runs Blue's
+  rule, or establishes a test trace between sites.
 
-The original design explored one Source Epic paired with a receiving Epic and
-presented in a panel. Explore tests a different choice: can a reusable,
-one-way Connection and a searchable Workdown give the recipient enough context
-without a paired Epic or a shared workflow? The [package specs][spec]
-and repository decisions describe this implementation; the earlier design is
-useful for understanding how the question changed, not for setting up the app.
+This explains the choice of a document over issue synchronization. A shared
+snapshot lets each team keep its Jira workflow and authority while agreeing
+on the defect and version under discussion. Full synchronization might suit
+teams that require corresponding editable issues, but it would also require
+field mappings, permission rules, and conflict handling. Workdown deliberately
+leaves those decisions with the teams.
 
-- **Observed on one development installation:** loopback Publication and manual
-  Rovo Search discovery. This shows the local publication path, not delivery to
-  another company.
-- **Implemented, not verified end to end:** authenticated peer delivery, off by
-  default, and the optional Destination Automation webhook. Local tests do not
-  establish live two-site transfer, rule execution, or story creation.
-- **Still to learn:** whether the package is useful without full sync; whether
-  both sides accept the audience, onboarding effort, and failure handling; and
-  whether the workflow saves enough manual reconciliation to repeat it. One
-  successful transfer would not establish production support or readiness.
+[Development evidence][verification] covers loopback Publication and manual
+Epic discovery. Local tests exercise the peer Bug delivery and viewer paths,
+not the entire live workflow. Use the [two-site pilot][pilot] to verify what
+Blue can actually find, read, and act on. Evaluate the separate return of
+test evidence before making any claim about end-to-end traceability.
 
-Use the [verification record][verification] for the evidence and its limits,
-or the [acceptance checklist][acceptance] to evaluate those questions in an
-approved session.
-
-[peer-security]: ../../specs/adr/0003-directional-peer-connection-security.md
-[visibility]: ../../specs/adr/0001-unrestricted-destination-visibility.md
+[requirements]: ../../specs/test-traceability.md
+[connection]: ../../specs/peer-connection.md
+[bug-sharing]: ../../specs/UI_SPEC.md
+[bug-profile]: ../../specs/workdown-spec.md#jira-bug-profile
+[viewer]: ../how-to/inspect-a-received-bug-workdown.md
+[scout]: ../how-to/get-started-with-scg-scout.md#read-received-workdown
+[automation]: ../how-to/configure-a-destination-automation-webhook.md
 [disclosure]: ../../specs/adr/0002-workdown-disclosure-boundary.md
+[visibility]: ../../specs/adr/0001-unrestricted-destination-visibility.md
+[logs]: ../../specs/logging.md
 [withdrawal]: ../../specs/exchange.md#withdrawal
-[spec]: ../../specs/README.md
+[test-profiles]: ../../specs/workdown-spec.md#jira-test-work-item-profiles
 [verification]: ../../specs/evidence/publication.md
-[acceptance]: ../how-to/evaluate-a-shared-workdown-artifact.md
+[pilot]: ../how-to/evaluate-a-two-site-workdown-pilot.md

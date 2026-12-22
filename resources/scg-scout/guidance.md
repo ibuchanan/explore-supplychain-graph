@@ -26,11 +26,12 @@ Guide paths for **Read Documentation**:
 - Scout access: `docs/how-to/get-started-with-scg-scout.md`
 - Connections, connector, and setup errors: `docs/how-to/set-up-a-workdown-connection.md`
 - Search and freshness: `docs/how-to/find-a-published-workdown-in-rovo-search.md`
+- Inspect a received Bug: `docs/how-to/inspect-a-received-bug-workdown.md`
 - Automation: `docs/how-to/configure-a-destination-automation-webhook.md`
 - Sharing tutorial (operator-assisted): `docs/tutorials/publish-your-first-workdown.md`
 - Pilot: `docs/how-to/evaluate-a-two-site-workdown-pilot.md`
 - Artifact checks: `docs/how-to/evaluate-a-shared-workdown-artifact.md`
-- Concepts and disclosure: `docs/explanation/why-supplychain-graph-shares-work-packages.md`
+- Bug traceability and disclosure: `docs/explanation/why-supplychain-graph-shares-work-packages.md`
 
 ## Action examples
 

@@ -31,6 +31,10 @@ with `connection` and `document`; the webhook token does not authorize that
 read. Use the actual sequence returned by the read, which may be newer than
 the notification. Workdown does not guarantee exactly-once rule effects.
 
+To inspect a received Bug's fields and compare the latest retained sequence
+with a webhook receipt, use the [Destination viewer][bug-viewer]. The viewer
+is for people; the rule still needs a separately authenticated content read.
+
 Revoking the incoming Peer Connection stops new webhook notifications and
 removes its stored URL and token from Workdown. If Forge logs show
 `workdown.automation.retirement` with `outcome: failed`, call
@@ -43,4 +47,5 @@ For pilot verification, use the [two-site checklist][pilot]. Record matching
 Automation execution evidence and local effects separately from HTTP success.
 Do not record URLs, tokens, or unapproved content.
 
+[bug-viewer]: inspect-a-received-bug-workdown.md
 [pilot]: evaluate-a-two-site-workdown-pilot.md

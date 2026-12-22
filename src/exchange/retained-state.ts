@@ -26,7 +26,11 @@ export type RetainedProgress = {
   document: string;
   updateSequenceNumber: number;
   publishedSequence?: number;
-  graphProjection?: { connector: string; sequence: number };
+  graphProjection?: {
+    connector: string;
+    sequence: number;
+    receivedBugViewer?: true;
+  };
   notificationPending?: boolean;
 };
 export type RetainedDocument = RetainedProgress & { workdown: string };

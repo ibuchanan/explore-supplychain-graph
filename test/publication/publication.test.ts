@@ -23,6 +23,56 @@ const binding = {
   cloudId: "00000000-0000-4000-8000-000000000001",
   connection: "development-loopback",
 };
+it("links only new peer Bugs to the recipient viewer without changing Workdown bytes", async () => {
+  const peer = {
+    ...binding,
+    connection: "00000000-0000-4000-8000-000000000003",
+  };
+  const bug = {
+    ...record,
+    workdown: workdown.replace('work_type: "Epic"', 'work_type: "Bug"'),
+  };
+  const receivedBugUrl = vi.fn(
+    async () => "https://blue.example.com/jira/apps/app/env",
+  );
+  const setObjects = vi.fn(async () => ({ success: false }));
+  const deps = { connectionId: async () => "connector", setObjects };
+  const ingest = createGraphPublisher({ ...deps, receivedBugUrl });
+  await ingest(bug, peer);
+  expect(receivedBugUrl).toHaveBeenCalledWith(peer, bug.document);
+  expect(setObjects).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      objects: [
+        expect.objectContaining({
+          url: "https://blue.example.com/jira/apps/app/env",
+          "atlassian:document": expect.objectContaining({
+            content: { mimeType: "text/plain", text: bug.workdown },
+          }),
+        }),
+      ],
+    }),
+  );
+  const sourceUrl = expect.stringContaining("/browse/");
+  for (const [candidate, target] of [
+    [record, peer],
+    [bug, binding],
+  ] as const) {
+    await ingest(candidate, target);
+    expect(setObjects).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        objects: [expect.objectContaining({ url: sourceUrl })],
+      }),
+    );
+  }
+  await createGraphPublisher(deps)(bug, peer);
+  expect(setObjects).toHaveBeenLastCalledWith(
+    expect.objectContaining({
+      objects: [expect.objectContaining({ url: sourceUrl })],
+    }),
+  );
+  expect(receivedBugUrl).toHaveBeenCalledTimes(1);
+});
+
 it("reports bounded ingestion outcomes without content, identities or raw SDK errors", async () => {
   const outcomes: unknown[] = [];
   const deps = {

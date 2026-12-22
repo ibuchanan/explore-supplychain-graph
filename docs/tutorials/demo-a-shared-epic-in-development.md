@@ -33,7 +33,7 @@ as a cross-site test.
 - Matching retained and published sequences show app-recorded ingestion
   acknowledgment. They do not prove Search visibility, remote receipt, or
   useful recipient work.
-- Search links to the source Epic. There is no Workdown viewer; a recipient
+- In this Epic demo, the Search result opens the source Epic. A recipient
   without source access needs an authorized destination-local read.
 - Destination Automation is separate from the connector. A webhook receipt
   does not prove a rule ran or created useful work.

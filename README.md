@@ -25,7 +25,7 @@ It is not a complete cross-site supply-chain integration.
   using parent-description text, a Start date value, and included child-title
   words. See [what Search can do][search-guide] and the
   [verification record](specs/evidence/publication.md).
-- **Refresh policy:** only updates to the shared Epic itself trigger automatic
+- **Epic refresh policy:** only updates to the shared Epic itself trigger automatic
   republishing. Child creation, edits, deletion, and reparenting do not trigger
   refresh. Children are snapshots refreshed on the next Epic update or an
   explicit `exchange.start`; they may remain stale indefinitely otherwise.
@@ -37,9 +37,11 @@ It is not a complete cross-site supply-chain integration.
   acknowledged graph ingestion and does not run in loopback. Local tests do not
   establish live two-site delivery, live rule execution, or story creation.
   See [peer delivery][peer-delivery] and [Automation evidence][automation].
-- There is no scheduled refresh. The graph document link points to the source
-  Jira issue, not a destination-local viewer. An authorized recipient can read
-  the retained artifact through Destination-local `document.get`.
+- There is no scheduled refresh. Epic Search results open the source Jira
+  issue. New peer Bug publications link to the [received Bug viewer][bug-viewer]
+  on the Destination; live Search navigation remains to be verified. An
+  authorized recipient can also read the retained artifact through
+  Destination-local `document.get`.
 
 **Disclosure warning:** graph documents use destination-workspace visibility;
 source Jira permissions are not replicated. Use only content approved for that
@@ -108,8 +110,9 @@ through the disconnected connector.
 
 ## Documentation
 
-- [Why Supplychain Graph shares work packages][explanation]: the problem,
-  design trade-offs, trust boundaries, and what Explore has verified.
+- [How Supplychain Graph supports cross-site Bug traceability][explanation]:
+  follow a Bug from Source to Destination and see where test evidence and
+  feedback still need a separate handoff.
 - [Publish your first Workdown][first-workdown]: single-site tutorial from
   an approved Epic to retention, Publication, and Rovo Search.
 - [Demo flow][demo-runbook]: presenter runbook for the current
@@ -143,6 +146,7 @@ Apache License 2.0. See [LICENSE](LICENSE).
 [first-workdown]: docs/tutorials/publish-your-first-workdown.md
 [pilot-checklist]: docs/how-to/evaluate-a-two-site-workdown-pilot.md
 [search-guide]: docs/how-to/find-a-published-workdown-in-rovo-search.md
+[bug-viewer]: docs/how-to/inspect-a-received-bug-workdown.md
 [scout-setup]: docs/how-to/get-started-with-scg-scout.md
 [connector-setup]: docs/how-to/set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site
 [demo-runbook]: docs/tutorials/demo-a-shared-epic-in-development.md
