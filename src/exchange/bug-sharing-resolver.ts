@@ -1,9 +1,9 @@
 import { randomUUID } from "node:crypto";
-import api, { assumeTrustedRoute } from "@forge/api";
 import Resolver from "@forge/resolver";
 import { createWebDispatcher } from "@forge-ahead/rpc";
 import { authenticate, installation } from "../adapters/jira/jira";
 import { withJiraBudget } from "../adapters/jira/jira-budget";
+import { userJiraReader } from "../adapters/jira/jira-user-reader";
 import { bridgeAudit } from "../logging/audit";
 import { options } from "../rpc";
 
@@ -27,16 +27,7 @@ for (const method of ["bugSharing.get", "bugSharing.set"] as const) {
           typeof projectId !== "string"
         )
           return { ok: false, code: -32001 };
-        const verified = await authenticate(
-          (path, signal) =>
-            api
-              .asUser()
-              .requestJira(assumeTrustedRoute(`/rest/api/3/${path}`), {
-                headers: { Accept: "application/json" },
-                signal,
-              }),
-          site,
-        );
+        const verified = await authenticate(userJiraReader(), site);
         if (
           verified.kind !== "authenticated" ||
           verified.principal.accountId !== accountId

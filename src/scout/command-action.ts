@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import api, { assumeTrustedRoute, getAppContext } from "@forge/api";
+import { getAppContext } from "@forge/api";
 import { withLogContext } from "@forge-ahead/logging";
 import { createWebDispatcher } from "@forge-ahead/rpc";
 import {
@@ -9,6 +9,7 @@ import {
   readSourceJira,
 } from "../adapters/jira/jira";
 import { withJiraBudget } from "../adapters/jira/jira-budget";
+import { userJiraReader } from "../adapters/jira/jira-user-reader";
 import { commandErrors } from "../errors/command-errors";
 import { bridgeAudit } from "../logging/audit";
 import { logger } from "../logging/logging";
@@ -188,16 +189,7 @@ export async function runReadAction(
         let params = commandParams(payload, site.cloudId, method);
         if (!params) return deny(3, method);
         stage = "authentication";
-        const verified = await authenticate(
-          (path, signal) =>
-            api
-              .asUser()
-              .requestJira(assumeTrustedRoute(`/rest/api/3/${path}`), {
-                headers: { Accept: "application/json" },
-                signal,
-              }),
-          site,
-        );
+        const verified = await authenticate(userJiraReader(), site);
         if (
           verified.kind !== "authenticated" ||
           verified.principal.accountId !== accountId

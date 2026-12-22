@@ -1,10 +1,11 @@
 import { randomUUID } from "node:crypto";
-import api, { assumeTrustedRoute, getAppContext, webTrigger } from "@forge/api";
+import { getAppContext, webTrigger } from "@forge/api";
 import Resolver from "@forge/resolver";
 import { withLogContext } from "@forge-ahead/logging";
 import { createWebDispatcher } from "@forge-ahead/rpc";
 import { authenticateAdmin, installation } from "../adapters/jira/jira";
 import { withJiraBudget } from "../adapters/jira/jira-budget";
+import { userJiraReader } from "../adapters/jira/jira-user-reader";
 import {
   peerEndpointHostname,
   peerEndpointIssue,
@@ -124,16 +125,7 @@ for (const method of [
               return { ok: false, code: -32001 };
             }
             inspectionStage = "jira-admin-check";
-            const verified = await authenticateAdmin(
-              (path, signal) =>
-                api
-                  .asUser()
-                  .requestJira(assumeTrustedRoute(`/rest/api/3/${path}`), {
-                    headers: { Accept: "application/json" },
-                    signal,
-                  }),
-              site,
-            );
+            const verified = await authenticateAdmin(userJiraReader(), site);
             if (
               verified.kind !== "authenticated" ||
               verified.principal.accountId !== accountId
@@ -200,13 +192,7 @@ resolver.define<Commands["logs.list"]["params"]>(
           principal: {
             accountId,
             // Only business-owned Jira paths reach this reader; never browser URLs.
-            authorization: (path, signal) =>
-              api
-                .asUser()
-                .requestJira(assumeTrustedRoute(`/rest/api/3/${path}`), {
-                  headers: { Accept: "application/json" },
-                  signal,
-                }),
+            authorization: userJiraReader(),
           },
         });
         if (result.isOk()) return { ok: true, page: result.value };
