@@ -10,6 +10,7 @@ import {
   type SetupDetail,
 } from "../logging/logging";
 import type { Commands } from "../rpc/generated/contract";
+import { isDevelopment } from "../runtime-environment";
 import {
   openConnectionCursor,
   sealConnectionCursor,
@@ -84,7 +85,7 @@ function logPeerEndpointDiagnostic(
   issue: PeerEndpointIssue,
 ) {
   try {
-    if (getAppContext().environmentType !== "DEVELOPMENT") return;
+    if (!isDevelopment()) return;
 
     const returnedHostname = peerEndpointHostname(endpoint);
     // Bypass Workdown's Operational log capture. Never emit the routing token.

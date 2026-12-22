@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { getAppContext } from "@forge/api";
 import {
   createWebtrigger,
   type WebtriggerResponse,
@@ -19,6 +18,7 @@ import { audit } from "./logging/audit";
 import { observeInvocation, type ReturnedOutcome } from "./logging/invocation";
 import { withOperationalLogs } from "./logging/logging";
 import { completeDiscovery, options } from "./rpc";
+import { isDevelopment } from "./runtime-environment";
 import { exportRemediation } from "./workdown/export-remediation";
 
 const authenticatedHandle = createWebtrigger({
@@ -47,14 +47,6 @@ const adminHandle = createWebtrigger({
     };
   },
 });
-function isDevelopment(): boolean {
-  try {
-    return getAppContext().environmentType === "DEVELOPMENT";
-  } catch {
-    return false;
-  }
-}
-
 const authenticatedMethods = new Set<unknown>([
   "docs.read",
   "logs.list",

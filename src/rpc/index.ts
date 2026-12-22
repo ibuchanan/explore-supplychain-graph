@@ -1,4 +1,3 @@
-import { getAppContext } from "@forge/api";
 import {
   createWebDispatcher,
   type OpenRpcDocument,
@@ -22,6 +21,7 @@ import {
 } from "../peer-connection/connection-storage";
 import { webhookCommands } from "../publication/automation-webhook";
 import { documentConcurrencyKey, enqueueRetry } from "../retry-queue";
+import { environmentType } from "../runtime-environment";
 import { exportWorkdown, generateWorkdown } from "../workdown/workdown";
 import { validateWorkdown } from "../workdown/workdown-validation";
 import { readDocs } from "./docs";
@@ -32,13 +32,7 @@ import document from "./openrpc.json";
 export const exchange = createExchangeCommands({
   store: exchangeStore,
   remember: rememberExchange,
-  environment: () => {
-    try {
-      return getAppContext().environmentType;
-    } catch {
-      return "UNKNOWN";
-    }
-  },
+  environment: environmentType,
   generate: exportWorkdown,
   generateBug: (issue, projectId, context) =>
     generateWorkdown({ issue, profile: "jira-bug" }, context, projectId),

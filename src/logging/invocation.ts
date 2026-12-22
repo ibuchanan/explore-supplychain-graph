@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { performance } from "node:perf_hooks";
-import { getAppContext } from "@forge/api";
 import { withLogContext } from "@forge-ahead/logging";
+import { environmentType } from "../runtime-environment";
 import { logger } from "./logging";
 
 type Entrypoint = "webtrigger" | "retry";
@@ -22,12 +22,8 @@ const terminal = {
 } as const;
 
 function richDiagnosticsEnabled(): boolean {
-  try {
-    const environment = getAppContext().environmentType;
-    return environment === "DEVELOPMENT" || environment === "STAGING";
-  } catch {
-    return false;
-  }
+  const environment = environmentType();
+  return environment === "DEVELOPMENT" || environment === "STAGING";
 }
 
 // Fixed runtime labels, not arbitrary Error.name, message, cause or stack.
