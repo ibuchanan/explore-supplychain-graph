@@ -1,7 +1,14 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import { Filter, FilterConditions, kvs } from "@forge/kvs";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { graphExternalId } from "../publication/publication";
+import { baseKey, entity, entityName, type Stored } from "./exchange-entity";
+import {
+  decodeChunks,
+  encodeChunks,
+  retainedMetadata,
+  storedPublication,
+} from "./retained-metadata";
 import {
   type Binding,
   type ExchangeStore,
@@ -287,94 +294,7 @@ export async function saveDeliveryReceipt(
     .execute();
 }
 
-type Stored = {
-  version: string;
-  publication?: string;
-  revision?: string;
-  payload: unknown;
-};
-const publicationVersion = (sequence?: number, pending?: boolean) =>
-  JSON.stringify([sequence ?? null, pending ?? null]);
-const storedPublication = (sequence?: number, pending?: boolean) =>
-  sequence === undefined && pending === undefined
-    ? undefined
-    : publicationVersion(sequence, pending);
-const entityName = "exchange-document";
-const baseKey = (key: string) => createHash("sha256").update(key).digest("hex");
-const entity = () => kvs.entity<Stored>(entityName);
-
 const snapshotFields = ["version", "publication", "revision"] as const;
-const optionalMetadata = [
-  "publishedSequence",
-  "graphProjection",
-  "notificationPending",
-  "delivery",
-  "ingestion",
-  "notification",
-  "peerDelivery",
-] as const;
-
-function decodeChunks(
-  chunks: (Stored | undefined)[],
-  version: string,
-): Buffer[] {
-  return chunks.map((chunk) => {
-    if (
-      !chunk ||
-      chunk.version !== version ||
-      typeof chunk.payload !== "string"
-    )
-      throw new Error("Inconsistent retained document");
-    return Buffer.from(chunk.payload, "base64");
-  });
-}
-
-function retainedMetadata(row: Stored): Omit<RetainedDocument, "workdown"> {
-  const updateSequenceNumber = Number(row.version);
-  const { payload } = row;
-  if (
-    !Number.isSafeInteger(updateSequenceNumber) ||
-    updateSequenceNumber < 1 ||
-    !payload ||
-    typeof payload !== "object" ||
-    !("document" in payload) ||
-    typeof payload.document !== "string"
-  )
-    throw new Error("Invalid retained metadata");
-  const fields = payload as Record<string, unknown>;
-  const { publishedSequence, notificationPending } = fields;
-  const validSequence =
-    publishedSequence === undefined ||
-    (typeof publishedSequence === "number" &&
-      Number.isSafeInteger(publishedSequence) &&
-      publishedSequence >= 1 &&
-      publishedSequence <= updateSequenceNumber);
-  const validPending =
-    notificationPending === undefined ||
-    typeof notificationPending === "boolean";
-  if (
-    !validSequence ||
-    !validPending ||
-    (notificationPending === true && publishedSequence === undefined)
-  )
-    throw new Error("Invalid publication metadata");
-  const expectedPublication = storedPublication(
-    publishedSequence,
-    notificationPending,
-  );
-  if (row.publication !== expectedPublication)
-    throw new Error("Invalid publication metadata");
-  return {
-    document: payload.document,
-    updateSequenceNumber,
-    ...(row.revision ? { revision: row.revision } : {}),
-    ...Object.fromEntries(
-      optionalMetadata
-        .filter((name) => name in payload)
-        .map((name) => [name, fields[name]]),
-    ),
-  };
-}
 
 type PublicationGuard = NonNullable<
   Parameters<ExchangeStore["compareAndSet"]>[3]
@@ -412,16 +332,6 @@ function writeWasSuperseded(
     current.publishedSequence !== guard.sequence ||
     current.notificationPending !== guard.pending ||
     current.revision !== guard.revision
-  );
-}
-
-function encodeChunks(workdown: string | undefined) {
-  if (workdown === undefined)
-    throw new Error("Version change requires Workdown");
-  const bytes = Buffer.from(workdown, "utf8");
-  if (bytes.length > 262144) throw new Error("Document exceeds storage bound");
-  return [0, 1, 2, 3].map((i) =>
-    bytes.subarray(i * 65536, (i + 1) * 65536).toString("base64"),
   );
 }
 
