@@ -44,8 +44,11 @@ export const forgeKvs = (boundary: Boundary) => ({
     entity: boundary.entity,
     get: boundary.get,
     set: boundary.write,
+    delete: boundary.write,
     transact: boundary.write,
     query: boundary.write,
+    setSecret: boundary.write,
+    deleteSecret: boundary.write,
     getSecret: boundary.remote,
   },
 });
