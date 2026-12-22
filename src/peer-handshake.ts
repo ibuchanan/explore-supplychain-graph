@@ -9,7 +9,7 @@ import {
   receiveHandshake,
 } from "./peer-connection/handshake-inbound";
 import { localDescriptor, peerBinding } from "./peer-connection/peer-endpoint";
-import { notFound, unavailable } from "./peer-connection/peer-transport";
+import { notFound, unavailable } from "./peer-connection/peer-replies";
 import { decodeHeaders } from "./peer-connection/peer-wire";
 import { receiveRevocation } from "./peer-connection/revocation";
 

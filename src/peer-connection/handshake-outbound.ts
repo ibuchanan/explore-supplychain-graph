@@ -16,7 +16,7 @@ import {
 } from "./handshake-common";
 import { handshakeChannel } from "./peer-channel";
 import { peerDescriptor } from "./peer-endpoint";
-import { rejected } from "./peer-transport";
+import { rejected } from "./peer-replies";
 import { type Descriptor, digest, validKey } from "./peer-wire";
 
 const newSecret = () => randomBytes(32).toString("base64url");

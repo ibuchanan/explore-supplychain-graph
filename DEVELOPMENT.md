@@ -523,7 +523,7 @@ checks. Do not introduce an authentication bypass or test-only public Command.
   type-only imports.
 - `src/peer-connection/`: Peer Connection commands, storage, pagination, and
   wire protocol helpers: `handshake-outbound.ts` and `handshake-inbound.ts`
-  for setup, `revocation.ts` for teardown, and `peer-transport.ts` for signed
+  for setup, `revocation.ts` for teardown, and `peer-channel.ts` for signed
   requests and replies. `src/peer-handshake.ts` is only the web trigger router;
   `src/exchange/peer-delivery.ts` carries Workdown delivery.
 - `src/adapters/jira/`: caller-bound Jira access and the Jira event trigger.

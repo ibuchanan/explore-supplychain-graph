@@ -24,16 +24,12 @@ import {
   type SigningKeys,
 } from "./peer-channel";
 import { isForgeEndpoint, peerDescriptor } from "./peer-endpoint";
-import {
-  notFound,
-  rejected,
-  unavailable,
-  uniqueMembers,
-} from "./peer-transport";
+import { notFound, rejected, unavailable } from "./peer-replies";
 import {
   type Descriptor,
   type decodeHeaders,
   digest,
+  uniqueMembers,
   uuid,
   validKey,
 } from "./peer-wire";

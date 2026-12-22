@@ -13,15 +13,12 @@ import {
 } from "../peer-connection/connection-storage";
 import { deliveryChannel, peerParties } from "../peer-connection/peer-channel";
 import { localDescriptor, peerBinding } from "../peer-connection/peer-endpoint";
-import {
-  notFound,
-  rejected,
-  uniqueMembers,
-} from "../peer-connection/peer-transport";
+import { notFound, rejected } from "../peer-connection/peer-replies";
 import {
   type Descriptor,
   type decodeHeaders,
   digest,
+  uniqueMembers,
   validKey,
 } from "../peer-connection/peer-wire";
 import { retainedCandidate } from "../publication/destination";

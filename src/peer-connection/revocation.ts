@@ -15,7 +15,7 @@ import {
 } from "./connection-storage";
 import { peerParties, revocationChannel } from "./peer-channel";
 import { type Binding, localDescriptor, peerBinding } from "./peer-endpoint";
-import { notFound, rejected } from "./peer-transport";
+import { notFound, rejected } from "./peer-replies";
 import {
   type Descriptor,
   type decodeHeaders,
