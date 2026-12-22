@@ -11,44 +11,58 @@ export type IngestionFailure = {
     | "unknown";
   retryAfter?: string;
 };
+type FailureKind = IngestionFailure["kind"];
+const failureKinds: readonly FailureKind[] = [
+  "authorization",
+  "validation",
+  "rate-limited",
+  "unavailable",
+  "timeout",
+  "unknown",
+];
+const statusKinds = new Map<unknown, FailureKind>([
+  [401, "authorization"],
+  [403, "authorization"],
+  [400, "validation"],
+  [404, "validation"],
+  [422, "validation"],
+  [429, "rate-limited"],
+]);
+
+function failureKind(value: Record<string, unknown>): FailureKind {
+  const explicit = failureKinds.find((kind) => kind === value["kind"]);
+  if (explicit) return explicit;
+  const status = value["status"];
+  const fromStatus = statusKinds.get(status);
+  if (fromStatus) return fromStatus;
+  if (typeof status === "number" && status >= 500 && status <= 599)
+    return "unavailable";
+  return value["name"] === "TimeoutError" || value["name"] === "AbortError"
+    ? "timeout"
+    : "unknown";
+}
+
+// A headers member, when present, replaces any top-level retryAfter field.
+function retryAfterOf(value: Record<string, unknown>): unknown {
+  const headers = value["headers"];
+  if (!headers || typeof headers !== "object") return value["retryAfter"];
+  if ("get" in headers && typeof headers.get === "function")
+    return headers.get("Retry-After");
+  return Object.entries(headers).find(
+    ([key]) => key.toLowerCase() === "retry-after",
+  )?.[1];
+}
+
 export function classifyFailure(error: unknown): IngestionFailure {
   const value =
     error && typeof error === "object"
       ? (error as Record<string, unknown>)
       : {};
-  const status = value["status"];
-  const categories = [
-    "authorization",
-    "validation",
-    "rate-limited",
-    "unavailable",
-    "timeout",
-    "unknown",
-  ] as const;
-  const kind =
-    categories.find((kind) => kind === value["kind"]) ??
-    (status === 401 || status === 403
-      ? "authorization"
-      : status === 400 || status === 404 || status === 422
-        ? "validation"
-        : status === 429
-          ? "rate-limited"
-          : typeof status === "number" && status >= 500 && status <= 599
-            ? "unavailable"
-            : value["name"] === "TimeoutError" || value["name"] === "AbortError"
-              ? "timeout"
-              : "unknown");
-  const headers = value["headers"];
-  let retryAfter: unknown = value["retryAfter"];
-  if (headers && typeof headers === "object") {
-    if ("get" in headers && typeof headers.get === "function")
-      retryAfter = headers.get("Retry-After");
-    else
-      retryAfter = Object.entries(headers).find(
-        ([key]) => key.toLowerCase() === "retry-after",
-      )?.[1];
-  }
-  return { kind, ...(typeof retryAfter === "string" ? { retryAfter } : {}) };
+  const retryAfter = retryAfterOf(value);
+  return {
+    kind: failureKind(value),
+    ...(typeof retryAfter === "string" ? { retryAfter } : {}),
+  };
 }
 
 export type Stage = "delivery" | "ingestion" | "notification";
@@ -95,11 +109,7 @@ export function failureStatus(
   now: number,
   random: number,
 ): StageStatus {
-  const value =
-    error && typeof error === "object"
-      ? (error as Record<string, unknown>)
-      : {};
-  const { kind, retryAfter: raw } = classifyFailure(value);
+  const { kind, retryAfter: raw } = classifyFailure(error);
   let provider = 0;
   if (typeof raw === "string") {
     const header = raw.trim();
