@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   destination,
   endpoint,
@@ -78,120 +78,209 @@ it("reads retained Workdown locally on an enabled incoming Peer Connection", asy
   expect(forge.peerFetch).not.toHaveBeenCalled();
 });
 
-async function signedPeerPublication(webhook: string) {
-  vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-03T15:22:32.000Z"));
-  try {
-    jiraAdmin(false);
-    peerState.localCloud = destination.cloudId;
-    const connection = "77777777-7777-4777-8777-777777777777";
-    const document = transferDocument;
-    const workdown = transferWorkdown();
-    const path = "/public/synthetic-destination";
-    peerState.destinationInstallation = "88888888-8888-4888-8888-888888888888";
-    const storage = new Map<string, unknown>();
-    storage.set(connection, {
-      revision: "current",
-      payload: {
-        record: {
-          connectionId: connection,
-          direction: "incoming",
-          state: "active",
-          readiness: "confirmed",
-          credentialGeneration: 1,
-          peer: {
-            cloudId: sourceCloud,
-            environmentId: "33333333-3333-4333-8333-333333333333",
-            installationId: "66666666-6666-4666-8666-666666666666",
-          },
-          peerEndpoint:
-            "https://66666666-6666-4666-8666-666666666666.webtrigger.atlassian.app/public/synthetic-source",
+const publicationNow = Date.parse("2026-12-03T15:22:32.000Z");
+const peerPath = "/public/synthetic-destination";
+const siteContext = () => ({
+  installContext: `ari:cloud:jira::site/${peerState.localCloud}`,
+});
+const setClock = (at: number) => vi.spyOn(Date, "now").mockReturnValue(at);
+const restoreClock = () => vi.spyOn(Date, "now").mockRestore();
+
+// Destination-side fixture: an active incoming Connection from the Source,
+// with in-memory storage and secrets, optionally with a webhook configured.
+async function givenIncomingPeer(webhook: "unconfigured" | "configured") {
+  setClock(publicationNow);
+  jiraAdmin(false);
+  peerState.localCloud = destination.cloudId;
+  const connection = "77777777-7777-4777-8777-777777777777";
+  const document = transferDocument;
+  const workdown = transferWorkdown();
+  peerState.destinationInstallation = "88888888-8888-4888-8888-888888888888";
+  const storage = new Map<string, unknown>();
+  storage.set(connection, {
+    revision: "current",
+    payload: {
+      record: {
+        connectionId: connection,
+        direction: "incoming",
+        state: "active",
+        readiness: "confirmed",
+        credentialGeneration: 1,
+        peer: {
+          cloudId: sourceCloud,
+          environmentId: "33333333-3333-4333-8333-333333333333",
+          installationId: "66666666-6666-4666-8666-666666666666",
         },
+        peerEndpoint:
+          "https://66666666-6666-4666-8666-666666666666.webtrigger.atlassian.app/public/synthetic-source",
       },
-    });
-    forge.getUrl.mockResolvedValue(
-      `https://88888888-8888-4888-8888-888888888888.webtrigger.atlassian.app${path}`,
-    );
-    const secrets = new Map<string, unknown>();
-    forge.getSecret.mockImplementation(
-      async (key) =>
-        secrets.get(key) ??
-        (key.endsWith(":operational")
-          ? Buffer.alloc(32, 1).toString("base64url")
-          : undefined),
-    );
-    forge.setSecret.mockImplementation(async (key, value) => {
-      secrets.set(key, value);
-    });
-    forge.deleteSecret.mockImplementation(async (key) => {
-      secrets.delete(key);
-    });
-    forge.readEntity.mockImplementation(async (key) => storage.get(key));
-    forge.transact.mockImplementation(() => {
-      const writes = new Map<string, unknown>();
-      const tx = {
-        check: () => tx,
-        set: (key: string, value: unknown) => {
-          writes.set(key, value);
-          return tx;
-        },
-        execute: async () => {
-          for (const [key, value] of writes) storage.set(key, value);
-        },
-      };
-      return tx;
-    });
-    const configure = async (
-      configuration: typeof webhookConfiguration | null,
-    ) => {
-      jiraAdmin();
-      try {
-        expect(
-          JSON.parse(
-            (await rpc("webhooks.set", { connection, configuration })).body,
-          ).result,
-        ).toEqual({ connection, configured: configuration !== null });
-      } finally {
-        jiraAdmin(false);
-      }
+    },
+  });
+  forge.getUrl.mockResolvedValue(
+    `https://88888888-8888-4888-8888-888888888888.webtrigger.atlassian.app${peerPath}`,
+  );
+  const secrets = new Map<string, unknown>();
+  forge.getSecret.mockImplementation(
+    async (key) =>
+      secrets.get(key) ??
+      (key.endsWith(":operational")
+        ? Buffer.alloc(32, 1).toString("base64url")
+        : undefined),
+  );
+  forge.setSecret.mockImplementation(async (key, value) => {
+    secrets.set(key, value);
+  });
+  forge.deleteSecret.mockImplementation(async (key) => {
+    secrets.delete(key);
+  });
+  forge.readEntity.mockImplementation(async (key) => storage.get(key));
+  forge.transact.mockImplementation(() => {
+    const writes = new Map<string, unknown>();
+    const tx = {
+      check: () => tx,
+      set: (key: string, value: unknown) => {
+        writes.set(key, value);
+        return tx;
+      },
+      execute: async () => {
+        for (const [key, value] of writes) storage.set(key, value);
+      },
     };
-    if (webhook !== "unconfigured") {
-      vi.mocked(Date.now).mockRestore();
-      await configure(webhookConfiguration);
-      vi.spyOn(Date, "now").mockReturnValue(
-        Date.parse("2026-12-03T15:22:32.000Z"),
-      );
+    return tx;
+  });
+  // The critical configuration audit needs the real clock; restore the
+  // scenario clock afterward.
+  const configure = async (
+    configuration: typeof webhookConfiguration | null,
+    resumeAt: number,
+  ) => {
+    restoreClock();
+    jiraAdmin();
+    try {
+      expect(
+        JSON.parse(
+          (await rpc("webhooks.set", { connection, configuration })).body,
+        ).result,
+      ).toEqual({ connection, configured: configuration !== null });
+    } finally {
+      jiraAdmin(false);
+      setClock(resumeAt);
     }
+  };
+  if (webhook === "configured") {
+    await configure(webhookConfiguration, publicationNow);
     forge.peerFetch.mockResolvedValueOnce(
       new Response(null, { status: 429, headers: { "Retry-After": "60" } }),
     );
-    const response = await onPeer(
-      {
-        method: "POST",
-        path,
-        queryParameters: {},
-        headers: {
-          "Content-Type": ["application/json"],
-          "Workdown-Version": ["1"],
-          "Workdown-Connection-Id": [connection],
-          "Workdown-Generation": ["1"],
-          "Workdown-Operation-Id": ["11111111-1111-4111-8111-000000000046"],
-          "Workdown-Nonce": ["aaaaaaaa-aaaa-4aaa-8aaa-000000000046"],
-          "Workdown-Timestamp": ["2026-12-03T15:22:32.000Z"],
-          "Workdown-Signature": ["sw85rQxelPehlaqei6tZCMAXHJ3rFraGyAWnoWGlk8w"],
-        },
-        body: JSON.stringify({
-          operation: "deliver",
-          document,
-          updateSequenceNumber: 12,
-          workdown,
-        }),
+  }
+  return { connection, document, workdown, configure };
+}
+type IncomingPeer = Awaited<ReturnType<typeof givenIncomingPeer>>;
+
+const deliverSigned = ({ connection, document, workdown }: IncomingPeer) =>
+  onPeer(
+    {
+      method: "POST",
+      path: peerPath,
+      queryParameters: {},
+      headers: {
+        "Content-Type": ["application/json"],
+        "Workdown-Version": ["1"],
+        "Workdown-Connection-Id": [connection],
+        "Workdown-Generation": ["1"],
+        "Workdown-Operation-Id": ["11111111-1111-4111-8111-000000000046"],
+        "Workdown-Nonce": ["aaaaaaaa-aaaa-4aaa-8aaa-000000000046"],
+        "Workdown-Timestamp": ["2026-12-03T15:22:32.000Z"],
+        "Workdown-Signature": ["sw85rQxelPehlaqei6tZCMAXHJ3rFraGyAWnoWGlk8w"],
       },
-      { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
-    );
+      body: JSON.stringify({
+        operation: "deliver",
+        document,
+        updateSequenceNumber: 12,
+        workdown,
+      }),
+    },
+    siteContext(),
+  );
+
+const runRetry = (
+  { connection, document }: IncomingPeer,
+  stage: "ingestion" | "notification",
+  eventId: string,
+) =>
+  onRetry(
+    {
+      queueName: "workdown-retries",
+      jobId: "synthetic-job",
+      eventId,
+      body: { connection, document, sequence: 12, stage },
+    },
+    siteContext(),
+  );
+
+// Runs the queued ingestion with the Graph accepting the document.
+async function ingestAccepted(peer: IncomingPeer) {
+  forge.get.mockImplementation(async (key) =>
+    key === `workdown-graph:${peerState.localCloud}:development-loopback`
+      ? "synthetic-twg-connector"
+      : undefined,
+  );
+  forge.setObjects.mockResolvedValue({
+    success: true,
+    results: {
+      accepted: [
+        {
+          entityType: "atlassian:document",
+          entityId: { id: graphExternalId(peer.connection, peer.document) },
+        },
+      ],
+    },
+  });
+  await runRetry(peer, "ingestion", "synthetic-event");
+}
+
+const publicationStatus = async ({ connection, document }: IncomingPeer) =>
+  JSON.parse((await rpc("publication.status", { connection, document })).body)
+    .result;
+const notice = async (peer: IncomingPeer) =>
+  (await publicationStatus(peer)).notification;
+
+const assertWebhookPost = (
+  { connection, document }: IncomingPeer,
+  call: number,
+  config: typeof webhookConfiguration,
+) => {
+  const [url, init] = forge.peerFetch.mock.calls[call] ?? [];
+  expect(url).toBe(config.url);
+  expect(init).toMatchObject({ method: "POST", redirect: "manual" });
+  expect(new Headers(init.headers).get("X-Automation-Webhook-Token")).toBe(
+    config.webhookSecret,
+  );
+  expect(new Headers(init.headers).get("Content-Type")).toBe(
+    "application/json",
+  );
+  expect(JSON.parse(init.body)).toEqual({
+    connection,
+    document,
+    updateSequenceNumber: 12,
+  });
+};
+
+describe("a signed peer publication on the Destination", () => {
+  afterEach(restoreClock);
+
+  it("accepts the delivery, queues ingestion, and returns a signed receipt", async () => {
+    const peer = await givenIncomingPeer("unconfigured");
+    const response = await deliverSigned(peer);
     expect(response.statusCode).toBe(200);
     expect(forge.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
-        body: { connection, document, sequence: 12, stage: "ingestion" },
+        body: {
+          connection: peer.connection,
+          document: peer.document,
+          sequence: 12,
+          stage: "ingestion",
+        },
       }),
     );
     expect(response.headers?.["Workdown-Signature"]).toEqual([
@@ -199,126 +288,114 @@ async function signedPeerPublication(webhook: string) {
     ]);
     expect(JSON.parse(response.body ?? "null")).toEqual({
       outcome: "accepted",
-      document,
+      document: peer.document,
       updateSequenceNumber: 12,
     });
+  });
+
+  it("serves the delivered Workdown locally before ingestion", async () => {
+    const peer = await givenIncomingPeer("unconfigured");
+    await deliverSigned(peer);
+    const { connection, document, workdown } = peer;
     expect(
       JSON.parse((await rpc("document.get", { connection, document })).body)
         .result,
     ).toMatchObject({ workdown, updateSequenceNumber: 12, loopback: false });
-    const externalId = graphExternalId(connection, document);
-    forge.get.mockImplementation(async (key) =>
-      key === `workdown-graph:${peerState.localCloud}:development-loopback`
-        ? "synthetic-twg-connector"
-        : undefined,
-    );
-    forge.setObjects.mockResolvedValue({
-      success: true,
-      results: {
-        accepted: [
-          { entityType: "atlassian:document", entityId: { id: externalId } },
-        ],
-      },
-    });
-    await onRetry(
-      {
-        queueName: "workdown-retries",
-        jobId: "synthetic-job",
-        eventId: "synthetic-event",
-        body: { connection, document, sequence: 12, stage: "ingestion" },
-      },
-      { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
-    );
+  });
+
+  it("publishes the delivered document to the Graph and records the sequence", async () => {
+    const peer = await givenIncomingPeer("unconfigured");
+    await deliverSigned(peer);
+    await ingestAccepted(peer);
     expect(forge.setObjects).toHaveBeenCalledWith(
       expect.objectContaining({
         connectionId: "synthetic-twg-connector",
         objects: [
           expect.objectContaining({
-            id: externalId,
+            id: graphExternalId(peer.connection, peer.document),
             updateSequenceNumber: 12,
           }),
         ],
       }),
     );
-    expect(
-      JSON.parse(
-        (await rpc("publication.status", { connection, document })).body,
-      ).result,
-    ).toMatchObject({ loopback: false, publishedSequence: 12 });
-    const notice = async () =>
-      JSON.parse(
-        (await rpc("publication.status", { connection, document })).body,
-      ).result.notification;
-    if (webhook === "unconfigured") {
-      expect(await notice()).toMatchObject({ state: "disabled" });
-      expect(forge.peerFetch).not.toHaveBeenCalled();
-      return;
-    }
-    const payload = { connection, document, updateSequenceNumber: 12 };
-    const assertPost = (call: number, config: typeof webhookConfiguration) => {
-      const [url, init] = forge.peerFetch.mock.calls[call] ?? [];
-      expect(url).toBe(config.url);
-      expect(init).toMatchObject({ method: "POST", redirect: "manual" });
-      expect(new Headers(init.headers).get("X-Automation-Webhook-Token")).toBe(
-        config.webhookSecret,
-      );
-      expect(new Headers(init.headers).get("Content-Type")).toBe(
-        "application/json",
-      );
-      expect(JSON.parse(init.body)).toEqual(payload);
-    };
-    assertPost(0, webhookConfiguration);
-    expect(await notice()).toMatchObject({
+    expect(await publicationStatus(peer)).toMatchObject({
+      loopback: false,
+      publishedSequence: 12,
+    });
+  });
+
+  it("reports notification disabled and sends no webhook when none is configured", async () => {
+    const peer = await givenIncomingPeer("unconfigured");
+    await deliverSigned(peer);
+    await ingestAccepted(peer);
+    expect(await notice(peer)).toMatchObject({ state: "disabled" });
+    expect(forge.peerFetch).not.toHaveBeenCalled();
+  });
+
+  it("posts the configured webhook and schedules a retry after a rate limit", async () => {
+    const peer = await givenIncomingPeer("configured");
+    await deliverSigned(peer);
+    await ingestAccepted(peer);
+    assertWebhookPost(peer, 0, webhookConfiguration);
+    expect(await notice(peer)).toMatchObject({
       state: "retrying",
       lastFailure: "rate-limited",
     });
     expect(forge.enqueue).toHaveBeenCalledWith(
       expect.objectContaining({
-        body: { connection, document, sequence: 12, stage: "notification" },
+        body: {
+          connection: peer.connection,
+          document: peer.document,
+          sequence: 12,
+          stage: "notification",
+        },
         delayInSeconds: 60,
       }),
     );
-    const replacement = {
-      url: webhookConfiguration.url.replace(/2$/, "3"),
-      webhookSecret: "synthetic-replacement",
+  });
+
+  describe("when the webhook is reconfigured while a notification retries", () => {
+    async function rateLimited() {
+      const peer = await givenIncomingPeer("configured");
+      await deliverSigned(peer);
+      await ingestAccepted(peer);
+      return peer;
+    }
+    const retryAt = Date.parse("2026-12-03T15:23:32.000Z");
+    const retryNotification = async (peer: IncomingPeer) => {
+      forge.peerFetch.mockResolvedValueOnce(
+        new Response(null, { status: 204 }),
+      );
+      await runRetry(peer, "notification", "synthetic-retry");
     };
-    // Real time for the critical config audit, then move the retry clock forward.
-    vi.mocked(Date.now).mockRestore();
-    await configure(webhook === "remove" ? null : replacement);
-    vi.spyOn(Date, "now").mockReturnValue(
-      Date.parse("2026-12-03T15:23:32.000Z"),
-    );
-    forge.peerFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
-    await onRetry(
-      {
-        queueName: "workdown-retries",
-        jobId: "synthetic-job",
-        eventId: "synthetic-retry",
-        body: { connection, document, sequence: 12, stage: "notification" },
-      },
-      { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
-    );
-    expect(forge.setObjects).toHaveBeenCalledOnce();
-    if (webhook === "remove") {
-      expect(forge.peerFetch).toHaveBeenCalledOnce();
-      expect(await notice()).toMatchObject({ state: "disabled" });
-    } else {
+
+    it("sends the retry to the replacement webhook and succeeds", async () => {
+      const peer = await rateLimited();
+      const replacement = {
+        url: webhookConfiguration.url.replace(/2$/, "3"),
+        webhookSecret: "synthetic-replacement",
+      };
+      await peer.configure(replacement, retryAt);
+      await retryNotification(peer);
+      expect(forge.setObjects).toHaveBeenCalledOnce();
       expect(forge.peerFetch).toHaveBeenCalledTimes(2);
-      assertPost(1, replacement);
-      expect(await notice()).toMatchObject({
+      assertWebhookPost(peer, 1, replacement);
+      expect(await notice(peer)).toMatchObject({
         state: "succeeded",
         lastSuccessfulSequence: 12,
       });
-    }
-  } finally {
-    vi.mocked(Date.now).mockRestore();
-  }
-}
+    });
 
-it.each(["unconfigured", "replace", "remove"])(
-  "publishes a signed peer update with webhook scenario: %s",
-  signedPeerPublication,
-);
+    it("sends nothing and reports disabled once the webhook is removed", async () => {
+      const peer = await rateLimited();
+      await peer.configure(null, retryAt);
+      await retryNotification(peer);
+      expect(forge.setObjects).toHaveBeenCalledOnce();
+      expect(forge.peerFetch).toHaveBeenCalledOnce();
+      expect(await notice(peer)).toMatchObject({ state: "disabled" });
+    });
+  });
+});
 
 async function deliverRetainedUpdate() {
   let dropped = false;
