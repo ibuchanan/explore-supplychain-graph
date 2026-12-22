@@ -10,6 +10,7 @@ import {
 } from "@testing-library/react";
 import type { MouseEventHandler, ReactNode } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Commands } from "../../src/rpc/generated/contract";
 
 type Cell = { key?: string; content: ReactNode; width?: number };
 const invoke = vi.fn();
@@ -209,6 +210,12 @@ const operationalEvent = {
   },
 };
 
+type LogPage = Commands["logs.list"]["result"];
+
+function logPage(page: Omit<LogPage, "order">): { ok: true; page: LogPage } {
+  return { ok: true, page: { ...page, order: "newest-first" } };
+}
+
 const publicationSummary =
   "workdown.publication · recorded · source: urn:workdown:operational";
 
@@ -226,27 +233,23 @@ describe("LogViewer", () => {
   });
 
   it("shows both Connection lifecycle outcomes in Audit with Connection details", async () => {
-    const events = ["completed", "invitation-created"].map((outcome) => ({
-      specversion: "1.0",
-      id: outcome,
-      source: "urn:workdown:audit",
-      type: `com.workdown.connection.${outcome}`,
-      time: "2026-11-23T16:30:00.000Z",
-      data: {
-        installationId: "install-1",
-        environment: "development",
-        connectionId: "11111111-1111-4111-8111-111111111111",
-        direction: "outgoing",
-      },
-    }));
-    invoke.mockResolvedValueOnce({
-      ok: true,
-      page: { kind: "operational", events: [], order: "newest-first" },
-    });
-    invoke.mockResolvedValueOnce({
-      ok: true,
-      page: { kind: "audit", events, order: "newest-first" },
-    });
+    const events = (["completed", "invitation-created"] as const).map(
+      (outcome): LogPage["events"][number] => ({
+        specversion: "1.0",
+        id: outcome,
+        source: "urn:workdown:audit",
+        type: `com.workdown.connection.${outcome}`,
+        time: "2026-11-23T16:30:00.000Z",
+        data: {
+          installationId: "install-1",
+          environment: "development",
+          connectionId: "11111111-1111-4111-8111-111111111111",
+          direction: "outgoing",
+        },
+      }),
+    );
+    invoke.mockResolvedValueOnce(logPage({ kind: "operational", events: [] }));
+    invoke.mockResolvedValueOnce(logPage({ kind: "audit", events }));
     const { LogViewer } = await import("../../src/frontend/log-viewer");
     render(<LogViewer />);
     await screen.findByText("No stored events found in this one-hour window");
@@ -268,14 +271,12 @@ describe("LogViewer", () => {
   });
 
   it("loads the fixed last-hour Operational page on open", async () => {
-    invoke.mockResolvedValue({
-      ok: true,
-      page: {
+    invoke.mockResolvedValue(
+      logPage({
         kind: "operational",
         events: [operationalEvent],
-        order: "newest-first",
-      },
-    });
+      }),
+    );
     const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     vi.setSystemTime(new Date("2026-11-23T16:45:00.000Z"));
@@ -320,23 +321,15 @@ describe("LogViewer", () => {
 
   it("distinguishes an empty candidate batch from an exhausted window and refreshes explicitly", async () => {
     invoke
-      .mockResolvedValueOnce({
-        ok: true,
-        page: {
+      .mockResolvedValueOnce(
+        logPage({
           kind: "operational",
           events: [],
-          order: "newest-first",
           nextCursor: "sparse",
-        },
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        page: { kind: "operational", events: [], order: "newest-first" },
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        page: { kind: "operational", events: [], order: "newest-first" },
-      });
+        }),
+      )
+      .mockResolvedValueOnce(logPage({ kind: "operational", events: [] }))
+      .mockResolvedValueOnce(logPage({ kind: "operational", events: [] }));
     const { LogViewer } = await import("../../src/frontend/log-viewer");
     render(<LogViewer />);
     await screen.findByText(
@@ -359,24 +352,20 @@ describe("LogViewer", () => {
 
   it("reports a sparse continuation even when earlier events remain visible", async () => {
     invoke
-      .mockResolvedValueOnce({
-        ok: true,
-        page: {
+      .mockResolvedValueOnce(
+        logPage({
           kind: "operational",
           events: [operationalEvent],
-          order: "newest-first",
           nextCursor: "a",
-        },
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        page: {
+        }),
+      )
+      .mockResolvedValueOnce(
+        logPage({
           kind: "operational",
           events: [],
-          order: "newest-first",
           nextCursor: "b",
-        },
-      });
+        }),
+      );
     const { LogViewer } = await import("../../src/frontend/log-viewer");
     render(<LogViewer />);
     fireEvent.click(await screen.findByRole("button", { name: "Load more" }));
@@ -392,14 +381,12 @@ describe("LogViewer", () => {
       ...operationalEvent,
       data: { ...operationalEvent.data, correlationId: "x".repeat(10_000) },
     };
-    invoke.mockResolvedValue({
-      ok: true,
-      page: {
+    invoke.mockResolvedValue(
+      logPage({
         kind: "operational",
         events: [event],
-        order: "newest-first",
-      },
-    });
+      }),
+    );
     const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);
@@ -458,18 +445,13 @@ describe("LogViewer", () => {
       },
     };
     invoke
-      .mockResolvedValueOnce({
-        ok: true,
-        page: {
+      .mockResolvedValueOnce(
+        logPage({
           kind: "operational",
           events: [operationalEvent],
-          order: "newest-first",
-        },
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        page: { kind: "audit", events: [auditEvent], order: "newest-first" },
-      });
+        }),
+      )
+      .mockResolvedValueOnce(logPage({ kind: "audit", events: [auditEvent] }));
     const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);
@@ -495,11 +477,9 @@ describe("LogViewer", () => {
   });
 
   it("leads with the operational event name and includes its failure reason", async () => {
-    invoke.mockResolvedValue({
-      ok: true,
-      page: {
+    invoke.mockResolvedValue(
+      logPage({
         kind: "operational",
-        order: "newest-first",
         events: [
           {
             ...operationalEvent,
@@ -515,8 +495,8 @@ describe("LogViewer", () => {
             },
           },
         ],
-      },
-    });
+      }),
+    );
     const { LogViewer } = await import("../../src/frontend/log-viewer");
     render(<LogViewer />);
     expect(
@@ -534,23 +514,19 @@ describe("LogViewer", () => {
       time: "2026-11-23T16:20:00.000Z",
     };
     invoke
-      .mockResolvedValueOnce({
-        ok: true,
-        page: {
+      .mockResolvedValueOnce(
+        logPage({
           kind: "operational",
           events: [operationalEvent],
           nextCursor: "cursor-1",
-          order: "newest-first",
-        },
-      })
-      .mockResolvedValueOnce({
-        ok: true,
-        page: {
+        }),
+      )
+      .mockResolvedValueOnce(
+        logPage({
           kind: "operational",
           events: [repeated, second],
-          order: "newest-first",
-        },
-      });
+        }),
+      );
     const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);
@@ -571,20 +547,15 @@ describe("LogViewer", () => {
 
   it("restarts the search after an invalid continuation", async () => {
     invoke
-      .mockResolvedValueOnce({
-        ok: true,
-        page: {
+      .mockResolvedValueOnce(
+        logPage({
           kind: "operational",
           events: [operationalEvent],
           nextCursor: "cursor-1",
-          order: "newest-first",
-        },
-      })
+        }),
+      )
       .mockResolvedValueOnce({ ok: false, error: "invalid-params" })
-      .mockResolvedValueOnce({
-        ok: true,
-        page: { kind: "operational", events: [], order: "newest-first" },
-      });
+      .mockResolvedValueOnce(logPage({ kind: "operational", events: [] }));
     const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);
@@ -617,22 +588,17 @@ describe("LogViewer", () => {
           resolveOperational = resolve;
         }),
       )
-      .mockResolvedValueOnce({
-        ok: true,
-        page: { kind: "audit", events: [], order: "newest-first" },
-      });
+      .mockResolvedValueOnce(logPage({ kind: "audit", events: [] }));
     const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);
     fireEvent.click(screen.getByRole("tab", { name: "Audit" }));
-    resolveOperational({
-      ok: true,
-      page: {
+    resolveOperational(
+      logPage({
         kind: "operational",
         events: [operationalEvent],
-        order: "newest-first",
-      },
-    });
+      }),
+    );
 
     await waitFor(() => expect(invoke).toHaveBeenCalledTimes(2));
     await waitFor(() =>
@@ -642,15 +608,13 @@ describe("LogViewer", () => {
 
   it("keeps rows on continuation unavailability but clears them on forbidden", async () => {
     invoke
-      .mockResolvedValueOnce({
-        ok: true,
-        page: {
+      .mockResolvedValueOnce(
+        logPage({
           kind: "operational",
           events: [operationalEvent],
           nextCursor: "cursor-1",
-          order: "newest-first",
-        },
-      })
+        }),
+      )
       .mockResolvedValueOnce({ ok: false, error: "logs-unavailable" })
       .mockResolvedValueOnce({ ok: false, error: "forbidden" });
     const { LogViewer } = await import("../../src/frontend/log-viewer");
