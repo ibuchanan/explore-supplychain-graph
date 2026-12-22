@@ -2,44 +2,21 @@ import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
-const boundary = vi.hoisted(() => ({
-  read: vi.fn(),
-  entity: vi.fn(),
-  get: vi.fn(),
-  publish: vi.fn(),
-  write: vi.fn(),
-  remote: vi.fn(),
-}));
-vi.mock("@forge/api", () => ({
-  default: {
-    asUser: () => ({ requestJira: boundary.read }),
-    asApp: boundary.remote,
-    fetch: boundary.remote,
-  },
-  assumeTrustedRoute: (path: string) => path,
-  getAppContext: () => ({
-    installationAri: { installationId: "test-installation" },
-    environmentAri: { environmentId: "test-environment" },
-  }),
-}));
-vi.mock("@forge/kvs", () => ({
-  kvs: {
-    entity: boundary.entity,
-    get: boundary.get,
-    set: boundary.write,
-    transact: boundary.write,
-    query: boundary.write,
-    getSecret: boundary.remote,
-  },
-}));
-vi.mock("@forge/events", () => ({
-  Queue: class {
-    push = boundary.write;
-  },
-}));
-vi.mock("@forge/teamwork-graph", () => ({
-  default: { ingest: boundary.remote },
-}));
+const boundary = await vi.hoisted(async () =>
+  (await import("../support/forge-boundary")).createBoundary(),
+);
+vi.mock("@forge/api", async () =>
+  (await import("../support/forge-boundary")).forgeApi(boundary),
+);
+vi.mock("@forge/kvs", async () =>
+  (await import("../support/forge-boundary")).forgeKvs(boundary),
+);
+vi.mock("@forge/events", async () =>
+  (await import("../support/forge-boundary")).forgeEvents(boundary),
+);
+vi.mock("@forge/teamwork-graph", async () =>
+  (await import("../support/forge-boundary")).forgeTeamworkGraph(boundary),
+);
 
 import { checkPublicationStatus } from "../../src/scout/publication-status-action";
 import { readReceivedWorkdown } from "../../src/scout/received-workdown-action";

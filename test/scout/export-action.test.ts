@@ -1,34 +1,21 @@
 import { readFileSync } from "node:fs";
 import { beforeEach, expect, it, vi } from "vitest";
 
-const boundary = vi.hoisted(() => ({
-  read: vi.fn(),
-  asApp: vi.fn(),
-  entity: vi.fn(),
-  publish: vi.fn(),
-  ingest: vi.fn(),
-  push: vi.fn(),
-}));
-vi.mock("@forge/api", () => ({
-  default: {
-    asUser: () => ({ requestJira: boundary.read }),
-    asApp: boundary.asApp,
-  },
-  assumeTrustedRoute: (path: string) => path,
-  getAppContext: () => ({
-    installationAri: { installationId: "test-installation" },
-    environmentAri: { environmentId: "test-environment" },
-  }),
-}));
-vi.mock("@forge/kvs", () => ({ kvs: { entity: boundary.entity } }));
-vi.mock("@forge/events", () => ({
-  Queue: class {
-    push = boundary.push;
-  },
-}));
-vi.mock("@forge/teamwork-graph", () => ({
-  default: { ingest: boundary.ingest },
-}));
+const boundary = await vi.hoisted(async () =>
+  (await import("../support/forge-boundary")).createBoundary(),
+);
+vi.mock("@forge/api", async () =>
+  (await import("../support/forge-boundary")).forgeApi(boundary),
+);
+vi.mock("@forge/kvs", async () =>
+  (await import("../support/forge-boundary")).forgeKvs(boundary),
+);
+vi.mock("@forge/events", async () =>
+  (await import("../support/forge-boundary")).forgeEvents(boundary),
+);
+vi.mock("@forge/teamwork-graph", async () =>
+  (await import("../support/forge-boundary")).forgeTeamworkGraph(boundary),
+);
 
 import { readDocumentation } from "../../src/scout/docs-action";
 import { previewWorkdown } from "../../src/scout/export-action";
@@ -156,7 +143,7 @@ it.each([401, 403, 404])(
         message: "Check the local Jira issue reference and your access to it.",
       },
     });
-    expect(boundary.asApp).not.toHaveBeenCalled();
+    expect(boundary.remote).not.toHaveBeenCalled();
   },
 );
 
@@ -443,9 +430,8 @@ it("infers a Bug profile from a local key without Exchange or Publication effect
     "workdown",
     expect.stringContaining(`ari:cloud:jira:${cloudId}:issue/10042`),
   );
-  expect(boundary.asApp).not.toHaveBeenCalled();
-  expect(boundary.ingest).not.toHaveBeenCalled();
-  expect(boundary.push).not.toHaveBeenCalled();
+  expect(boundary.remote).not.toHaveBeenCalled();
+  expect(boundary.write).not.toHaveBeenCalled();
   expect(
     boundary.entity.mock.calls.every(([name]) => name === "log-event"),
   ).toBe(true);
