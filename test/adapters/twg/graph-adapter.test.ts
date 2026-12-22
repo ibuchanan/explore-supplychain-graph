@@ -165,7 +165,9 @@ describe("onGraphConnectionChange", () => {
   });
 });
 
-it("restores an acknowledged Workdown unchanged without notifying again", async () => {
+// A Destination document already published and acknowledged through
+// `connector`, with its registration and retained chunks in storage.
+function givenAcknowledgedPublication() {
   const stored = new Map<string, unknown>();
   forge.get.mockImplementation(async (key) => stored.get(key));
   forge.set.mockImplementation(async (key, value) => {
@@ -233,6 +235,10 @@ it("restores an acknowledged Workdown unchanged without notifying again", async 
     },
   });
   stored.set(connectorKey, connector);
+}
+
+it("restores an acknowledged Workdown unchanged without notifying again", async () => {
+  givenAcknowledgedPublication();
   expect(await ingestWorkdown(record, binding)).toEqual(ok({ connector }));
   await onGraphConnectionChange(
     { action: "DELETED", connectionId: connector },
