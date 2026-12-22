@@ -32,18 +32,13 @@ modules:
       name: Export Workdown
       function: preview-workdown
       actionVerb: GET
-      description: Preview one eligible local Jira work item as Workdown using the caller's permissions. Does not store, share, or publish it.
+      description: Preview one eligible local Jira work item as Workdown using the caller's permissions. Jira metadata determines the profile. Does not store, share, or publish it.
       inputs:
-        profile:
-          title: Workdown profile
-          type: string
-          required: true
-          description: One supported profile, jira-epic, jira-bug, jira-test, jira-test-set, jira-test-plan, or jira-test-execution. Ask if the intended profile is unclear.
         issue:
           title: Source Jira issue
           type: string
           required: true
-          description: Explicit Jira issue key or ID on the current site. Ask for the key if only a link is supplied.
+          description: Jira issue key, ID, or canonical Jira issue URL on the current site. Pass the full URL when one is provided.
     - key: scout-exchange-status
       name: Check Exchange status
       function: check-exchange-status

@@ -56,6 +56,8 @@ it("provides a valid example for every Scout Action", () => {
     expect(Object.keys(examples[name]).sort()).toEqual(
       Object.keys(action.inputs).sort(),
     );
+    // The preview Action resolves its own input before Command validation.
+    if (method === "workdown.export") continue;
     const params =
       method === "logs.list"
         ? { ...examples[name], kind: "operational" }
@@ -68,23 +70,13 @@ it("provides a valid example for every Scout Action", () => {
   }
 });
 
-it("lists the exact OpenRPC export profile slugs", () => {
-  const guidance = packagedGuidance();
-  const contract = JSON.parse(readFileSync("src/rpc/openrpc.json", "utf8"));
-  const exportCommand = contract.methods.find(
-    (method: { name: string }) => method.name === "workdown.export",
-  );
-  const profiles = exportCommand.params.find(
-    (param: { name: string }) => param.name === "profile",
-  ).schema.enum;
-  const exportSection = guidance
+it("packages a preview example without a profile and preserves links for site verification", () => {
+  const exportSection = packagedGuidance()
     .split("### Export Workdown")[1]
     ?.split("### ")[0];
-  const documentedProfiles = Array.from(
-    exportSection?.matchAll(/`(jira-[a-z-]+)`/g) ?? [],
-    (match) => match[1],
-  );
-  expect(documentedProfiles.sort()).toEqual([...profiles].sort());
+  expect(exportSection).toContain('{ "issue": "DEMO-42" }');
+  expect(exportSection).not.toContain('"profile"');
+  expect(exportSection).toContain("Never strip a link down to its");
 });
 
 it("routes Exchange starts out of Chat for review of the exact disclosure", () => {
@@ -142,7 +134,6 @@ it("packages one SCG Scout with setup, sharing, and status starters", () => {
       function: "preview-workdown",
       actionVerb: "GET",
       inputs: {
-        profile: expect.objectContaining({ type: "string", required: true }),
         issue: expect.objectContaining({ type: "string", required: true }),
       },
     }),

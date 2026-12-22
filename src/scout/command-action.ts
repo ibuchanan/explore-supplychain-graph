@@ -2,12 +2,19 @@ import { randomUUID } from "node:crypto";
 import api, { assumeTrustedRoute, getAppContext } from "@forge/api";
 import { withLogContext } from "@forge-ahead/logging";
 import { createWebDispatcher } from "@forge-ahead/rpc";
-import { authenticate, installation } from "../adapters/jira/jira";
+import {
+  authenticate,
+  type CommandContext,
+  installation,
+  readSourceJira,
+} from "../adapters/jira/jira";
 import { withJiraBudget } from "../adapters/jira/jira-budget";
+import { commandErrors } from "../errors/command-errors";
 import { bridgeAudit } from "../logging/audit";
 import { logger } from "../logging/logging";
 import { options } from "../rpc";
 import type { Commands } from "../rpc/generated/contract";
+import { inferWorkdownProfile } from "../workdown/workdown";
 
 const dispatcher = createWebDispatcher(options, { requireAudit: true });
 
@@ -20,8 +27,48 @@ type ActionContext = {
   };
 };
 
+function installationGate(context: ActionContext, cloudId: string) {
+  const trusted = context.installation;
+  if (!trusted) return undefined;
+  if (
+    trusted.ari.installationId !==
+    getAppContext().installationAri.installationId
+  )
+    return 2;
+  // Match by cloud ID as well as the ARI string, which Forge may format differently.
+  if (
+    !trusted.contexts.some(
+      (entry) =>
+        entry.cloudId === cloudId ||
+        entry.toString() === context.installContext,
+    )
+  )
+    return 6;
+  return undefined;
+}
+
 const jiraDocumentAri =
   /^ari:cloud:jira:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:issue\/[0-9]+$/i;
+
+const issueReference = /^(?:[A-Z][A-Z0-9_]*-\d+|\d+)$/i;
+const issueLink = /^https:\/\/[^/\\?#\s@]+\/browse\/([A-Z][A-Z0-9_]*-\d+)$/i;
+
+async function localIssue(reference: unknown, context: CommandContext) {
+  if (typeof reference !== "string") return undefined;
+  const value = reference.trim();
+  if (issueReference.test(value)) return value;
+  const key = issueLink.exec(value)?.[1];
+  if (!key) return undefined;
+  try {
+    const response = await readSourceJira(context, "serverInfo");
+    if (!response.ok) return undefined;
+    const { baseUrl } = await response.json();
+    if (typeof baseUrl !== "string") return undefined;
+    return new URL(baseUrl).origin === new URL(value).origin ? key : undefined;
+  } catch {
+    return undefined;
+  }
+}
 
 function commandParams(payload: unknown, cloudId: string, method: string) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload))
@@ -67,6 +114,29 @@ function warnFailure(method: string, code: number, stage: string) {
   }
 }
 
+async function preparePreview(
+  params: Record<string, unknown>,
+  context: CommandContext,
+) {
+  const method = "workdown.export";
+  const issue =
+    Object.keys(params).length === 1
+      ? await localIssue(params["issue"], context)
+      : undefined;
+  if (!issue) {
+    warnFailure(method, -32602, "preview");
+    return { ok: false, code: -32602 } as const;
+  }
+  const profile = await inferWorkdownProfile(issue, context);
+  if ("error" in profile) {
+    if (profile.error === "forbidden") return deny(5, method);
+    const code = commandErrors[profile.error].code;
+    warnFailure(method, code, "preview");
+    return { ok: false, code } as const;
+  }
+  return { ok: true, params: { issue, profile: profile.value } } as const;
+}
+
 function success(method: string, result: unknown) {
   if (method === "docs.read") return { ok: true, text: result } as const;
   if (method === "workdown.export")
@@ -100,24 +170,10 @@ export async function runReadAction(
         const accountId = context.principal?.accountId;
         if (!site || typeof accountId !== "string" || !accountId.trim())
           return deny(1, method);
-        if (context.installation) {
-          if (
-            context.installation.ari.installationId !==
-            getAppContext().installationAri.installationId
-          )
-            return deny(2, method);
-          // Match by the typed cloudId as well as the ARI string, which Forge may format differently.
-          if (
-            !context.installation.contexts.some(
-              (entry) =>
-                entry.cloudId === site.cloudId ||
-                entry.toString() === context.installContext,
-            )
-          )
-            return deny(6, method);
-        }
+        const gate = installationGate(context, site.cloudId);
+        if (gate) return deny(gate, method);
         stage = "input";
-        const params = commandParams(payload, site.cloudId, method);
+        let params = commandParams(payload, site.cloudId, method);
         if (!params) return deny(3, method);
         stage = "authentication";
         const verified = await authenticate(
@@ -135,10 +191,20 @@ export async function runReadAction(
           verified.principal.accountId !== accountId
         )
           return deny(4, method);
+        const commandContext = {
+          installation: site,
+          principal: verified.principal,
+        };
+        if (method === "workdown.export") {
+          stage = "preview";
+          const preview = await preparePreview(params, commandContext);
+          if (!preview.ok) return preview;
+          params = preview.params;
+        }
         stage = "command";
         const result = await dispatcher.dispatch(
           { jsonrpc: "2.0", id: requestId, method, params },
-          { installation: site, principal: verified.principal },
+          commandContext,
           bridgeAudit(site, accountId),
         );
         if ("error" in result) {

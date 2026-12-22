@@ -138,7 +138,11 @@ search result as proof of delivery failure.
   Admin (`ADMINISTER`) check with the caller's session; Scout Actions never
   create, import, accept, or revoke an invitation. OpenRPC remains the binding
   business contract; Action metadata describes the chat-facing inputs rather
-  than redefining validation.
+  than redefining validation. For a fresh Workdown preview, Scout sends only
+  the issue reference. The Action checks a canonical `/browse/KEY` URL against
+  the caller's Jira site before any issue read, then selects the profile using
+  verified caller-scoped Jira type metadata. Explicit `workdown.export`
+  callers still supply their own profile.
 - Reuse the server-side Command dispatcher, validation, business authorization,
   Jira request budgeting, and governed audit/error behavior. Do not call the
   development-only HTTP endpoint or require credentials in the conversation.

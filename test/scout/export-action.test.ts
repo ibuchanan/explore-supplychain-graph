@@ -38,7 +38,7 @@ const context = {
   installContext: `ari:cloud:jira::site/${cloudId}`,
   principal: { accountId: "reader" },
 };
-const params = { profile: "jira-bug", issue: "DEMO-42" };
+const params = { issue: "DEMO-42" };
 const bug = {
   id: "10042",
   key: "DEMO-42",
@@ -93,6 +93,7 @@ it.each([
   null,
   [],
   {},
+  { ...params, profile: "jira-bug" },
   { ...params, profile: "unknown" },
   { ...params, issue: "" },
   { ...params, method: "exchange.start" },
@@ -228,8 +229,116 @@ it("accepts Forge page context without treating it as Command input or tenant au
   ).resolves.toEqual({ ok: false, code: -32001 });
 });
 
-it("previews an eligible work item through the Command without Exchange or Publication effects", async () => {
-  const result = await previewWorkdown(params, context);
+it.each(["Test", "Test Set", "Test Plan", "Test Execution"])(
+  "infers the standalone profile for %s",
+  async (name) => {
+    const read = boundary.read.getMockImplementation();
+    boundary.read.mockImplementation((path: string) =>
+      path.includes("/issue/")
+        ? Response.json({
+            ...bug,
+            fields: {
+              ...bug.fields,
+              issuetype: { ...bug.fields.issuetype, name },
+            },
+          })
+        : read?.(path),
+    );
+    await expect(
+      previewWorkdown({ issue: "DEMO-42" }, context),
+    ).resolves.toMatchObject({
+      ok: true,
+      workdown: expect.stringContaining(`work_type: "${name}"`),
+    });
+  },
+);
+
+it("infers an Epic profile and includes its allowlisted Epic fields", async () => {
+  const read = boundary.read.getMockImplementation();
+  boundary.read.mockImplementation((path: string) => {
+    if (path.includes("/issue/"))
+      return Response.json({
+        ...bug,
+        fields: {
+          ...bug.fields,
+          issuetype: { name: "Epic", hierarchyLevel: 1, subtask: false },
+          resolution: null,
+          labels: ["epic-fixture"],
+          created: null,
+          duedate: null,
+        },
+      });
+    if (path.includes("/field/search"))
+      return Response.json({ values: [], total: 0, startAt: 0, isLast: true });
+    if (path.includes("/search/jql"))
+      return Response.json({ issues: [], isLast: true });
+    return read?.(path);
+  });
+  await expect(
+    previewWorkdown({ issue: "DEMO-42" }, context),
+  ).resolves.toMatchObject({
+    ok: true,
+    workdown: expect.stringContaining('tags:\n  - "epic-fixture"'),
+  });
+});
+
+it.each([
+  [undefined, -32006],
+  [{ name: "Bug", hierarchyLevel: 0 }, -32006],
+  [{ name: "Story", hierarchyLevel: 0, subtask: false }, -32002],
+  [{ name: "Story", hierarchyLevel: 1, subtask: false }, -32002],
+  [{ name: "Bug", hierarchyLevel: 1, subtask: false }, -32002],
+])(
+  "stops when Jira type metadata does not establish a profile: %j",
+  async (issuetype, code) => {
+    const read = boundary.read.getMockImplementation();
+    boundary.read.mockImplementation((path: string) =>
+      path.includes("/issue/")
+        ? Response.json({ fields: { issuetype } })
+        : read?.(path),
+    );
+    await expect(
+      previewWorkdown({ issue: "DEMO-42" }, context),
+    ).resolves.toEqual({ ok: false, code });
+    expect(boundary.read.mock.calls.map(([path]) => path)).toEqual([
+      "/rest/api/3/myself",
+      "/rest/api/3/issue/DEMO-42?fields=issuetype&failFast=true",
+    ]);
+  },
+);
+
+it("previews a Bug from a verified local Jira issue URL", async () => {
+  await expect(
+    previewWorkdown(
+      { issue: "https://source.example.com/browse/DEMO-42" },
+      context,
+    ),
+  ).resolves.toMatchObject({
+    ok: true,
+    workdown: expect.stringContaining("Preview this Bug"),
+  });
+});
+
+it.each([
+  "https://other.example.com/browse/DEMO-42",
+  "https://source.example.com@other.example.com/browse/DEMO-42",
+  "https://source.example.com/jira/software/projects/DEMO?selectedIssue=DEMO-42",
+  "https://source.example.com/browse/DEMO-42/../DEMO-43",
+])(
+  "rejects a remote or ambiguous Jira link without reading an issue: %s",
+  async (issue) => {
+    await expect(previewWorkdown({ issue }, context)).resolves.toEqual({
+      ok: false,
+      code: -32602,
+    });
+    expect(
+      boundary.read.mock.calls.some(([path]) => path.includes("/issue/")),
+    ).toBe(false);
+  },
+);
+
+it("infers a Bug profile from a local key without Exchange or Publication effects", async () => {
+  const result = await previewWorkdown({ issue: "DEMO-42" }, context);
   expect(result).toMatchObject({ ok: true });
   expect(result).toHaveProperty(
     "workdown",

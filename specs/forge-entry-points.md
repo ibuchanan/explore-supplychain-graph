@@ -6,12 +6,12 @@
 JSON-RPC webtriggers, peer trigger, Jira event trigger, graph connector, and
 retry consumer. It also registers **SCG Scout** in Jira Rovo Chat on Rovo-enabled
 installations, with [bundled versioned guidance](../resources/scg-scout/guidance.md).
-Scout exposes six read-only GET Actions: **Read Documentation** with an exact
-bundled `docs/` path; **Export Workdown** with explicit
-`profile` and `issue` strings; **Check Exchange status** and **Check
-Publication status**, each with explicit `connection` and `document` strings;
-and two Site Admin diagnostics, **List Peer Connections** and **Read Operational
-logs** (see [below](#scout-site-admin-diagnostic-actions)).
+Scout exposes read-only GET Actions: **Read Documentation** with an exact
+bundled `docs/` path; **Export Workdown** with a local issue key, ID, or verified
+canonical Jira issue URL; **Check Exchange status**, **Check Publication
+status**, and **Read Received Workdown**, each with explicit `connection` and
+`document` strings; and two Site Admin diagnostics, **List Peer Connections**
+and **Read Operational logs** (see [below](#scout-site-admin-diagnostic-actions)).
 Preview does not retain, share, or publish work. Source status reports recorded
 Source progress; Destination status reports local Publication evidence. Neither
 proves Search visibility.

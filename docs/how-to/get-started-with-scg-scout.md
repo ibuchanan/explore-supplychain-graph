@@ -16,9 +16,10 @@ connect the Workdown graph connector to ask Scout a setup question.
    confirms Chat works on that site for your account, not that a Peer Connection
    or the Workdown graph connector is ready.
 
-For a read-only check, ask Scout to preview an approved work item and give its
-explicit Jira key and Workdown profile, such as `jira-bug` for a supported Bug.
-Scout reads using your permissions on the current site. The preview does not
+For a read-only check, ask Scout to preview an approved work item, for example,
+“Preview `DEMO-42` as Workdown.” Give a Jira issue key or the full `/browse/KEY`
+URL for the current site. Scout uses your permissions to read the work item and
+selects the profile from Jira metadata. The preview does not
 store, share, or publish anything. Scout can explain how to share an Epic, but
 it cannot start an Exchange from Chat. Never paste credentials, invitation
 bundles, or webhook URLs into Chat.

@@ -274,6 +274,37 @@ function decodeIssue(body: unknown): Result<Epic, ReadFailure> {
     : err("eligibility-undetermined");
 }
 
+export async function inferWorkdownProfile(
+  issue: string,
+  context: CommandContext,
+) {
+  const subject = await readJiraJson(
+    context,
+    `issue/${encodeURIComponent(issue)}?fields=issuetype&failFast=true`,
+    subjectRead,
+    decodeIssue,
+  );
+  if ("error" in subject) return err(subject.error);
+  const type = subject.value.fields.issuetype;
+  if (
+    !isNonblank(type?.name) ||
+    !Number.isInteger(type.hierarchyLevel) ||
+    typeof type.subtask !== "boolean"
+  )
+    return err("eligibility-undetermined" as const);
+  if (!type.subtask) {
+    if (type.name === "Epic" && type.hierarchyLevel === 1)
+      return ok("jira-epic" as const);
+    if (type.hierarchyLevel === 0) {
+      const profile = (
+        Object.keys(standaloneTypes) as (keyof typeof standaloneTypes)[]
+      ).find((key) => standaloneTypes[key] === type.name);
+      if (profile) return ok(profile);
+    }
+  }
+  return err("profile-mismatch" as const);
+}
+
 function decodeStartDate(
   body: unknown,
   field: string,

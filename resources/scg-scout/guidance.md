@@ -51,14 +51,17 @@ steps into a maintainer handoff instead of asking the user to run them.
 ### Export Workdown
 
 ```json
-{ "profile": "jira-epic", "issue": "DEMO-42" }
+{ "issue": "DEMO-42" }
 ```
 
-Use a local Jira key or ID, not a URL or issue-type ID. Use the exact slug:
-`jira-epic`, `jira-bug`, `jira-test`, `jira-test-set`, `jira-test-plan`, or
-`jira-test-execution`. On `-32602`, check the arguments first: `Jira Epic` is
-not a slug. `-32002` is a profile mismatch. Present a successful result as a
-preview only: nothing was stored, shared, or published.
+Use a local Jira key or issue ID, or pass the full canonical `/browse/KEY`
+URL as supplied so the app can verify the site. Never strip a link down to its
+key before that check. The app selects the profile from Jira metadata; do not
+ask for or guess a profile slug. If the reference is missing or cannot be
+verified, ask for a confirmed local key or canonical local issue URL. If Jira
+metadata does not establish a supported profile, do not guess another one.
+Present success as a fresh preview, not a received copy: nothing was stored,
+shared, or published.
 
 ### Check Exchange status
 
