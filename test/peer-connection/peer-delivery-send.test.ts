@@ -128,13 +128,15 @@ describe("Source delivery", () => {
   });
 
   it("expires a delivery attempt after a day or without an attempt", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(Date.parse("2026-12-15T00:00:00.000Z"));
     const { connection } = await activeSource();
     expect(await send(connection, { peerDelivery: undefined })).toEqual(
       err("delivery-expired"),
     );
     expect(
       await send(connection, {
-        peerDelivery: { operationId, startedAt: Date.now() - 86_400_001 },
+        peerDelivery: { operationId, startedAt: Date.now() - 86_400_000 },
       }),
     ).toEqual(err("delivery-expired"));
     expect(forge.peerFetch).not.toHaveBeenCalled();

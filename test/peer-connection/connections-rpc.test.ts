@@ -187,6 +187,9 @@ const auditTypes = () =>
   forge.audit.mock.calls.map(([, value]) => value.event.type);
 
 it("returns a no-store invitation with a 24-hour life and a 32-byte bootstrap secret", async () => {
+  const issuedAt = Date.parse("2026-12-15T00:00:00.000Z");
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(issuedAt);
   const { response, result } = await inviteOnce();
   expect(result).toMatchObject({
     destination,
@@ -194,7 +197,7 @@ it("returns a no-store invitation with a 24-hour life and a 32-byte bootstrap se
     protocolVersion: 1,
   });
   expect(Buffer.from(result.bootstrapSecret, "base64url")).toHaveLength(32);
-  expect(Date.parse(result.expiresAt) - Date.now()).toBeGreaterThan(86_390_000);
+  expect(result.expiresAt).toBe(new Date(issuedAt + 86_400_000).toISOString());
   expect(response.headers).toMatchObject({ "Cache-Control": ["no-store"] });
 });
 
