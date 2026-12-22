@@ -41,56 +41,69 @@ it("lets a Destination Site Admin replace and remove a private webhook", async (
   );
 });
 
-it("rejects unsafe configuration and requires current Destination admin authority and critical audit", async () => {
-  const connection = webhookConnection;
-  const call = async (method: string, params: unknown, id: number | null = 1) =>
-    JSON.parse((await rpc(`webhooks.${method}`, params, id)).body);
-  const set = (configuration: unknown) =>
-    call("set", { connection, configuration });
+const webhookCall = async (
+  method: string,
+  params: unknown,
+  id: number | null = 1,
+) => JSON.parse((await rpc(`webhooks.${method}`, params, id)).body);
+const webhookSet = (configuration: unknown) =>
+  webhookCall("set", { connection: webhookConnection, configuration });
+const webhookGet = () => webhookCall("get", { connection: webhookConnection });
+
+it("denies webhook get and set without current Destination Site Admin authority", async () => {
   webhookDestination();
   jiraAdmin(false);
-  expect(await call("get", { connection })).toMatchObject({
-    error: { code: -32001 },
-  });
-  expect(await set(webhookConfiguration)).toMatchObject({
+  expect(await webhookGet()).toMatchObject({ error: { code: -32001 } });
+  expect(await webhookSet(webhookConfiguration)).toMatchObject({
     error: { code: -32001 },
   });
   expect(forge.readEntity).not.toHaveBeenCalled();
-  jiraAdmin();
-  expect(await call("set", { connection })).toMatchObject({
-    error: { code: -32602 },
-  });
+});
+
+it("rejects a webhook set without a configuration or as a notification", async () => {
+  webhookDestination();
   expect(
-    await call(
+    await webhookCall("set", { connection: webhookConnection }),
+  ).toMatchObject({ error: { code: -32602 } });
+  expect(
+    await webhookCall(
       "set",
-      { connection, configuration: webhookConfiguration },
+      { connection: webhookConnection, configuration: webhookConfiguration },
       null,
     ),
   ).toMatchObject({ error: { code: -32600 } });
-  for (const url of [
+});
+
+it.each([
+  [
+    "an untrusted host",
     webhookConfiguration.url.replace("api-private", "untrusted"),
-    `${webhookConfiguration.url}?x=ignored`,
-    `${webhookConfiguration.url}\n`,
-  ])
-    expect(await set({ ...webhookConfiguration, url })).toMatchObject({
-      error: { code: -32602 },
-    });
-  for (const record of [
-    { direction: "outgoing" },
-    { state: "pending" },
-    { state: "revoked" },
-  ]) {
-    webhookDestination(record);
-    expect(await set(webhookConfiguration)).toMatchObject({
-      error: { code: -32010 },
-    });
-    expect(await call("get", { connection })).toMatchObject({
-      error: { code: -32010 },
-    });
-  }
+  ],
+  ["a query string", `${webhookConfiguration.url}?x=ignored`],
+  ["a trailing newline", `${webhookConfiguration.url}\n`],
+])("rejects a webhook URL with %s", async (_label, url) => {
+  webhookDestination();
+  expect(await webhookSet({ ...webhookConfiguration, url })).toMatchObject({
+    error: { code: -32602 },
+  });
+});
+
+it.each([
+  ["an outgoing Connection", { direction: "outgoing" }],
+  ["a pending Connection", { state: "pending" }],
+  ["a revoked Connection", { state: "revoked" }],
+])("refuses webhook get and set for %s", async (_label, record) => {
+  webhookDestination(record);
+  expect(await webhookSet(webhookConfiguration)).toMatchObject({
+    error: { code: -32010 },
+  });
+  expect(await webhookGet()).toMatchObject({ error: { code: -32010 } });
+});
+
+it("does not store a webhook secret when the durable audit fails", async () => {
   webhookDestination();
   forge.audit.mockRejectedValue(new Error("Unavailable"));
-  expect(await set(webhookConfiguration)).toMatchObject({
+  expect(await webhookSet(webhookConfiguration)).toMatchObject({
     error: { code: -32603 },
   });
   expect(forge.setSecret).not.toHaveBeenCalled();
@@ -164,11 +177,17 @@ it("checks admin authority before rejecting a conflicting installation identity"
 const invitationEndpoint =
   "https://66666666-6666-4666-8666-666666666666.webtrigger.atlassian.app/public/synthetic-endpoint";
 
-it("returns a one-time invitation only after durable audit and stores its secret separately", async () => {
+async function inviteOnce() {
   jiraAdmin();
   forge.getUrl.mockResolvedValue(invitationEndpoint);
   const response = await rpc("connections.invite", { destination });
-  const { result } = JSON.parse(response.body);
+  return { response, result: JSON.parse(response.body).result };
+}
+const auditTypes = () =>
+  forge.audit.mock.calls.map(([, value]) => value.event.type);
+
+it("returns a no-store invitation with a 24-hour life and a 32-byte bootstrap secret", async () => {
+  const { response, result } = await inviteOnce();
   expect(result).toMatchObject({
     destination,
     source: { cloudId: sourceCloud, peerEndpoint: invitationEndpoint },
@@ -177,6 +196,10 @@ it("returns a one-time invitation only after durable audit and stores its secret
   expect(Buffer.from(result.bootstrapSecret, "base64url")).toHaveLength(32);
   expect(Date.parse(result.expiresAt) - Date.now()).toBeGreaterThan(86_390_000);
   expect(response.headers).toMatchObject({ "Cache-Control": ["no-store"] });
+});
+
+it("stores the invitation secret as a secret, apart from the Connection record", async () => {
+  const { result } = await inviteOnce();
   expect(forge.setSecret).toHaveBeenCalledWith(
     expect.any(String),
     result.bootstrapSecret,
@@ -185,9 +208,11 @@ it("returns a one-time invitation only after durable audit and stores its secret
   expect(JSON.stringify(forge.set.mock.calls)).not.toContain(
     result.bootstrapSecret,
   );
-  const attempt = forge.audit.mock.calls.findIndex(
-    ([, value]) => value.event.type === "com.forge-ahead.rpc.attempt",
-  );
+});
+
+it("audits the invitation attempt durably before writing its secret", async () => {
+  await inviteOnce();
+  const attempt = auditTypes().indexOf("com.forge-ahead.rpc.attempt");
   expect(attempt).toBeGreaterThanOrEqual(0);
   const secretWrite = forge.setSecret.mock.invocationCallOrder[0];
   if (secretWrite === undefined) throw new Error("Missing encrypted write");
@@ -205,6 +230,10 @@ it("returns a one-time invitation only after durable audit and stores its secret
       }),
     }),
   );
+});
+
+it("audits invitation creation only after the Connection record is written", async () => {
+  const { result } = await inviteOnce();
   const lifecycleEvents = forge.audit.mock.calls.filter(
     ([, value]) =>
       value.event.type === "com.workdown.connection.invitation-created",
@@ -217,24 +246,30 @@ it("returns a one-time invitation only after durable audit and stores its secret
       direction: "outgoing",
     },
   ]);
-  const created = forge.audit.mock.calls.findIndex(
-    ([, value]) =>
-      value.event.type === "com.workdown.connection.invitation-created",
+  const created = auditTypes().indexOf(
+    "com.workdown.connection.invitation-created",
   );
   const recordWrite = forge.set.mock.invocationCallOrder[0];
   if (recordWrite === undefined) throw new Error("Missing Connection write");
   expect(forge.audit.mock.invocationCallOrder[created]).toBeGreaterThan(
     recordWrite,
   );
-  expect(JSON.stringify(forge.audit.mock.calls)).not.toContain(endpoint);
-  expect(JSON.stringify(forge.audit.mock.calls)).not.toContain(
-    result.bootstrapSecret,
-  );
+});
+
+it("keeps the endpoint and bootstrap secret out of the audit log", async () => {
+  const { result } = await inviteOnce();
+  const audit = JSON.stringify(forge.audit.mock.calls);
+  expect(audit).not.toContain(endpoint);
+  expect(audit).not.toContain(result.bootstrapSecret);
+});
+
+it("mints a distinct Connection and secret for each invitation", async () => {
+  const { result: first } = await inviteOnce();
   const second = JSON.parse(
     (await rpc("connections.invite", { destination })).body,
   ).result;
-  expect(second.connectionId).not.toBe(result.connectionId);
-  expect(second.bootstrapSecret).not.toBe(result.bootstrapSecret);
+  expect(second.connectionId).not.toBe(first.connectionId);
+  expect(second.bootstrapSecret).not.toBe(first.bootstrapSecret);
 });
 
 it.each(["bootstrap", "record"])(
