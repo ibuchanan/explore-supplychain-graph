@@ -1,4 +1,4 @@
-import { err, ok } from "@forge-ahead/errors";
+import { err, ok, type Result } from "@forge-ahead/errors";
 import {
   activePeer,
   type Lifecycle,
@@ -30,14 +30,13 @@ import {
 } from "./retained-state";
 import { documentConcurrencyKey, enqueueRetry } from "./retry-queue";
 
-export async function sendPeerDelivery(
-  candidate: RetainedDocument,
-  binding: { cloudId: string; connection: string },
-) {
-  const { connection, cloudId } = binding;
-  const attempt = candidate.peerDelivery;
-  if (!attempt || Date.now() >= attempt.startedAt + 86_400_000)
-    return err("delivery-expired");
+const deliveryWindowMs = 86_400_000;
+const maxReplyBytes = 4096;
+
+// The signed channel for one delivery, plus a check that the Connection has
+// not been replaced since it was read. Undefined if the Connection cannot
+// carry a delivery right now.
+async function deliveryRoute(connection: string, cloudId: string) {
   const current = await readLifecycle(connection);
   const record = current?.payload.record;
   if (
@@ -45,36 +44,40 @@ export async function sendPeerDelivery(
     !record ||
     !activePeer(record, connection, "outgoing")
   )
-    return err("connection-unavailable");
+    return;
   const identity = peerBinding({
     installContext: `ari:cloud:jira::site/${cloudId}`,
   });
-  if (!identity) return err("connection-unavailable");
-  const local = await localDescriptor(identity);
-  const wire = peerParties(local, record, false);
+  if (!identity) return;
+  const parties = peerParties(await localDescriptor(identity), record, false);
   const secret = await readPeerSecret<string>(connection, "operational");
-  if (
-    !wire ||
-    !validKey(secret) ||
-    (await readLifecycle(connection))?.revision !== current.revision
-  )
-    return err("connection-unavailable");
-  const channel = deliveryChannel(
-    secret,
-    wire,
-    connection,
-    String(record.credentialGeneration),
-  );
-  const metadata = channel.metadata(attempt.operationId);
-  const { document, updateSequenceNumber, workdown } = candidate;
-  const body = JSON.stringify({
-    operation: "deliver",
-    document,
-    updateSequenceNumber,
-    workdown,
-  });
-  const { response, content, authentic } = await channel.post(metadata, body);
-  if (Buffer.byteLength(content) > 4096 || !authentic)
+  const unchanged = async () =>
+    (await readLifecycle(connection))?.revision === current.revision;
+  if (!parties || !validKey(secret) || !(await unchanged())) return;
+  return {
+    channel: deliveryChannel(
+      secret,
+      parties,
+      connection,
+      String(record.credentialGeneration),
+    ),
+    unchanged,
+  };
+}
+
+// Only a signed, well-formed acceptance of at least the sequence we sent
+// settles a delivery. A signed refusal means the Connection no longer accepts
+// it; anything else leaves the outcome unknown.
+function acknowledgedSequence(
+  {
+    response,
+    content,
+    authentic,
+  }: { response: { status: number }; content: string; authentic: boolean },
+  document: string,
+  sent: number,
+): Result<number, string> {
+  if (Buffer.byteLength(content) > maxReplyBytes || !authentic)
     return err("delivery-unconfirmed");
   if (response.status === 409 && content === rejected)
     return err("connection-unavailable");
@@ -92,12 +95,36 @@ export async function sendPeerDelivery(
     reply.document !== document ||
     typeof acknowledged !== "number" ||
     !Number.isSafeInteger(acknowledged) ||
-    acknowledged < updateSequenceNumber
+    acknowledged < sent
   )
     return err("delivery-unconfirmed");
-  if ((await readLifecycle(connection))?.revision !== current.revision)
+  return ok(acknowledged);
+}
+
+export async function sendPeerDelivery(
+  candidate: RetainedDocument,
+  binding: { cloudId: string; connection: string },
+) {
+  const attempt = candidate.peerDelivery;
+  if (!attempt || Date.now() >= attempt.startedAt + deliveryWindowMs)
+    return err("delivery-expired");
+  const route = await deliveryRoute(binding.connection, binding.cloudId);
+  if (!route) return err("connection-unavailable");
+  const { document, updateSequenceNumber, workdown } = candidate;
+  const body = JSON.stringify({
+    operation: "deliver",
+    document,
+    updateSequenceNumber,
+    workdown,
+  });
+  const reply = acknowledgedSequence(
+    await route.channel.post(route.channel.metadata(attempt.operationId), body),
+    document,
+    updateSequenceNumber,
+  );
+  if (reply.isOk() && !(await route.unchanged()))
     return err("connection-unavailable");
-  return ok<number, string>(acknowledged);
+  return reply;
 }
 
 export async function receiveDelivery(
