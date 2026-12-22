@@ -1,6 +1,6 @@
 import { err, ok } from "@forge-ahead/errors";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
-import type { nextWithdrawalTarget } from "../../src/exchange-storage";
+import type { nextWithdrawalTarget } from "../../src/exchange/exchange-storage";
 import type { Lifecycle } from "../../src/peer-connection/connection-storage";
 
 const mocks = vi.hoisted(() => ({
@@ -20,7 +20,7 @@ vi.mock("@forge/events", () => ({
 vi.mock("../../src/adapters/twg/graph", () => ({
   removeWorkdownObject: vi.fn(),
 }));
-vi.mock("../../src/exchange-storage", () => ({
+vi.mock("../../src/exchange/exchange-storage", () => ({
   nextWithdrawalTarget: mocks.target,
 }));
 vi.mock("../../src/peer-connection/connection-storage", () => ({

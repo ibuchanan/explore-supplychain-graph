@@ -7,11 +7,12 @@ import type { CommandContext } from "../adapters/jira/jira";
 import { isProjectAdmin } from "../adapters/jira/jira";
 import { dispatchPublication, ingestWorkdown } from "../adapters/twg/graph";
 import { commandErrors } from "../errors/command-errors";
-import { createExchangeCommands } from "../exchange";
 import { bugSharing } from "../exchange/bug-sharing";
+import { createExchangeCommands } from "../exchange/exchange-commands";
 import { rememberExchange } from "../exchange/exchange-registry";
+import { exchangeStore } from "../exchange/exchange-storage";
 import { sendPeerDelivery } from "../exchange/peer-delivery";
-import { exchangeStore } from "../exchange-storage";
+import { documentConcurrencyKey, enqueueRetry } from "../exchange/retry-queue";
 import { logger } from "../logging/logging";
 import { listLogs } from "../logging/logs";
 import { connectionCommands } from "../peer-connection/connection-commands";
@@ -20,7 +21,6 @@ import {
   readLifecycle,
 } from "../peer-connection/connection-storage";
 import { webhookCommands } from "../publication/automation-webhook";
-import { documentConcurrencyKey, enqueueRetry } from "../retry-queue";
 import { environmentType } from "../runtime-environment";
 import { exportWorkdown, generateWorkdown } from "../workdown/workdown";
 import { validateWorkdown } from "../workdown/workdown-validation";

@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { ok } from "@forge-ahead/errors";
 import * as fc from "fast-check";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { RetainedDocument } from "../../src/exchange";
+import type { RetainedDocument } from "../../src/exchange/exchange-commands";
 
 type Row = {
   version: string;
@@ -116,7 +116,7 @@ import {
   nextWithdrawalTarget,
   readDeliveryReceipt,
   recordGraphWrite,
-} from "../../src/exchange-storage";
+} from "../../src/exchange/exchange-storage";
 
 function resetMockStorage() {
   state.records.clear();
@@ -244,7 +244,7 @@ it("advances fenced notification progress without loading retained Workdown", as
   const { retryDestination } = await import(
     "../../src/publication/destination"
   );
-  const { stageStatus } = await import("../../src/retry");
+  const { stageStatus } = await import("../../src/exchange/retry");
   const fence = { connection: "peer", revision: "active" };
   state.lifecycle.set(fence.connection, { revision: fence.revision });
   const snapshot = {

@@ -9,10 +9,10 @@ import {
   activePeer,
   readLifecycle,
 } from "../peer-connection/connection-storage";
-import { failureStatus, type IngestionFailure, nativeRetry } from "../retry";
-import { enqueueRetry } from "../retry-queue";
 import { exchange } from "../rpc";
 import { readBugSharingRoute } from "./bug-sharing";
+import { failureStatus, type IngestionFailure, nativeRetry } from "./retry";
+import { enqueueRetry } from "./retry-queue";
 
 const jiraId = (value: unknown): value is string =>
   typeof value === "string" &&

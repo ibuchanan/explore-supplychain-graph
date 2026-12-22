@@ -1,6 +1,9 @@
 import { readFileSync } from "node:fs";
 import { ok } from "@forge-ahead/errors";
-import type { ExchangeStore, RetainedDocument } from "../../src/exchange";
+import type {
+  ExchangeStore,
+  RetainedDocument,
+} from "../../src/exchange/exchange-commands";
 
 export const workdown = readFileSync(
   new URL(

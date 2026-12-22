@@ -1,5 +1,5 @@
 import type { operations } from "@forge-ahead/atlassian-api-types/jira-platform-3";
-import { classifyFailure, type IngestionFailure } from "../../retry";
+import { classifyFailure, type IngestionFailure } from "../../exchange/retry";
 import { checkJiraDeadline, countJiraRequest } from "./jira-budget";
 
 type CurrentUser =

@@ -1,12 +1,14 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
-import type { PublicationNotification, StageStatus } from "../exchange";
+import type {
+  PublicationNotification,
+  StageStatus,
+} from "../exchange/exchange-commands";
 import type {
   Binding,
   ExchangeStore,
   RetainedDocument,
   RetainedProgress,
 } from "../exchange/retained-state";
-import { saveStage } from "../exchange/stage-storage";
 import {
   classifyFailure,
   failureStatus,
@@ -16,7 +18,8 @@ import {
   scheduleStage,
   stageStatus,
   stopped,
-} from "../retry";
+} from "../exchange/retry";
+import { saveStage } from "../exchange/stage-storage";
 import type { NotificationResult } from "./publication";
 
 type DestinationStage = "ingestion" | "notification";

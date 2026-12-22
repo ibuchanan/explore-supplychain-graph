@@ -1,4 +1,4 @@
-import type { ExchangeRegistration } from "../exchange";
+import type { ExchangeRegistration } from "./exchange-commands";
 
 type Dependencies = {
   registrations: (

@@ -2,7 +2,7 @@ import type { AsyncEvent } from "@forge/events";
 import { ok } from "@forge-ahead/errors";
 import { beforeEach, expect, it, vi } from "vitest";
 import { onJiraChange } from "../../src/adapters/jira/jira-trigger";
-import type { ExchangeStore } from "../../src/exchange";
+import type { ExchangeStore } from "../../src/exchange/exchange-commands";
 import { onRetry } from "../../src/retry-trigger";
 import { dispatch } from "../../src/rpc";
 
@@ -39,8 +39,8 @@ vi.mock("@forge/kvs", async (original) => ({
     }),
   },
 }));
-vi.mock("../../src/exchange-storage", async (original) => ({
-  ...(await original<typeof import("../../src/exchange-storage")>()),
+vi.mock("../../src/exchange/exchange-storage", async (original) => ({
+  ...(await original<typeof import("../../src/exchange/exchange-storage")>()),
   exchangeStore: {
     read: (...args) => store.read(...args),
     readProgress: (...args) => store.readProgress(...args),

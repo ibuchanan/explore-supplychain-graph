@@ -1,11 +1,5 @@
 import { err, ok } from "@forge-ahead/errors";
 import {
-  type DeliveryFence,
-  exchangeStore,
-  readDeliveryReceipt,
-  saveDeliveryReceipt,
-} from "../exchange-storage";
-import {
   activePeer,
   type Lifecycle,
   readLifecycle,
@@ -22,13 +16,19 @@ import {
   validKey,
 } from "../peer-connection/peer-wire";
 import { retainedCandidate } from "../publication/destination";
-import { documentConcurrencyKey, enqueueRetry } from "../retry-queue";
+import {
+  type DeliveryFence,
+  exchangeStore,
+  readDeliveryReceipt,
+  saveDeliveryReceipt,
+} from "./exchange-storage";
 import {
   commitRetainedSnapshot,
   exchangeDocumentKey,
   type RetainedDocument,
   validRetainedDocument,
 } from "./retained-state";
+import { documentConcurrencyKey, enqueueRetry } from "./retry-queue";
 
 export async function sendPeerDelivery(
   candidate: RetainedDocument,

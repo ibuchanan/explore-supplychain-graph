@@ -10,8 +10,8 @@ import {
   pageConnections,
   readLifecycle,
 } from "../peer-connection/connection-storage";
-import { enqueueRetry } from "../retry-queue";
 import type { Commands } from "../rpc/generated/contract";
+import { enqueueRetry } from "./retry-queue";
 
 type BugSharingRoute = {
   connectionId: string;

@@ -6,8 +6,8 @@ import {
   createExchangeCommands,
   exchangeDocumentKey,
   type RetainedDocument,
-} from "../../src/exchange";
-import { type IngestionFailure, stageStatus } from "../../src/retry";
+} from "../../src/exchange/exchange-commands";
+import { type IngestionFailure, stageStatus } from "../../src/exchange/retry";
 import { memory, progressOf, withWorkdown } from "./exchange-fixtures";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";

@@ -82,7 +82,7 @@ vi.mock("@forge/kvs", async (original) => {
     }),
   };
 });
-vi.mock("../src/exchange-storage", () => ({
+vi.mock("../src/exchange/exchange-storage", () => ({
   exchangeStore: {
     read: async (key: string) => structuredClone(state.records.get(key)),
     readProgress: async (key: string) => {

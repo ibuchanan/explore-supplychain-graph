@@ -1,19 +1,15 @@
 import { err, type Result } from "@forge-ahead/errors";
 import { removeWorkdownObject } from "../adapters/twg/graph";
-import { nextWithdrawalTarget } from "../exchange-storage";
 import {
   type Lifecycle,
   readLifecycle,
   writeLifecycle,
 } from "../peer-connection/connection-storage";
 import { uuid } from "../peer-connection/peer-wire";
-import {
-  classifyFailure,
-  failureStatus,
-  type IngestionFailure,
-} from "../retry";
-import { enqueueRetry } from "../retry-queue";
 import type { Commands } from "../rpc/generated/contract";
+import { nextWithdrawalTarget } from "./exchange-storage";
+import { classifyFailure, failureStatus, type IngestionFailure } from "./retry";
+import { enqueueRetry } from "./retry-queue";
 
 type Status = NonNullable<
   Commands["connections.revoke"]["result"]["withdrawal"]

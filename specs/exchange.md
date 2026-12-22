@@ -2,9 +2,10 @@
 
 <!-- cspell:words Workdown Jira Command -->
 
-[`src/exchange.ts`][orchestration], [`src/exchange-storage.ts`][storage],
+[`src/exchange/exchange-commands.ts`][orchestration],
+[`src/exchange/exchange-storage.ts`][storage],
 and [`src/exchange/`][lifecycle] own candidate generation, retention,
-registration, and withdrawal. [`src/retry.ts`][retry] and the Forge consumer
+registration, and withdrawal. [`src/exchange/retry.ts`][retry] and the Forge consumer
 implement stage retries. [OpenRPC][rpc] defines Command shapes;
 [Peer Connection][peer] defines remote trust and [Publication][publication]
 defines downstream acknowledgment.
@@ -98,10 +99,10 @@ version consistency, repeat-safe receipts, and revocation races; sharing the
 whole lifecycle before a second use case exists would also share those
 application policies.
 
-[orchestration]: ../src/exchange.ts
-[storage]: ../src/exchange-storage.ts
+[orchestration]: ../src/exchange/exchange-commands.ts
+[storage]: ../src/exchange/exchange-storage.ts
 [lifecycle]: ../src/exchange/
-[retry]: ../src/retry.ts
+[retry]: ../src/exchange/retry.ts
 [rpc]: ../src/rpc/openrpc.json
 [peer]: peer-connection.md
 [publication]: publication.md

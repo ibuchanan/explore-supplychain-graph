@@ -1,10 +1,10 @@
 import { beforeEach, expect, it, vi } from "vitest";
-import { exchangeDocumentKey } from "../../src/exchange";
+import { exchangeDocumentKey } from "../../src/exchange/exchange-commands";
 import {
   exchangeStore,
   readDeliveryReceipt,
   saveDeliveryReceipt,
-} from "../../src/exchange-storage";
+} from "../../src/exchange/exchange-storage";
 import type { Lifecycle } from "../../src/peer-connection/connection-storage";
 import {
   type Descriptor,
@@ -27,8 +27,8 @@ import {
   transferWorkdown,
 } from "./peer-harness";
 
-vi.mock("../../src/exchange-storage", async (original) => ({
-  ...(await original<typeof import("../../src/exchange-storage")>()),
+vi.mock("../../src/exchange/exchange-storage", async (original) => ({
+  ...(await original<typeof import("../../src/exchange/exchange-storage")>()),
   exchangeStore: { read: vi.fn(), compareAndSet: vi.fn() },
   readDeliveryReceipt: vi.fn(),
   saveDeliveryReceipt: vi.fn(),

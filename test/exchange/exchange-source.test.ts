@@ -5,7 +5,7 @@ import {
   createLoopbackReceiver,
   exchangeDocumentKey,
   type RetainedDocument,
-} from "../../src/exchange";
+} from "../../src/exchange/exchange-commands";
 import {
   context,
   defaults,

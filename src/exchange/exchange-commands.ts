@@ -1,5 +1,12 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
-import type { CommandContext } from "./adapters/jira/jira";
+import type { CommandContext } from "../adapters/jira/jira";
+import {
+  advanceDestination,
+  type PublicationDependencies,
+  retainedCandidate,
+  retryDestination,
+} from "../publication/destination";
+import type { Commands, RetryStageStatus } from "../rpc/generated/contract";
 import {
   type Binding,
   commitRetainedSnapshot,
@@ -13,20 +20,7 @@ import {
   readRetainedProgress,
   validRetainedDocument as valid,
   validRetainedProgress as validProgress,
-} from "./exchange/retained-state";
-import {
-  type BugDeliveryRoute,
-  createSourceWorkdown,
-  type SourceFence,
-  type SourceReceipt,
-  type SourceTarget,
-} from "./exchange/source-workdown";
-import {
-  advanceDestination,
-  type PublicationDependencies,
-  retainedCandidate,
-  retryDestination,
-} from "./publication/destination";
+} from "./retained-state";
 import {
   type RetryBody,
   type RetryEvent,
@@ -34,14 +28,20 @@ import {
   stageStatus,
   toInvocationRetry,
 } from "./retry";
-import type { Commands, RetryStageStatus } from "./rpc/generated/contract";
+import {
+  type BugDeliveryRoute,
+  createSourceWorkdown,
+  type SourceFence,
+  type SourceReceipt,
+  type SourceTarget,
+} from "./source-workdown";
 
 export type {
   ExchangeStore,
   RetainedDocument,
-} from "./exchange/retained-state";
+} from "./retained-state";
 export type StageStatus = RetryStageStatus;
-export type { Binding } from "./exchange/retained-state";
+export type { Binding } from "./retained-state";
 export type PublicationNotification = {
   jsonrpc: "2.0";
   method: "publication.published";

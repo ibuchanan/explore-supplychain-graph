@@ -527,10 +527,11 @@ checks. Do not introduce an authentication bypass or test-only public Command.
   requests and replies. `src/peer-handshake.ts` is only the web trigger router;
   `src/exchange/peer-delivery.ts` carries Workdown delivery.
 - `src/adapters/jira/`: caller-bound Jira access and the Jira event trigger.
-- `src/exchange/`: Exchange registration, Jira-driven refresh, and Destination
-  withdrawal.
-- `src/exchange.ts`, `src/exchange-storage.ts`: loopback retention, version
-  allocation, conditional publication acknowledgment, and destination reads.
+- `src/exchange/`: Exchange commands (`exchange-commands.ts`), retention and
+  storage (`exchange-storage.ts`: loopback retention, version allocation,
+  conditional publication acknowledgment, and destination reads), stage retries
+  (`retry.ts`, `retry-queue.ts`), registration, Jira-driven refresh, and
+  Destination withdrawal.
 - `src/adapters/twg/`: graph ingestion, connector lifecycle, and the graph
   deletion adapter for withdrawal.
 - `src/publication/`: Destination stage progression and retry decisions, graph

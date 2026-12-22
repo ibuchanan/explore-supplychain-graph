@@ -1,8 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { enqueueRetry } from "../exchange/retry-queue";
 import { scheduleWithdrawal } from "../exchange/withdrawal";
 import { audit, peerAuditEvent } from "../logging/audit";
 import { retireAutomationCredential } from "../publication/automation-webhook";
-import { enqueueRetry } from "../retry-queue";
 import {
   deletePeerSecret,
   inspectedRecord,

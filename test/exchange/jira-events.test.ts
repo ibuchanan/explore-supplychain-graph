@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { ok } from "@forge-ahead/errors";
 import { describe, expect, it } from "vitest";
-import { createExchangeCommands } from "../../src/exchange";
+import { createExchangeCommands } from "../../src/exchange/exchange-commands";
 import { createJiraEventHandler } from "../../src/exchange/jira-events";
 import { memory } from "./exchange-fixtures";
 

@@ -2,7 +2,7 @@ import { err, ok } from "@forge-ahead/errors";
 import { createWebDispatcher } from "@forge-ahead/rpc";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
-import { createExchangeCommands } from "../../src/exchange";
+import { createExchangeCommands } from "../../src/exchange/exchange-commands";
 import { options } from "../../src/rpc";
 import {
   context,

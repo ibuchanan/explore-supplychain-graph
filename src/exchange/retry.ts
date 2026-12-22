@@ -1,5 +1,5 @@
 import { InvocationError, InvocationErrorCode } from "@forge/events";
-import type { StageStatus } from "./exchange";
+import type { StageStatus } from "./exchange-commands";
 
 export type IngestionFailure = {
   kind:

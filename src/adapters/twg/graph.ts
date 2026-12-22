@@ -5,17 +5,23 @@ import { err, ok, type Result } from "@forge-ahead/errors";
 import { createForgeLogger } from "@forge-ahead/logging";
 import { pageLoopbackDocuments } from "../../exchange/exchange-registry";
 import {
-  type Binding,
-  exchangeDocumentKey,
-  validRetainedDocument,
-} from "../../exchange/retained-state";
-import { saveStage } from "../../exchange/stage-storage";
-import {
   type DeliveryFence,
   exchangeStore,
   nextReplayDocument,
   recordGraphWrite,
-} from "../../exchange-storage";
+} from "../../exchange/exchange-storage";
+import {
+  type Binding,
+  exchangeDocumentKey,
+  validRetainedDocument,
+} from "../../exchange/retained-state";
+import {
+  classifyFailure,
+  failureStatus,
+  nativeRetry,
+} from "../../exchange/retry";
+import { enqueueRetry } from "../../exchange/retry-queue";
+import { saveStage } from "../../exchange/stage-storage";
 import {
   activePeer,
   pageConnections,
@@ -28,8 +34,6 @@ import {
   createPublicationDispatcher,
   type IngestionFailure,
 } from "../../publication/publication";
-import { classifyFailure, failureStatus, nativeRetry } from "../../retry";
-import { enqueueRetry } from "../../retry-queue";
 import { installation } from "../jira/jira";
 import { receivedWorkdownUrl } from "../jira/received-workdown-url";
 

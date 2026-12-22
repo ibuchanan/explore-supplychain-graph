@@ -1,6 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import {
+  type Binding,
+  type ExchangeStore,
+  exchangeDocumentKey as key,
+  type RetainedDocument,
+  validRetainedDocument as valid,
+} from "./retained-state";
+import {
   failureStatus,
   type IngestionFailure,
   nativeRetry,
@@ -8,14 +15,7 @@ import {
   scheduleStage,
   stageStatus,
   stopped,
-} from "../retry";
-import {
-  type Binding,
-  type ExchangeStore,
-  exchangeDocumentKey as key,
-  type RetainedDocument,
-  validRetainedDocument as valid,
-} from "./retained-state";
+} from "./retry";
 import { saveStage } from "./stage-storage";
 
 export type SourceReceipt = (

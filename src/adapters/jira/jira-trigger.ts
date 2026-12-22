@@ -1,24 +1,24 @@
 import { randomUUID } from "node:crypto";
-import type { ExchangeRegistration } from "../../exchange";
 import { queueBugFromJiraEvent } from "../../exchange/bug-sharing-worker";
+import type { ExchangeRegistration } from "../../exchange/exchange-commands";
 import {
   findRegistration,
   registrationsForSubject,
 } from "../../exchange/exchange-registry";
 import { createJiraEventHandler } from "../../exchange/jira-events";
 import {
-  jiraRefreshLog,
-  logger,
-  withOperationalLogs,
-} from "../../logging/logging";
-import {
   classifyFailure,
   failureStatus,
   type IngestionFailure,
   retryDirective,
   toInvocationRetry,
-} from "../../retry";
-import { enqueueRetry } from "../../retry-queue";
+} from "../../exchange/retry";
+import { enqueueRetry } from "../../exchange/retry-queue";
+import {
+  jiraRefreshLog,
+  logger,
+  withOperationalLogs,
+} from "../../logging/logging";
 import { exchange } from "../../rpc";
 import { type Installation, installation } from "./jira";
 import { withJiraBudget } from "./jira-budget";

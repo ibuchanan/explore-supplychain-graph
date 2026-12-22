@@ -2,14 +2,14 @@ import { fetch } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { err, ok } from "@forge-ahead/errors";
 import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
-import type { PublicationNotification } from "../exchange";
+import type { PublicationNotification } from "../exchange/exchange-commands";
+import { classifyFailure } from "../exchange/retry";
 import { logger } from "../logging/logging";
 import {
   type Lifecycle,
   readLifecycle,
 } from "../peer-connection/connection-storage";
 import { uuid } from "../peer-connection/peer-wire";
-import { classifyFailure } from "../retry";
 import type { Commands } from "../rpc/generated/contract";
 import { inputValidators } from "../rpc/generated/validators.js";
 import type { NotificationResult } from "./publication";

@@ -1,13 +1,13 @@
 import { createHash, randomUUID } from "node:crypto";
 import { Filter, FilterConditions, kvs } from "@forge/kvs";
 import { err, ok, type Result } from "@forge-ahead/errors";
+import { graphExternalId } from "../publication/publication";
 import {
   type Binding,
   type ExchangeStore,
   exchangeDocumentKey,
   type RetainedDocument,
-} from "./exchange/retained-state";
-import { graphExternalId } from "./publication/publication";
+} from "./retained-state";
 import type { IngestionFailure } from "./retry";
 
 export type DeliveryFence = { connection: string; revision: string };

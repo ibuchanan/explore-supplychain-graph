@@ -9,7 +9,7 @@ packages. No extraction, upstream change, or dependency swap is approved here.
 | Area | Source | Current spec |
 | --- | --- | --- |
 | Workdown format and Jira profile | [`src/workdown/`][workdown-src], [Jira adapter][jira-src] | [Workdown][workdown] |
-| Exchange lifecycle | [`src/exchange/`][exchange-src], [`src/exchange.ts`][exchange-entry] | [Exchange][exchange] |
+| Exchange lifecycle | [`src/exchange/`][exchange-src], [`src/exchange/exchange-commands.ts`][exchange-entry] | [Exchange][exchange] |
 | Peer trust and delivery | [`src/peer-connection/`][peer-src], [`src/peer-handshake.ts`][peer-entry] | [Peer Connection][peer] |
 | Graph and Automation | [`src/publication/`][publication-src], [Teamwork Graph adapter][graph-src] | [Publication][publication] |
 | Logs and admin UI | [`src/logging/`][logging-src], [`src/frontend/`][frontend-src] | [Logging][logging], [Forge entry points][forge] |
@@ -37,7 +37,7 @@ similar feature is not evidence that an upstream library can replace it.
 [workdown-src]: ../src/workdown/
 [jira-src]: ../src/adapters/jira/
 [exchange-src]: ../src/exchange/
-[exchange-entry]: ../src/exchange.ts
+[exchange-entry]: ../src/exchange/exchange-commands.ts
 [peer-src]: ../src/peer-connection/
 [peer-entry]: ../src/peer-handshake.ts
 [publication-src]: ../src/publication/

@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { kvs, WhereConditions } from "@forge/kvs";
-import type { ExchangeRegistration } from "../exchange";
 import { pageConnections } from "../peer-connection/connection-storage";
+import type { ExchangeRegistration } from "./exchange-commands";
 
 type Reference = Omit<ExchangeRegistration, "accountId">;
 const registrationPrefix = (cloudId: string) =>
