@@ -18,10 +18,10 @@ import {
 import { retainedCandidate } from "../publication/destination";
 import {
   type DeliveryFence,
-  exchangeStore,
   readDeliveryReceipt,
   saveDeliveryReceipt,
-} from "./exchange-storage";
+} from "./delivery-receipts";
+import { exchangeStore } from "./exchange-storage";
 import {
   commitRetainedSnapshot,
   exchangeDocumentKey,

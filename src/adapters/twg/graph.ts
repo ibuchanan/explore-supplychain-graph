@@ -3,13 +3,10 @@ import { kvs } from "@forge/kvs";
 import { graph } from "@forge/teamwork-graph";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { createForgeLogger } from "@forge-ahead/logging";
+import type { DeliveryFence } from "../../exchange/delivery-receipts";
 import { pageLoopbackDocuments } from "../../exchange/exchange-registry";
-import {
-  type DeliveryFence,
-  exchangeStore,
-  nextReplayDocument,
-  recordGraphWrite,
-} from "../../exchange/exchange-storage";
+import { exchangeStore } from "../../exchange/exchange-storage";
+import { recordGraphWrite } from "../../exchange/graph-write-journal";
 import {
   type Binding,
   exchangeDocumentKey,
@@ -22,6 +19,7 @@ import {
 } from "../../exchange/retry";
 import { enqueueRetry } from "../../exchange/retry-queue";
 import { saveStage } from "../../exchange/stage-storage";
+import { nextReplayDocument } from "../../exchange/withdrawal-inventory";
 import {
   activePeer,
   pageConnections,

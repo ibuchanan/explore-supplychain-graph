@@ -111,12 +111,10 @@ vi.mock("@forge/kvs", async (original) => {
   };
 });
 
-import {
-  exchangeStore,
-  nextWithdrawalTarget,
-  readDeliveryReceipt,
-  recordGraphWrite,
-} from "../../src/exchange/exchange-storage";
+import { readDeliveryReceipt } from "../../src/exchange/delivery-receipts";
+import { exchangeStore } from "../../src/exchange/exchange-storage";
+import { recordGraphWrite } from "../../src/exchange/graph-write-journal";
+import { nextWithdrawalTarget } from "../../src/exchange/withdrawal-inventory";
 
 function resetMockStorage() {
   state.records.clear();

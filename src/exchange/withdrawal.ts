@@ -7,9 +7,9 @@ import {
 } from "../peer-connection/connection-storage";
 import { uuid } from "../peer-connection/peer-wire";
 import type { Commands } from "../rpc/generated/contract";
-import { nextWithdrawalTarget } from "./exchange-storage";
 import { classifyFailure, failureStatus, type IngestionFailure } from "./retry";
 import { enqueueRetry } from "./retry-queue";
+import { nextWithdrawalTarget } from "./withdrawal-inventory";
 
 type Status = NonNullable<
   Commands["connections.revoke"]["result"]["withdrawal"]

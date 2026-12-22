@@ -529,7 +529,10 @@ checks. Do not introduce an authentication bypass or test-only public Command.
 - `src/adapters/jira/`: caller-bound Jira access and the Jira event trigger.
 - `src/exchange/`: Exchange commands (`exchange-commands.ts`), retention and
   storage (`exchange-storage.ts`: loopback retention, version allocation,
-  conditional publication acknowledgment, and destination reads), stage retries
+  conditional publication acknowledgment, and destination reads), the
+  withdrawal inventory (`withdrawal-inventory.ts`), graph write journal
+  (`graph-write-journal.ts`), and peer delivery receipts
+  (`delivery-receipts.ts`), stage retries
   (`retry.ts`, `retry-queue.ts`), registration, Jira-driven refresh, and
   Destination withdrawal.
 - `src/adapters/twg/`: graph ingestion, connector lifecycle, and the graph
