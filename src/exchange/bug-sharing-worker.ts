@@ -11,7 +11,6 @@ import {
 } from "../peer-connection/connection-storage";
 import { failureStatus, type IngestionFailure, nativeRetry } from "../retry";
 import { exchange } from "../rpc";
-import { generateWorkdown } from "../workdown/workdown";
 import { bugSharingQueue, readBugSharingRoute } from "./bug-sharing";
 
 const jiraId = (value: unknown): value is string =>
@@ -98,14 +97,12 @@ export async function consumeBugSharing(
   }
   const { issue } = body;
   if (kind !== "bug-sharing-issue" || !jiraId(issue)) return;
-  await exchange.start(
-    { issue, profile: "jira-bug", connection: route.connectionId },
+  await exchange.shareBug(
+    { issue, connection: route.connectionId, projectId },
     context,
     {
       current,
-      generate: (params, caller) => generateWorkdown(params, caller, projectId),
-      schedule: async (_body, delay) =>
-        queueBug(projectId, revision, issue, delay),
+      schedule: (delay) => queueBug(projectId, revision, issue, delay),
     },
   );
   return retry();

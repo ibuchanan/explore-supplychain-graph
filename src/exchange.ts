@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import type { CommandContext } from "./adapters/jira/jira";
 import {
@@ -15,7 +14,13 @@ import {
   validRetainedDocument as valid,
   validRetainedProgress as validProgress,
 } from "./exchange/retained-state";
-import { saveStage } from "./exchange/stage-storage";
+import {
+  type BugDeliveryRoute,
+  createSourceWorkdown,
+  type SourceFence,
+  type SourceReceipt,
+  type SourceTarget,
+} from "./exchange/source-workdown";
 import {
   advanceDestination,
   type PublicationDependencies,
@@ -23,15 +28,10 @@ import {
   retryDestination,
 } from "./publication/destination";
 import {
-  failureStatus,
-  type IngestionFailure,
-  nativeRetry,
   type RetryBody,
   type RetryEvent,
   type Stage,
-  scheduleStage,
   stageStatus,
-  stopped,
   toInvocationRetry,
 } from "./retry";
 import type { Commands, RetryStageStatus } from "./rpc/generated/contract";
@@ -52,10 +52,6 @@ export type PublicationNotification = {
     updateSequenceNumber: number;
   };
 };
-type Receipt = (
-  candidate: RetainedDocument,
-  binding: Binding,
-) => Promise<Result<number, string>>;
 export type ExchangeRegistration = Binding & {
   document: string;
   accountId: string;
@@ -68,152 +64,23 @@ type Dependencies = PublicationDependencies & {
     params: Commands["workdown.export"]["params"],
     context: CommandContext,
   ) => Promise<Result<string, string>>;
+  generateBug?: (
+    issue: string,
+    projectId: string,
+    context: CommandContext,
+  ) => Promise<Result<string, string>>;
   isProjectAdmin: (issue: string, context: CommandContext) => Promise<boolean>;
-  deliver?: Receipt;
+  deliver?: SourceReceipt;
   canReadIncoming?: (binding: Binding) => Promise<boolean>;
   outgoingRevision?: (binding: Binding) => Promise<string | undefined>;
   incomingRevision?: (binding: Binding) => Promise<string | undefined>;
-  sendPeer?: Receipt;
+  sendPeer?: SourceReceipt;
 };
 const active = (environment: string, connection: string) =>
   environment === "DEVELOPMENT" && connection === "development-loopback";
 
 export { key as exchangeDocumentKey };
 
-const receiptFailureKinds = new Map<string, IngestionFailure["kind"]>([
-  ["connection-unavailable", "authorization"],
-  ["invalid-params", "validation"],
-  ["delivery-expired", "validation"],
-]);
-
-type DeliveryOutcome =
-  | {
-      kind: "accepted";
-      receipt: Extract<Result<number, string>, { value: number }>;
-    }
-  | {
-      kind: "rejected";
-      receipt: Extract<Result<number, string>, { error: string }>;
-      failure: unknown;
-    };
-
-async function attemptDelivery(
-  send: () => Promise<Result<number, string>>,
-  sequence: number,
-): Promise<DeliveryOutcome> {
-  let receipt: Result<number, string>;
-  try {
-    receipt = await send();
-  } catch (failure) {
-    return {
-      kind: "rejected",
-      receipt: err("delivery-unconfirmed"),
-      failure: failure ?? { kind: "unknown" },
-    };
-  }
-  if (
-    "value" in receipt &&
-    Number.isSafeInteger(receipt.value) &&
-    receipt.value >= sequence
-  )
-    return { kind: "accepted", receipt };
-  if ("error" in receipt) {
-    const kind = receiptFailureKinds.get(receipt.error) ?? "unknown";
-    return {
-      kind: "rejected",
-      receipt:
-        receipt.error === "connection-unavailable"
-          ? receipt
-          : err("delivery-unconfirmed"),
-      failure: { kind },
-    };
-  }
-  return {
-    kind: "rejected",
-    receipt: err("delivery-unconfirmed"),
-    failure: { kind: "unknown" },
-  };
-}
-
-function retainedDelivery(
-  record: RetainedDocument,
-  now: () => number,
-): Result<number, string> | undefined {
-  const { delivery, peerDelivery, updateSequenceNumber } = record;
-  if (!delivery) return undefined;
-  if (delivery.state === "succeeded")
-    return ok(peerDelivery?.acceptedSequence ?? updateSequenceNumber);
-  if (
-    delivery.state === "failed" &&
-    delivery.lastFailure === "authorization" &&
-    peerDelivery
-  )
-    return err("connection-unavailable");
-  if (stopped(delivery)) return err("delivery-unconfirmed");
-  if (delivery.nextAttemptAt && Date.parse(delivery.nextAttemptAt) > now())
-    return err("delivery-unconfirmed");
-  return undefined;
-}
-
-async function deliverCandidate(
-  deps: Dependencies,
-  receive: Receipt,
-  record: RetainedDocument,
-  binding: Binding,
-  storageKey: string,
-  retryCount?: number,
-): Promise<Result<number, string>> {
-  const {
-    peerDelivery,
-    delivery: previous,
-    updateSequenceNumber: sequence,
-  } = record;
-  let fence: { connection: string; revision: string } | undefined;
-  if (peerDelivery) {
-    const revision = await deps.outgoingRevision?.(binding);
-    if (!revision) return err("connection-unavailable");
-    fence = { connection: binding.connection, revision };
-  }
-  const now = () => deps.now?.() ?? Date.now();
-  const retained = retainedDelivery(record, now);
-  if (retained) return retained;
-
-  const attempts = Math.min(
-    4,
-    Math.max((previous?.attempts ?? 0) + 1, (retryCount ?? -1) + 2),
-  );
-  const outcome = await attemptDelivery(
-    () => receive(record, binding),
-    sequence,
-  );
-  const status =
-    outcome.kind === "accepted"
-      ? stageStatus("succeeded", sequence, sequence, attempts)
-      : failureStatus(
-          outcome.failure,
-          sequence,
-          previous,
-          attempts,
-          now(),
-          deps.random?.() ?? Math.random(),
-        );
-  const next = { ...record, delivery: status };
-  if (peerDelivery && outcome.kind === "accepted") {
-    next.peerDelivery = {
-      ...peerDelivery,
-      acceptedSequence: outcome.receipt.value,
-    };
-  }
-  if (!(await saveStage(deps.store, storageKey, record, next, fence)))
-    return err("delivery-unconfirmed");
-  await scheduleStage(deps, status, {
-    connection: binding.connection,
-    document: record.document,
-    stage: "delivery",
-    sequence,
-  });
-  return outcome.receipt;
-}
 const retryStages = new Set(["delivery", "ingestion", "notification"]);
 
 function readRetryBody(value: unknown): RetryBody | undefined {
@@ -230,14 +97,6 @@ function readRetryBody(value: unknown): RetryBody | undefined {
   )
     return undefined;
   return { connection, document, sequence, stage: stage as Stage };
-}
-
-function deliveryStatus(
-  record: RetainedDocument | undefined,
-  sequence: number,
-) {
-  const status = record?.delivery;
-  return status?.sequence === sequence ? status : undefined;
 }
 
 type LoopbackDecision =
@@ -267,7 +126,7 @@ export function createLoopbackReceiver(
   store: ExchangeStore,
   environment: () => string,
   publication: PublicationDependencies = {},
-): Receipt {
+): SourceReceipt {
   async function publish(
     record: RetainedDocument,
     binding: Binding,
@@ -328,7 +187,7 @@ export function createLoopbackReceiver(
 export function createExchangeCommands(deps: Dependencies) {
   const loopbackReceive =
     deps.deliver ?? createLoopbackReceiver(deps.store, deps.environment, deps);
-  const receive: Receipt = (record, binding) =>
+  const receive: SourceReceipt = (record, binding) =>
     active(deps.environment(), binding.connection)
       ? loopbackReceive(record, binding)
       : (deps.sendPeer?.(record, binding) ??
@@ -339,110 +198,25 @@ export function createExchangeCommands(deps: Dependencies) {
       (await deps.outgoingRevision?.(binding)));
   const authenticated = (context: CommandContext) =>
     !!context.principal.accountId && !!context.principal.authorization;
-  type SourceFence = { connection: string; revision: string };
+  const source = createSourceWorkdown(deps, receive);
 
   async function admitSource(
     binding: Binding,
-  ): Promise<Result<SourceFence | undefined, string>> {
+  ): Promise<Result<SourceTarget, string>> {
     try {
       const admission = await outgoing(binding);
       if (!admission) return err("connection-unavailable");
       return ok(
         typeof admission === "string"
-          ? { connection: binding.connection, revision: admission }
-          : undefined,
+          ? {
+              loopback: false,
+              fence: { connection: binding.connection, revision: admission },
+            }
+          : { loopback: true },
       );
     } catch {
       return err("storage-unavailable");
     }
-  }
-
-  async function retainCandidate(
-    storageKey: string,
-    draft: { document: string; workdown: string },
-    loopback: boolean,
-    peer?: { fence: SourceFence },
-  ): Promise<Result<RetainedDocument, string>> {
-    const transportFields = loopback
-      ? () => ({})
-      : () => ({
-          peerDelivery: {
-            operationId: randomUUID(),
-            startedAt: deps.now?.() ?? Date.now(),
-          },
-        });
-    try {
-      for (let attempt = 0; attempt < 3; attempt++) {
-        const current = await deps.store.read(storageKey);
-        if (current && !valid(current)) return err("internal-error");
-        if (current?.workdown === draft.workdown) return ok(current);
-        const sequence = current?.updateSequenceNumber ?? 0;
-        if (sequence >= Number.MAX_SAFE_INTEGER)
-          return err("storage-unavailable");
-        const next: RetainedDocument = {
-          ...draft,
-          updateSequenceNumber: sequence + 1,
-          ...transportFields(),
-          delivery: stageStatus(
-            "pending",
-            sequence + 1,
-            current?.delivery?.lastSuccessfulSequence ?? null,
-            0,
-          ),
-        };
-        if (
-          await deps.store.compareAndSet(
-            storageKey,
-            sequence,
-            next,
-            undefined,
-            peer,
-          )
-        )
-          return ok(next);
-      }
-      return err("delivery-unconfirmed");
-    } catch {
-      return err("storage-unavailable");
-    }
-  }
-
-  async function retrySourceDelivery(
-    record: RetainedDocument,
-    binding: Binding,
-    storageKey: string,
-    sequence: number,
-    retryCount: number,
-    authorized: boolean,
-  ) {
-    const status = deliveryStatus(record, sequence);
-    if (!status || stopped(status)) return;
-    if (!authorized) {
-      await saveStage(deps.store, storageKey, record, {
-        ...record,
-        delivery: stageStatus(
-          "failed",
-          status.sequence,
-          status.lastSuccessfulSequence,
-          status.attempts ?? 1,
-          "authorization",
-        ),
-      });
-      return;
-    }
-    const now = deps.now?.() ?? Date.now();
-    if (status.nextAttemptAt && Date.parse(status.nextAttemptAt) > now)
-      return nativeRetry(status, now);
-    await deliverCandidate(
-      { ...deps, schedule: undefined },
-      receive,
-      record,
-      binding,
-      storageKey,
-      retryCount,
-    );
-    const latest = deliveryStatus(await deps.store.read(storageKey), sequence);
-    return latest ? nativeRetry(latest, deps.now?.() ?? Date.now()) : undefined;
   }
 
   async function readRetryRecord(
@@ -481,44 +255,13 @@ export function createExchangeCommands(deps: Dependencies) {
       return err("storage-unavailable");
     }
   }
-  type RoutedDelivery = {
-    current: () => Promise<boolean>;
-    generate: Dependencies["generate"];
-    schedule: NonNullable<Dependencies["schedule"]>;
-  };
-
-  async function deliverPrepared(
-    binding: Binding,
-    storageKey: string,
-    retained: RetainedDocument,
-    workdown: string,
-    routed?: RoutedDelivery,
-  ): Promise<Result<number, string>> {
+  async function confirmSourceFence(binding: Binding, fence: SourceFence) {
     try {
-      const candidate = (await deps.store.read(storageKey)) ?? retained;
-      if (!routed)
-        return await deliverCandidate(
-          deps,
-          receive,
-          candidate,
-          binding,
-          storageKey,
-        );
-      if (!(await routed.current()) || candidate.workdown !== workdown)
-        return err("connection-unavailable");
-      const receiveCurrent: Receipt = async (record, target) =>
-        (await routed.current())
-          ? receive(record, target)
-          : err("delivery-unconfirmed");
-      return await deliverCandidate(
-        { ...deps, schedule: routed.schedule },
-        receiveCurrent,
-        candidate,
-        binding,
-        storageKey,
-      );
+      return (await outgoing(binding)) === fence.revision
+        ? ok(undefined)
+        : err("connection-unavailable");
     } catch {
-      return err("delivery-unconfirmed");
+      return err("storage-unavailable");
     }
   }
 
@@ -529,8 +272,10 @@ export function createExchangeCommands(deps: Dependencies) {
     fence: SourceFence | undefined,
   ) {
     try {
-      if (fence && (await outgoing(binding)) !== fence.revision)
-        return err("connection-unavailable");
+      if (fence) {
+        const confirmed = await confirmSourceFence(binding, fence);
+        if ("error" in confirmed) return confirmed;
+      }
       if (typeof context.principal.authorization === "string")
         await deps.remember?.({
           ...binding,
@@ -543,70 +288,85 @@ export function createExchangeCommands(deps: Dependencies) {
     }
   }
 
+  async function prepareSource(
+    issue: string,
+    connection: string,
+    context: CommandContext,
+  ) {
+    if (!authenticated(context)) return err("forbidden");
+    if (!(await deps.isProjectAdmin(issue, context))) return err("forbidden");
+    const binding = { cloudId: context.installation.cloudId, connection };
+    const admission = await admitSource(binding);
+    if ("error" in admission) return admission;
+    return ok({ binding, target: admission.value });
+  }
+
+  function sourceDraft(workdown: string, binding: Binding) {
+    if (!exportableWorkdown(workdown)) return err("internal-error");
+    const document = identity(workdown);
+    if (
+      !new RegExp(`^ari:cloud:jira:${binding.cloudId}:issue/[0-9]+$`).test(
+        document,
+      )
+    )
+      return err("internal-error");
+    return ok({ document, workdown });
+  }
+
   return {
     async start(
       params: Commands["workdown.export"]["params"] & { connection: string },
       context: CommandContext,
-      routed?: RoutedDelivery,
     ) {
-      if (!authenticated(context)) return err("forbidden");
-      if (!(await deps.isProjectAdmin(params.issue, context)))
-        return err("forbidden");
-      const loopback = active(deps.environment(), params.connection);
-      const binding = {
-        cloudId: context.installation.cloudId,
-        connection: params.connection,
-      };
-      const admission = await admitSource(binding);
-      if ("error" in admission) return admission;
-      const fence = admission.value;
-      if (
-        params.profile !== "jira-epic" &&
-        (!routed || !fence || params.profile !== "jira-bug")
-      )
-        return err("invalid-params");
-      const generated = await (routed?.generate ?? deps.generate)(
-        params,
+      const prepared = await prepareSource(
+        params.issue,
+        params.connection,
         context,
       );
+      if ("error" in prepared) return prepared;
+      const { binding, target } = prepared.value;
+      if (params.profile !== "jira-epic") return err("invalid-params");
+      const generated = await deps.generate(params, context);
       if ("error" in generated) return generated;
-      if (!exportableWorkdown(generated.value)) return err("internal-error");
-      const document = identity(generated.value);
-      if (
-        !new RegExp(
-          `^ari:cloud:jira:${context.installation.cloudId}:issue/[0-9]+$`,
-        ).test(document)
-      )
-        return err("internal-error");
+      const draft = sourceDraft(generated.value, binding);
+      if ("error" in draft) return draft;
+      const { document } = draft.value;
       const remembered = await rememberSource(
         binding,
         document,
         context,
-        fence,
+        target.loopback ? undefined : target.fence,
       );
       if ("error" in remembered) return remembered;
-      const storageKey = key("source", binding, document);
-      const retained = await retainCandidate(
-        storageKey,
-        { document, workdown: generated.value },
-        loopback,
-        fence ? { fence } : undefined,
-      );
-      if ("error" in retained) return retained;
-      const delivered = await deliverPrepared(
-        binding,
-        storageKey,
-        retained.value,
-        generated.value,
-        routed,
-      );
+      const delivered = await source.deliver(binding, draft.value, target);
       if ("error" in delivered) return delivered;
       return ok({
         connection: params.connection,
-        loopback,
+        loopback: target.loopback,
         document,
         updateSequenceNumber: delivered.value,
       });
+    },
+    async shareBug(
+      {
+        issue,
+        connection,
+        projectId,
+      }: { issue: string; connection: string; projectId: string },
+      context: CommandContext,
+      route: BugDeliveryRoute,
+    ) {
+      const prepared = await prepareSource(issue, connection, context);
+      if ("error" in prepared) return prepared;
+      const { binding, target } = prepared.value;
+      if (target.loopback || !deps.generateBug) return err("invalid-params");
+      const generated = await deps.generateBug(issue, projectId, context);
+      if ("error" in generated) return generated;
+      const draft = sourceDraft(generated.value, binding);
+      if ("error" in draft) return draft;
+      const confirmed = await confirmSourceFence(binding, target.fence);
+      if ("error" in confirmed) return confirmed;
+      return source.deliver(binding, draft.value, target, route);
     },
     async consumePeerPublication(event: RetryEvent, cloudId: string) {
       const body = event.body as Partial<RetryBody> | null;
@@ -644,34 +404,26 @@ export function createExchangeCommands(deps: Dependencies) {
       if (!retry) return;
       const { connection, document, sequence, stage } = retry;
       const binding = { cloudId: context.installation.cloudId, connection };
-      const source = stage === "delivery";
-      const available = source
-        ? await outgoing(binding)
-        : active(deps.environment(), connection);
+      const available =
+        stage === "delivery"
+          ? await outgoing(binding)
+          : active(deps.environment(), connection);
       if (!available) return;
       const subject = new RegExp(
         `^ari:cloud:jira:${binding.cloudId}:issue/([0-9]+)$`,
       ).exec(document)?.[1];
       if (!subject || !authenticated(context)) return;
       const authorized = await deps.isProjectAdmin(subject, context);
-      const storageKey = key(
-        source ? "source" : "destination",
-        binding,
-        document,
-      );
       const retryCount = event.retryContext?.retryCount ?? 0;
-      if (stage === "delivery") {
-        const record = await deps.store.read(storageKey);
-        if (!record || !valid(record) || record.document !== document) return;
-        return retrySourceDelivery(
-          record,
+      if (stage === "delivery")
+        return source.retry(
           binding,
-          storageKey,
+          document,
           sequence,
           retryCount,
           authorized,
         );
-      }
+      const storageKey = key("destination", binding, document);
       const record = await readRetryRecord(storageKey, document, stage);
       if (!record) return;
       return toInvocationRetry(

@@ -19,7 +19,7 @@ import { connectionCommands } from "../peer-connection/connection-commands";
 import { readLifecycle } from "../peer-connection/connection-storage";
 import { activePeer, sendPeerDelivery } from "../peer-handshake";
 import { webhookCommands } from "../publication/automation-webhook";
-import { exportWorkdown } from "../workdown/workdown";
+import { exportWorkdown, generateWorkdown } from "../workdown/workdown";
 import { validateWorkdown } from "../workdown/workdown-validation";
 import { readDocs } from "./docs";
 import { webPolicy } from "./generated/policy";
@@ -38,6 +38,8 @@ export const exchange = createExchangeCommands({
     }
   },
   generate: exportWorkdown,
+  generateBug: (issue, projectId, context) =>
+    generateWorkdown({ issue, profile: "jira-bug" }, context, projectId),
   isProjectAdmin,
   canReadIncoming: async ({ connection }) =>
     activePeer(
