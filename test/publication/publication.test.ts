@@ -361,145 +361,69 @@ it("ingests exact Workdown bytes as a workspace-visible document and rejects par
     expect(await ingest(record, binding)).toBe(false);
   }
 });
-it("classifies failures by kind and extracts Retry-After header only", async () => {
+const thrown = (name: string) => async () => {
+  const error = new Error(name);
+  error.name = name;
+  throw error;
+};
+const httpFailure = (status: number, headers?: Record<string, string>) => ({
+  success: false,
+  originalError: { status, ...(headers && { headers }) },
+});
+
+it.each([
+  [
+    "401 is an authorization failure",
+    async () => httpFailure(401),
+    { kind: "authorization" },
+  ],
+  [
+    "403 is an authorization failure",
+    async () => httpFailure(403),
+    { kind: "authorization" },
+  ],
+  [
+    "400 is a validation failure",
+    async () => httpFailure(400),
+    { kind: "validation" },
+  ],
+  [
+    "404 is a validation failure",
+    async () => httpFailure(404),
+    { kind: "validation" },
+  ],
+  [
+    "422 is a validation failure",
+    async () => httpFailure(422),
+    { kind: "validation" },
+  ],
+  [
+    "429 is rate-limited and carries only the Retry-After header",
+    async () => httpFailure(429, { "Retry-After": "60" }),
+    { kind: "rate-limited", retryAfter: "60" },
+  ],
+  ["503 is unavailable", async () => httpFailure(503), { kind: "unavailable" }],
+  ["a TimeoutError is a timeout", thrown("TimeoutError"), { kind: "timeout" }],
+  ["an AbortError is a timeout", thrown("AbortError"), { kind: "timeout" }],
+  [
+    "an unlisted status 418 is unknown",
+    async () => httpFailure(418),
+    { kind: "unknown" },
+  ],
+])("classifies a Graph failure: %s", async (_label, setObjects, expected) => {
   const failures: unknown[] = [];
-
-  // Test 401 authorization
   await createGraphPublisher({
     connectionId: async () => "platform-connection",
-    setObjects: async () => ({
-      success: false,
-      originalError: { status: 401 },
-    }),
+    setObjects,
     failure: (failure) => {
       failures.push(failure);
     },
   })(record, binding);
-  expect(failures).toContainEqual({ kind: "authorization" });
+  expect(failures).toEqual([expected]);
+});
 
-  // Test 403 authorization
-  await createGraphPublisher({
-    connectionId: async () => "platform-connection",
-    setObjects: async () => ({
-      success: false,
-      originalError: { status: 403 },
-    }),
-    failure: (failure) => {
-      failures.push(failure);
-    },
-  })(record, binding);
-  expect(failures).toContainEqual({ kind: "authorization" });
-
-  // Test 400 validation
-  await createGraphPublisher({
-    connectionId: async () => "platform-connection",
-    setObjects: async () => ({
-      success: false,
-      originalError: { status: 400 },
-    }),
-    failure: (failure) => {
-      failures.push(failure);
-    },
-  })(record, binding);
-  expect(failures).toContainEqual({ kind: "validation" });
-
-  // Test 404 validation
-  await createGraphPublisher({
-    connectionId: async () => "platform-connection",
-    setObjects: async () => ({
-      success: false,
-      originalError: { status: 404 },
-    }),
-    failure: (failure) => {
-      failures.push(failure);
-    },
-  })(record, binding);
-  expect(failures).toContainEqual({ kind: "validation" });
-
-  // Test 422 validation
-  await createGraphPublisher({
-    connectionId: async () => "platform-connection",
-    setObjects: async () => ({
-      success: false,
-      originalError: { status: 422 },
-    }),
-    failure: (failure) => {
-      failures.push(failure);
-    },
-  })(record, binding);
-  expect(failures).toContainEqual({ kind: "validation" });
-
-  // Test 429 rate-limited with Retry-After
-  await createGraphPublisher({
-    connectionId: async () => "platform-connection",
-    setObjects: async () => ({
-      success: false,
-      originalError: {
-        status: 429,
-        headers: { "Retry-After": "60" },
-      },
-    }),
-    failure: (failure) => {
-      failures.push(failure);
-    },
-  })(record, binding);
-  expect(failures).toContainEqual({ kind: "rate-limited", retryAfter: "60" });
-
-  // Test 503 unavailable
-  await createGraphPublisher({
-    connectionId: async () => "platform-connection",
-    setObjects: async () => ({
-      success: false,
-      originalError: { status: 503 },
-    }),
-    failure: (failure) => {
-      failures.push(failure);
-    },
-  })(record, binding);
-  expect(failures).toContainEqual({ kind: "unavailable" });
-
-  // Test TimeoutError
-  await createGraphPublisher({
-    connectionId: async () => "platform-connection",
-    setObjects: async () => {
-      const err = new Error("timeout");
-      err.name = "TimeoutError";
-      throw err;
-    },
-    failure: (failure) => {
-      failures.push(failure);
-    },
-  })(record, binding);
-  expect(failures).toContainEqual({ kind: "timeout" });
-
-  // Test AbortError
-  await createGraphPublisher({
-    connectionId: async () => "platform-connection",
-    setObjects: async () => {
-      const err = new Error("abort");
-      err.name = "AbortError";
-      throw err;
-    },
-    failure: (failure) => {
-      failures.push(failure);
-    },
-  })(record, binding);
-  expect(failures).toContainEqual({ kind: "timeout" });
-
-  // Test 418 unknown status
-  await createGraphPublisher({
-    connectionId: async () => "platform-connection",
-    setObjects: async () => ({
-      success: false,
-      originalError: { status: 418 },
-    }),
-    failure: (failure) => {
-      failures.push(failure);
-    },
-  })(record, binding);
-  expect(failures).toContainEqual({ kind: "unknown" });
-
-  // Test missing binding → unavailable
+it("classifies a missing Graph connector binding as unavailable", async () => {
+  const failures: unknown[] = [];
   await createGraphPublisher({
     connectionId: async () => undefined,
     setObjects: async () => ({}),
@@ -507,7 +431,7 @@ it("classifies failures by kind and extracts Retry-After header only", async () 
       failures.push(failure);
     },
   })(record, binding);
-  expect(failures).toContainEqual({ kind: "unavailable" });
+  expect(failures).toEqual([{ kind: "unavailable" }]);
 });
 
 it.each([null, false, "malformed"])(
