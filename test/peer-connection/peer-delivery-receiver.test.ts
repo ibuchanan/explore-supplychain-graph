@@ -195,6 +195,8 @@ it.each([
         : secret,
     );
     expect(await request.send()).toEqual(hiddenPeer);
+    // The nonce is claimed only once the request authenticates, so only the
+    // "nonce" case (a failed claim) reaches that write.
     expect(forge.set).toHaveBeenCalledTimes(reason === "nonce" ? 1 : 0);
     expect(readReceipt).not.toHaveBeenCalled();
     expect(commit).not.toHaveBeenCalled();
@@ -287,8 +289,8 @@ it.each([false, true])(
     if (existing) forge.readEntity.mockResolvedValueOnce(lifecycle());
     forge.readEntity.mockResolvedValue(lifecycle(active, "replaced"));
     await delivery().expectReply(503, unconfirmed);
-    expect(readReceipt).toHaveBeenCalledTimes(Number(existing));
     expect(read).not.toHaveBeenCalled();
+    expect(commit).not.toHaveBeenCalled();
   },
 );
 
@@ -388,28 +390,43 @@ it.each(["retention", "receipt"])(
       .mockResolvedValueOnce(undefined)
       .mockResolvedValueOnce({ ...receipt, sequence: 12 });
     await delivery().expectReply(200, accepted(12));
-    expect(readReceipt).toHaveBeenCalledTimes(2);
-    expect(read).toHaveBeenCalledOnce();
+    // Observing the receipt means the uncertain write is not repeated.
+    expect(stage === "retention" ? commit : saveReceipt).toHaveBeenCalledOnce();
+    expect(forge.enqueue).not.toHaveBeenCalled();
+  },
+);
+
+// Mirrors the three-attempt retention loop in src/exchange/peer-delivery.ts.
+const retentionAttempts = 3;
+
+it.each([
+  ["contention", () => commit.mockResolvedValue(false)],
+  [
+    "write failure",
+    () => commit.mockRejectedValue(new Error("write unavailable")),
+  ],
+])(
+  "returns unconfirmed after %s exhausts the retention attempts",
+  async (_reason, arrange) => {
+    arrange();
+    await delivery().expectReply(503, unconfirmed);
+    expect(commit).toHaveBeenCalledTimes(retentionAttempts);
     expect(forge.enqueue).not.toHaveBeenCalled();
   },
 );
 
 it.each([
-  "contention",
-  "write failure",
-  "receipt read failure",
-  "retention read failure",
-])("returns unconfirmed on %s", async (reason) => {
-  if (reason === "contention") commit.mockResolvedValue(false);
-  if (reason === "write failure")
-    commit.mockRejectedValue(new Error("write unavailable"));
-  if (reason === "receipt read failure")
-    readReceipt.mockRejectedValue(new Error("receipt read unavailable"));
-  if (reason === "retention read failure")
-    read.mockRejectedValue(new Error("retention read unavailable"));
+  [
+    "receipt read failure",
+    () => readReceipt.mockRejectedValue(new Error("receipt read unavailable")),
+  ],
+  [
+    "retention read failure",
+    () => read.mockRejectedValue(new Error("retention read unavailable")),
+  ],
+])("returns unconfirmed on %s without writing", async (_reason, arrange) => {
+  arrange();
   await delivery().expectReply(503, unconfirmed);
-  const retries = reason === "contention" || reason === "write failure";
-  expect(readReceipt).toHaveBeenCalledTimes(retries ? 3 : 1);
-  expect(commit).toHaveBeenCalledTimes(retries ? 3 : 0);
+  expect(commit).not.toHaveBeenCalled();
   expect(forge.enqueue).not.toHaveBeenCalled();
 });
