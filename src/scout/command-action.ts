@@ -14,6 +14,7 @@ import { bridgeAudit } from "../logging/audit";
 import { logger } from "../logging/logging";
 import { options } from "../rpc";
 import type { Commands } from "../rpc/generated/contract";
+import { exportRemediation } from "../workdown/export-remediation";
 import { inferWorkdownProfile } from "../workdown/workdown";
 
 const dispatcher = createWebDispatcher(options, { requireAudit: true });
@@ -103,7 +104,9 @@ function deny(gate: 1 | 2 | 3 | 4 | 5 | 6, method: string) {
   } catch {
     // Diagnostics must not change the refusal.
   }
-  return { ok: false, code: -32001 } as const;
+  return gate === 5
+    ? actionFailure(method, -32001)
+    : ({ ok: false, code: -32001 } as const);
 }
 
 function warnFailure(method: string, code: number, stage: string) {
@@ -114,9 +117,18 @@ function warnFailure(method: string, code: number, stage: string) {
   }
 }
 
+function actionFailure(method: string, code: number, transient = false) {
+  const remediation =
+    method === "workdown.export"
+      ? exportRemediation(code, transient, "scout")
+      : undefined;
+  return { ok: false, code, ...(remediation && { remediation }) } as const;
+}
+
 async function preparePreview(
   params: Record<string, unknown>,
   context: CommandContext,
+  read: { transient: boolean },
 ) {
   const method = "workdown.export";
   const issue =
@@ -125,14 +137,14 @@ async function preparePreview(
       : undefined;
   if (!issue) {
     warnFailure(method, -32602, "preview");
-    return { ok: false, code: -32602 } as const;
+    return actionFailure(method, -32602, read.transient);
   }
   const profile = await inferWorkdownProfile(issue, context);
   if ("error" in profile) {
     if (profile.error === "forbidden") return deny(5, method);
     const code = commandErrors[profile.error].code;
     warnFailure(method, code, "preview");
-    return { ok: false, code } as const;
+    return actionFailure(method, code, read.transient);
   }
   return { ok: true, params: { issue, profile: profile.value } } as const;
 }
@@ -191,15 +203,20 @@ export async function runReadAction(
           verified.principal.accountId !== accountId
         )
           return deny(4, method);
-        const commandContext = {
+        const read = { transient: false };
+        const commandContext: CommandContext = {
           installation: site,
           principal: verified.principal,
         };
         if (method === "workdown.export") {
+          commandContext.onTransientJiraRead = () => {
+            read.transient = true;
+          };
           stage = "preview";
-          const preview = await preparePreview(params, commandContext);
+          const preview = await preparePreview(params, commandContext, read);
           if (!preview.ok) return preview;
           params = preview.params;
+          read.transient = false;
         }
         stage = "command";
         const result = await dispatcher.dispatch(
@@ -210,7 +227,7 @@ export async function runReadAction(
         if ("error" in result) {
           if (result.error.code === -32001) return deny(5, method);
           warnFailure(method, result.error.code, stage);
-          return { ok: false, code: result.error.code };
+          return actionFailure(method, result.error.code, read.transient);
         }
         return success(method, result.result);
       } catch {

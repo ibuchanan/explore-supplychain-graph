@@ -360,13 +360,18 @@ describe("workdown.export", () => {
           expect(response).toEqual({
             jsonrpc: "2.0",
             id: 1,
-            error: { code: -32007, message: "Children unreadable" },
+            error: unreadableChildren,
           });
           expect(requests).toBe(prefixLength + 1);
         },
       ),
     );
   });
+  const unreadableChildren = expect.objectContaining({
+    code: -32007,
+    message: "Children unreadable",
+  });
+
   it("rejects a non-final page without a continuation token", async () => {
     const response = await call({
       route: (url) =>
@@ -377,7 +382,7 @@ describe("workdown.export", () => {
     expect(response).toEqual({
       jsonrpc: "2.0",
       id: 1,
-      error: { code: -32007, message: "Children unreadable" },
+      error: unreadableChildren,
     });
   });
   it("returns no partial document when a continuation token repeats", async () => {
@@ -396,7 +401,7 @@ describe("workdown.export", () => {
     expect(response).toEqual({
       jsonrpc: "2.0",
       id: 1,
-      error: { code: -32007, message: "Children unreadable" },
+      error: unreadableChildren,
     });
     expect(pages).toBe(2);
   });
@@ -465,7 +470,7 @@ describe("workdown.export", () => {
       expect(response).toEqual({
         jsonrpc: "2.0",
         id: 1,
-        error: { code: -32007, message: "Children unreadable" },
+        error: unreadableChildren,
       });
     },
   );
@@ -485,7 +490,7 @@ describe("workdown.export", () => {
       expect(response).toEqual({
         jsonrpc: "2.0",
         id: 1,
-        error: { code: -32007, message: "Children unreadable" },
+        error: unreadableChildren,
       });
     },
   );
@@ -506,7 +511,7 @@ describe("workdown.export", () => {
         expect(response).toEqual({
           jsonrpc: "2.0",
           id: 1,
-          error: { code: -32007, message: "Children unreadable" },
+          error: unreadableChildren,
         });
         expect(tokens).toHaveLength(beforeConflict.length + 1);
 
@@ -556,7 +561,7 @@ describe("workdown.export", () => {
     expect(result).toEqual({
       jsonrpc: "2.0",
       id: 1,
-      error: { code: -32007, message: "Children unreadable" },
+      error: unreadableChildren,
     });
   });
 
@@ -585,7 +590,11 @@ describe("workdown.export", () => {
         [row],
         [],
       ]);
-      expect(response).toEqual({ jsonrpc: "2.0", id: 1, error });
+      expect(response).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        error: expect.objectContaining(error),
+      });
       expect(tokens).toEqual([null, "page-1"]);
     },
   );

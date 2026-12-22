@@ -126,7 +126,7 @@ it.each([403, 404])(
     expect(await call({ status, params })).toEqual({
       jsonrpc: "2.0",
       id: 1,
-      error: { code: -32001, message: "Forbidden" },
+      error: expect.objectContaining({ code: -32001, message: "Forbidden" }),
     });
   },
 );

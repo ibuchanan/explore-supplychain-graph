@@ -162,7 +162,17 @@ it.each([401, 403, 404])(
     expect(await call({ status, params })).toEqual({
       jsonrpc: "2.0",
       id: 1,
-      error: { code: -32001, message: "Forbidden" },
+      error: {
+        code: -32001,
+        message: "Forbidden",
+        data: {
+          remediation: {
+            action: "check_reference_and_access",
+            message:
+              "Check the local Jira issue reference and your access to it.",
+          },
+        },
+      },
     });
   },
 );

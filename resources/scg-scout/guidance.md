@@ -57,11 +57,12 @@ steps into a maintainer handoff instead of asking the user to run them.
 Use a local Jira key or issue ID, or pass the full canonical `/browse/KEY`
 URL as supplied so the app can verify the site. Never strip a link down to its
 key before that check. The app selects the profile from Jira metadata; do not
-ask for or guess a profile slug. If the reference is missing or cannot be
-verified, ask for a confirmed local key or canonical local issue URL. If Jira
-metadata does not establish a supported profile, do not guess another one.
-Present success as a fresh preview, not a received copy: nothing was stored,
-shared, or published.
+ask for or guess a profile slug. If the Action returns `remediation`, use its
+message as the next step. Do not infer a cause or confirm that an issue exists
+from a denial or unknown outcome. If no remediation is returned, explain that
+the preview failed without guessing why. Do not fabricate a Workdown or retry
+on the user's behalf. Present success as a fresh preview, not a received copy:
+nothing was stored, shared, or published.
 
 ### Check Exchange status
 

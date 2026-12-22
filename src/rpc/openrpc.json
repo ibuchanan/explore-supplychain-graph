@@ -98,6 +98,15 @@
         }
       ],
       "x-retryable-errors": [-32004, -32006, -32007],
+      "x-error-remediation": {
+        "description": "Optional error.data.remediation is additive. It provides one safe next step: a stable action and a short message for display, not for parsing. Existing codes, messages, and data members retain their meaning; a non-object data value is left intact. For this method, x-retryable-errors identifies codes that can be transient, not advice to retry a particular failure. Absence of a hint does not authorize retry. Other methods do not yet provide this convention.",
+        "actions": {
+          "correct_input": "Invalid params (-32602): supply a Jira issue key or ID and a supported profile.",
+          "review_profile": "Profile mismatch (-32002): review the supported profile rules; the error does not identify a specific mismatch cause.",
+          "check_reference_and_access": "Forbidden, issue ineligible, or unreadable or indeterminate export (-32001, -32004 through -32007): check the local Jira reference and access. This action does not indicate whether an issue exists.",
+          "retry_later": "Unreadable field, indeterminate eligibility, or unreadable children (-32004, -32006, -32007) with an observed transient Jira read failure: try the read-only export again later. Never infer this action solely from the code."
+        }
+      },
       "x-forge-ahead": {
         "web": true,
         "execution": "asUser",

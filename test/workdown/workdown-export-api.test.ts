@@ -8,12 +8,57 @@ import { options } from "../../src/rpc";
 import { descriptionText } from "../../src/workdown/workdown-description";
 import { call, cloudId, epic } from "./workdown-export-harness";
 
+const checkReference = {
+  remediation: {
+    action: "check_reference_and_access",
+    message: "Check the local Jira issue reference and your access to it.",
+  },
+};
+
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
 describe("workdown.export", () => {
+  it("returns corrective guidance without changing the invalid params envelope", async () => {
+    const response = await call({ params: { issue: "DEMO-42" } });
+    expect(response).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: {
+        code: -32602,
+        message: "Invalid params",
+        data: {
+          remediation: {
+            action: "correct_input",
+            message:
+              "Pass a Jira issue key or ID as `issue` and a supported Workdown profile as `profile`.",
+          },
+        },
+      },
+    });
+  });
+  it("distinguishes profile mismatch from invalid params without asserting a cause", async () => {
+    const response = await call({
+      params: { issue: "DEMO-42", profile: "jira-bug" },
+    });
+    expect(response).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: {
+        code: -32002,
+        message: "Profile mismatch",
+        data: {
+          remediation: {
+            action: "review_profile",
+            message:
+              "The work item did not meet the requested profile's rules. Review the supported Workdown profiles before trying again.",
+          },
+        },
+      },
+    });
+  });
   it("escapes literal Markdown in titles", async () => {
     const response = await call({
       issue: {
@@ -122,10 +167,24 @@ describe("workdown.export", () => {
   it.each([403, 404])(
     "does not reveal an unreadable or missing issue (%s)",
     async (status) => {
-      expect((await call({ status: status })).error).toEqual({
+      const response = await call({
+        route: (url) =>
+          url.pathname.includes("/issue/")
+            ? new Response("private Jira diagnostics", { status })
+            : undefined,
+      });
+      expect(response.error).toEqual({
         code: -32001,
         message: "Forbidden",
+        data: {
+          remediation: {
+            action: "check_reference_and_access",
+            message:
+              "Check the local Jira issue reference and your access to it.",
+          },
+        },
       });
+      expect(response).not.toHaveProperty("result");
     },
   );
   it("rejects a readable issue-secured Epic without disclosing its content", async () => {
@@ -144,7 +203,11 @@ describe("workdown.export", () => {
       expect(response).toEqual({
         jsonrpc: "2.0",
         id: 1,
-        error: { code: -32005, message: "Issue ineligible" },
+        error: {
+          code: -32005,
+          message: "Issue ineligible",
+          data: checkReference,
+        },
       });
       expect(JSON.stringify(output.mock.calls)).not.toContain("private-");
     } finally {
@@ -163,7 +226,11 @@ describe("workdown.export", () => {
       expect(response).toEqual({
         jsonrpc: "2.0",
         id: 1,
-        error: { code: -32006, message: "Eligibility undetermined" },
+        error: {
+          code: -32006,
+          message: "Eligibility undetermined",
+          data: checkReference,
+        },
       });
     },
   );
@@ -195,22 +262,42 @@ describe("workdown.export", () => {
       expect(response.error).toEqual({
         code: -32006,
         message: "Eligibility undetermined",
+        data: checkReference,
       });
       expect(response).not.toHaveProperty("result");
     },
   );
-  it("classifies a failed eligibility read without exposing response content", async () => {
-    const response = await call({
-      route: (url) =>
-        url.pathname.includes("/issue/")
-          ? new Response("private-upstream-error", { status: 500 })
-          : undefined,
-    });
-    expect(response.error).toEqual({
-      code: -32006,
-      message: "Eligibility undetermined",
-    });
-  });
+  it.each([429, 503, 400])(
+    "only suggests retry for a classified transient eligibility read (%s)",
+    async (status) => {
+      let reads = 0;
+      const response = await call({
+        route: (url) => {
+          if (!url.pathname.includes("/issue/")) return undefined;
+          reads++;
+          return new Response("private-upstream-error", { status });
+        },
+      });
+      expect(response.error).toEqual({
+        code: -32006,
+        message: "Eligibility undetermined",
+        data: {
+          remediation:
+            status === 400
+              ? {
+                  action: "check_reference_and_access",
+                  message:
+                    "Check the local Jira issue reference and your access to it.",
+                }
+              : {
+                  action: "retry_later",
+                  message: "Jira could not complete the read. Try again later.",
+                },
+        },
+      });
+      expect(reads).toBe(1);
+    },
+  );
   it.each(["transport", "json", "fields"])(
     "fails closed on an invalid eligibility response (%s)",
     async (failure) => {
@@ -227,6 +314,7 @@ describe("workdown.export", () => {
       expect(response.error).toEqual({
         code: -32006,
         message: "Eligibility undetermined",
+        data: checkReference,
       });
     },
   );

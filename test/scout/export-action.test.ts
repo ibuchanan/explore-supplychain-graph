@@ -89,6 +89,17 @@ it("returns bundled documentation with the standard trusted Action context", asy
   });
 });
 
+it("gives issue-only input guidance rather than asking for an export profile", async () => {
+  await expect(previewWorkdown({}, context)).resolves.toEqual({
+    ok: false,
+    code: -32602,
+    remediation: {
+      action: "correct_input",
+      message: "Provide a local Jira issue key, ID, or canonical issue URL.",
+    },
+  });
+});
+
 it.each([
   null,
   [],
@@ -104,7 +115,7 @@ it.each([
 ])(
   "preserves OpenRPC validation for invalid or injected inputs: %j",
   async (payload) => {
-    await expect(previewWorkdown(payload, context)).resolves.toEqual({
+    await expect(previewWorkdown(payload, context)).resolves.toMatchObject({
       ok: false,
       code: -32602,
     });
@@ -137,8 +148,48 @@ it.each([401, 403, 404])(
         : read?.(path),
     );
     const result = await previewWorkdown(params, context);
-    expect(result).toEqual({ ok: false, code: -32001 });
+    expect(result).toEqual({
+      ok: false,
+      code: -32001,
+      remediation: {
+        action: "check_reference_and_access",
+        message: "Check the local Jira issue reference and your access to it.",
+      },
+    });
     expect(boundary.asApp).not.toHaveBeenCalled();
+  },
+);
+
+it.each([
+  [
+    503,
+    -32006,
+    "retry_later",
+    "Jira could not complete the read. Try again later.",
+  ],
+  [
+    404,
+    -32001,
+    "check_reference_and_access",
+    "Check the local Jira issue reference and your access to it.",
+  ],
+])(
+  "carries safe remediation from a failed export Command (%s)",
+  async (status, code, action, message) => {
+    const read = boundary.read.getMockImplementation();
+    boundary.read.mockImplementation((path: string) =>
+      path.includes("/issue/") && !path.includes("?fields=issuetype&")
+        ? new Response("private Jira diagnostics", { status })
+        : read?.(path),
+    );
+    await expect(previewWorkdown(params, context)).resolves.toEqual({
+      ok: false,
+      code,
+      remediation: { action, message },
+    });
+    expect(
+      boundary.read.mock.calls.filter(([path]) => path.includes("/issue/")),
+    ).toHaveLength(2);
   },
 );
 
@@ -155,6 +206,10 @@ it("refuses secured work without revealing its document", async () => {
   await expect(previewWorkdown(params, context)).resolves.toEqual({
     ok: false,
     code: -32005,
+    remediation: {
+      action: "check_reference_and_access",
+      message: "Check the local Jira issue reference and your access to it.",
+    },
   });
 });
 
@@ -299,13 +354,53 @@ it.each([
     );
     await expect(
       previewWorkdown({ issue: "DEMO-42" }, context),
-    ).resolves.toEqual({ ok: false, code });
+    ).resolves.toEqual({
+      ok: false,
+      code,
+      remediation:
+        code === -32002
+          ? {
+              action: "review_profile",
+              message:
+                "This preview did not match a supported Workdown profile. Choose another eligible local work item.",
+            }
+          : {
+              action: "check_reference_and_access",
+              message:
+                "Check the local Jira issue reference and your access to it.",
+            },
+    });
     expect(boundary.read.mock.calls.map(([path]) => path)).toEqual([
       "/rest/api/3/myself",
       "/rest/api/3/issue/DEMO-42?fields=issuetype&failFast=true",
     ]);
   },
 );
+
+it("suggests trying later when Jira cannot transiently verify an issue URL", async () => {
+  const read = boundary.read.getMockImplementation();
+  boundary.read.mockImplementation((path: string) =>
+    path.endsWith("/serverInfo")
+      ? new Response("private Jira diagnostics", { status: 503 })
+      : read?.(path),
+  );
+  await expect(
+    previewWorkdown(
+      { issue: "https://source.example.com/browse/DEMO-42" },
+      context,
+    ),
+  ).resolves.toEqual({
+    ok: false,
+    code: -32602,
+    remediation: {
+      action: "retry_later",
+      message: "Jira could not complete the read. Try again later.",
+    },
+  });
+  expect(
+    boundary.read.mock.calls.some(([path]) => path.includes("/issue/")),
+  ).toBe(false);
+});
 
 it("previews a Bug from a verified local Jira issue URL", async () => {
   await expect(
@@ -327,7 +422,7 @@ it.each([
 ])(
   "rejects a remote or ambiguous Jira link without reading an issue: %s",
   async (issue) => {
-    await expect(previewWorkdown({ issue }, context)).resolves.toEqual({
+    await expect(previewWorkdown({ issue }, context)).resolves.toMatchObject({
       ok: false,
       code: -32602,
     });

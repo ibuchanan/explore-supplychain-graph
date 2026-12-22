@@ -1,3 +1,4 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 import { getAppContext } from "@forge/api";
 import {
   createWebtrigger,
@@ -6,6 +7,7 @@ import {
 import {
   authenticate,
   authenticateAdmin,
+  type CommandContext,
   installation,
 } from "./adapters/jira/jira";
 import {
@@ -17,6 +19,7 @@ import { audit } from "./logging/audit";
 import { observeInvocation, type ReturnedOutcome } from "./logging/invocation";
 import { withOperationalLogs } from "./logging/logging";
 import { completeDiscovery, options } from "./rpc";
+import { exportRemediation } from "./workdown/export-remediation";
 
 const authenticatedHandle = createWebtrigger({
   ...options,
@@ -25,12 +28,24 @@ const authenticatedHandle = createWebtrigger({
   authenticate,
   context: (installation, principal) => ({ installation, principal }),
 });
+const exportRead = new AsyncLocalStorage<{ transient: boolean }>();
 const adminHandle = createWebtrigger({
   ...options,
   audit,
   installation,
   authenticate: authenticateAdmin,
-  context: (installation, principal) => ({ installation, principal }),
+  context: (installation, principal): CommandContext => {
+    const read = exportRead.getStore();
+    return {
+      installation,
+      principal,
+      ...(read && {
+        onTransientJiraRead: () => {
+          read.transient = true;
+        },
+      }),
+    };
+  },
 });
 function isDevelopment(): boolean {
   try {
@@ -58,6 +73,25 @@ const authenticatedMethods = new Set<unknown>([
   "bugSharing.set",
 ]);
 
+function remediateExportResponse(
+  response: WebtriggerResponse,
+  transient: boolean,
+) {
+  if (response.statusCode !== 200) return response;
+  const body = JSON.parse(response.body);
+  if (!body?.error) return response;
+  const { code, data } = body.error;
+  const remediation = exportRemediation(code, transient);
+  if (!remediation || (data !== undefined && !isDataObject(data)))
+    return response;
+  body.error.data = { ...data, remediation };
+  return { ...response, body: JSON.stringify(body) };
+}
+
+function isDataObject(data: unknown): data is Record<string, unknown> {
+  return data !== null && typeof data === "object" && !Array.isArray(data);
+}
+
 const handle: typeof adminHandle = async (request, context) => {
   if (!isDevelopment())
     return {
@@ -74,6 +108,11 @@ const handle: typeof adminHandle = async (request, context) => {
   const admit = authenticatedMethods.has(method)
     ? authenticatedHandle
     : adminHandle;
+  if (method === "workdown.export") {
+    const read = { transient: false };
+    const response = await exportRead.run(read, () => admit(request, context));
+    return remediateExportResponse(response, read.transient);
+  }
   const response = await admit(request, context);
   if (method === "connections.invite")
     return {

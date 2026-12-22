@@ -49,7 +49,10 @@ describe("workdown.export", () => {
       expect(response).toEqual({
         jsonrpc: "2.0",
         id: 1,
-        error: { code: -32004, message: "Field unreadable" },
+        error: expect.objectContaining({
+          code: -32004,
+          message: "Field unreadable",
+        }),
       });
       expect(downstream).not.toHaveBeenCalled();
     }
@@ -382,7 +385,11 @@ describe("workdown.export", () => {
           return undefined;
         },
       });
-      expect(response).toEqual({ jsonrpc: "2.0", id: 1, error });
+      expect(response).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        error: expect.objectContaining(error),
+      });
       expect(childSearch).not.toHaveBeenCalled();
     },
   );

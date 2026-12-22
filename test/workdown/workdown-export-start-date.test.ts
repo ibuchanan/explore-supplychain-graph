@@ -141,7 +141,10 @@ describe("workdown.export", () => {
       expect(response).toEqual({
         jsonrpc: "2.0",
         id: 1,
-        error: { code: -32004, message: "Field unreadable" },
+        error: expect.objectContaining({
+          code: -32004,
+          message: "Field unreadable",
+        }),
       });
       expect(offsets).toEqual(second === undefined ? ["0"] : ["0", "1"]);
       expect(serverInfo).not.toHaveBeenCalled();
@@ -325,7 +328,7 @@ describe("workdown.export", () => {
         expect(response).toEqual({
           jsonrpc: "2.0",
           id: 1,
-          error: expectedError,
+          error: expect.objectContaining(expectedError),
         });
       return response;
     }
@@ -398,7 +401,11 @@ describe("workdown.export", () => {
           route: (url) =>
             url.searchParams.has("projectIds") ? projectSearch() : undefined,
         });
-        expect(response).toEqual({ jsonrpc: "2.0", id: 1, error: unreadable });
+        expect(response).toEqual({
+          jsonrpc: "2.0",
+          id: 1,
+          error: expect.objectContaining(unreadable),
+        });
         expect(projectSearch).not.toHaveBeenCalled();
         expect(await call({ issue: issue })).toEqual(await call());
       },
@@ -506,7 +513,7 @@ describe("workdown.export", () => {
       },
       catalog: [startField],
     });
-    expect(response.error).toEqual({
+    expect(response.error).toMatchObject({
       code: -32004,
       message: "Field unreadable",
     });
@@ -524,7 +531,7 @@ describe("workdown.export", () => {
           fields: { ...epic.fields, ...extra },
         } as typeof epic,
       });
-      expect(response.error).toEqual({
+      expect(response.error).toMatchObject({
         code: -32004,
         message: "Field unreadable",
       });
@@ -540,7 +547,7 @@ describe("workdown.export", () => {
             })
           : undefined,
     });
-    expect(response.error).toEqual({
+    expect(response.error).toMatchObject({
       code: -32004,
       message: "Field unreadable",
     });
