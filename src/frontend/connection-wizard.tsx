@@ -56,30 +56,24 @@ export function ConnectionWizard({
   const [workflow] = useState(() =>
     createConnectionWorkflow({ call: callPeer }),
   );
+  const snapshot = useSyncExternalStore(
+    workflow.subscribe,
+    workflow.getSnapshot,
+  );
   const {
     site,
     page,
     listError,
-    actionError,
     busy,
     step,
-    cloudId,
-    environmentId,
-    bundle,
     rowError,
     acceptingId,
     confirmId,
     canAdd,
     canActOnRow,
     canConfirm,
-    canAuthorize,
-    canImport,
-    cloudIdError,
-    invitationText,
-    environmentIdError,
-  } = useSyncExternalStore(workflow.subscribe, workflow.getSnapshot);
+  } = snapshot;
   const [detailsId, setDetailsId] = useState<string>();
-  const [showSite, setShowSite] = useState(false);
   const empty = !!page && page.connections.length === 0 && !listError;
   const createAction = canAdd ? (
     <Button appearance="primary" onClick={workflow.add}>
@@ -109,101 +103,12 @@ export function ConnectionWizard({
         requires a separate Peer Connection.
       </Text>
       {!empty && createAction}
-      {site && (
-        <Button appearance="subtle" onClick={() => setShowSite(!showSite)}>
-          {showSite ? "Hide site details" : "Show site details"}
-        </Button>
-      )}
-      {site && showSite && (
-        <Stack space="space.100">
-          <Text weight="bold">Site details</Text>
-          <SiteField
-            id="site-cloud-id"
-            label="Jira cloud ID"
-            value={site.cloudId}
-          />
-          <SiteField
-            id="site-environment-id"
-            label="Forge environment ID"
-            value={site.environmentId}
-          />
-        </Stack>
-      )}
-      {!site && page && !busy && (
-        <Text>Site details are unavailable. Try refreshing.</Text>
-      )}
-      {step === "send" || step === "share" ? (
-        <OutgoingInvitation
-          step={step}
-          busy={busy}
-          actionError={actionError}
-          cloudId={cloudId}
-          cloudIdError={cloudIdError}
-          environmentId={environmentId}
-          environmentIdError={environmentIdError}
-          canAuthorize={canAuthorize}
-          invitationText={invitationText}
-          onCloudIdChange={workflow.setCloudId}
-          onEnvironmentIdChange={workflow.setEnvironmentId}
-          onAuthorize={workflow.authorize}
-          onClose={workflow.close}
-          onOpenOperationalLogs={onOpenOperationalLogs}
-        />
-      ) : (
-        step && (
-          <Stack space="space.100">
-            <Heading as="h3" size="medium">
-              {setupHeading[step]}
-            </Heading>
-            {actionError && (
-              <SectionMessage appearance="error">
-                <Stack space="space.100">
-                  <Text>{actionError}</Text>
-                </Stack>
-              </SectionMessage>
-            )}
-            {step === "choose" && (
-              <Inline space="space.100" shouldWrap>
-                <Button onClick={() => workflow.choose("send")}>
-                  Invite to send
-                </Button>
-                <Button onClick={() => workflow.choose("receive")}>
-                  Import invitation to receive
-                </Button>
-              </Inline>
-            )}
-            {step === "receive" && (
-              <Stack space="space.100">
-                <Text>
-                  Invitations do not appear here by themselves. Paste the
-                  invitation the Source Site Admin gave you.
-                </Text>
-                <Label labelFor="peer-bundle">Invitation bundle</Label>
-                <Textfield
-                  id="peer-bundle"
-                  type="password"
-                  value={bundle}
-                  onChange={(event) => workflow.setBundle(event.target.value)}
-                />
-                <Text>
-                  Import saves the invitation. Review the pending row before
-                  accepting.
-                </Text>
-                <Button
-                  appearance="primary"
-                  isDisabled={!canImport}
-                  onClick={() => void workflow.importInvitation()}
-                >
-                  Import
-                </Button>
-              </Stack>
-            )}
-            <Button isDisabled={busy} onClick={workflow.close}>
-              Cancel
-            </Button>
-          </Stack>
-        )
-      )}
+      <SiteDetails site={site} showUnavailable={!!page && !busy} />
+      <InvitationSetup
+        snapshot={snapshot}
+        workflow={workflow}
+        onOpenOperationalLogs={onOpenOperationalLogs}
+      />
       {busy && <Spinner label="Working with Peer Connections" />}
       {listError && (
         <SectionMessage appearance="error">{listError}</SectionMessage>
@@ -293,35 +198,144 @@ export function ConnectionWizard({
   );
 }
 
+type Workflow = ReturnType<typeof createConnectionWorkflow>;
+type Snapshot = ReturnType<Workflow["getSnapshot"]>;
+
+function SiteDetails({
+  site,
+  showUnavailable,
+}: {
+  site: Snapshot["site"];
+  showUnavailable: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  if (!site) {
+    return showUnavailable ? (
+      <Text>Site details are unavailable. Try refreshing.</Text>
+    ) : null;
+  }
+  return (
+    <>
+      <Button appearance="subtle" onClick={() => setExpanded(!expanded)}>
+        {expanded ? "Hide site details" : "Show site details"}
+      </Button>
+      {expanded && (
+        <Stack space="space.100">
+          <Text weight="bold">Site details</Text>
+          <SiteField
+            id="site-cloud-id"
+            label="Jira cloud ID"
+            value={site.cloudId}
+          />
+          <SiteField
+            id="site-environment-id"
+            label="Forge environment ID"
+            value={site.environmentId}
+          />
+        </Stack>
+      )}
+    </>
+  );
+}
+
+function InvitationSetup({
+  snapshot,
+  workflow,
+  onOpenOperationalLogs,
+}: {
+  snapshot: Snapshot;
+  workflow: Workflow;
+  onOpenOperationalLogs: (() => void) | undefined;
+}) {
+  const { step, busy, actionError, bundle, canImport } = snapshot;
+  if (!step) return null;
+  if (step === "send" || step === "share") {
+    return (
+      <OutgoingInvitation
+        step={step}
+        snapshot={snapshot}
+        workflow={workflow}
+        onOpenOperationalLogs={onOpenOperationalLogs}
+      />
+    );
+  }
+  return (
+    <Stack space="space.100">
+      <Heading as="h3" size="medium">
+        {setupHeading[step]}
+      </Heading>
+      {actionError && (
+        <SectionMessage appearance="error">
+          <Stack space="space.100">
+            <Text>{actionError}</Text>
+          </Stack>
+        </SectionMessage>
+      )}
+      {step === "choose" ? (
+        <Inline space="space.100" shouldWrap>
+          <Button onClick={() => workflow.choose("send")}>
+            Invite to send
+          </Button>
+          <Button onClick={() => workflow.choose("receive")}>
+            Import invitation to receive
+          </Button>
+        </Inline>
+      ) : (
+        <Stack space="space.100">
+          <Text>
+            Invitations do not appear here by themselves. Paste the invitation
+            the Source Site Admin gave you.
+          </Text>
+          <Label labelFor="peer-bundle">Invitation bundle</Label>
+          <Textfield
+            id="peer-bundle"
+            type="password"
+            value={bundle}
+            onChange={(event) => workflow.setBundle(event.target.value)}
+          />
+          <Text>
+            Import saves the invitation. Review the pending row before
+            accepting.
+          </Text>
+          <Button
+            appearance="primary"
+            isDisabled={!canImport}
+            onClick={() => void workflow.importInvitation()}
+          >
+            Import
+          </Button>
+        </Stack>
+      )}
+      <Button isDisabled={busy} onClick={workflow.close}>
+        Cancel
+      </Button>
+    </Stack>
+  );
+}
+
 function OutgoingInvitation({
   step,
-  busy,
-  actionError,
-  cloudId,
-  cloudIdError,
-  environmentId,
-  environmentIdError,
-  canAuthorize,
-  invitationText,
-  onCloudIdChange,
-  onEnvironmentIdChange,
-  onAuthorize,
-  onClose,
+  snapshot: {
+    busy,
+    actionError,
+    cloudId,
+    cloudIdError,
+    environmentId,
+    environmentIdError,
+    canAuthorize,
+    invitationText,
+  },
+  workflow: {
+    setCloudId: onCloudIdChange,
+    setEnvironmentId: onEnvironmentIdChange,
+    authorize: onAuthorize,
+    close: onClose,
+  },
   onOpenOperationalLogs,
 }: {
   step: "send" | "share";
-  busy: boolean;
-  actionError: string;
-  cloudId: string;
-  cloudIdError: string;
-  environmentId: string;
-  environmentIdError: string;
-  canAuthorize: boolean;
-  invitationText: string;
-  onCloudIdChange: (value: string) => void;
-  onEnvironmentIdChange: (value: string) => void;
-  onAuthorize: () => void;
-  onClose: () => void;
+  snapshot: Snapshot;
+  workflow: Workflow;
   onOpenOperationalLogs: (() => void) | undefined;
 }) {
   return (
