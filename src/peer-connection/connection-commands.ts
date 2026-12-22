@@ -29,9 +29,9 @@ import {
   peerEndpointHostname,
   peerEndpointIssue,
 } from "./peer-endpoint";
+import { isUuid } from "./peer-wire";
 import { revokePeer } from "./revocation";
 
-const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invitationLifetime = 86_400_000;
 
 type Invitation = Commands["connections.import"]["params"]["invitation"];
@@ -112,11 +112,7 @@ function binding(context: CommandContext, stage?: SetupStage) {
       environmentId: runtime.environmentAri.environmentId,
       cloudId: context.installation.cloudId,
     };
-    if (
-      !Object.values(local).every(
-        (id) => typeof id === "string" && uuid.test(id),
-      )
-    )
+    if (!Object.values(local).every(isUuid))
       return bindingFailure("runtime-identity-invalid", stage);
     if (runtime.installation) {
       if (runtime.installation.ari.installationId !== local.installationId)

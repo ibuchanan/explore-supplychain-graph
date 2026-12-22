@@ -2,7 +2,7 @@ import { getAppContext, webTrigger } from "@forge/api";
 import { installation } from "../adapters/jira/jira";
 import type { PeerEndpointIssue } from "../logging/logging";
 import type { Lifecycle } from "./connection-storage";
-import { type Descriptor, uuid } from "./peer-wire";
+import { type Descriptor, isUuid, uuid } from "./peer-wire";
 
 export type Binding = Omit<Descriptor, "peerEndpoint">;
 
@@ -92,9 +92,7 @@ export function peerBinding(context: {
     cloudId: site.cloudId,
   };
   if (
-    !Object.values(binding).every(
-      (id) => typeof id === "string" && uuid.test(id),
-    ) ||
+    !Object.values(binding).every(isUuid) ||
     (runtime.installation &&
       (runtime.installation.ari.installationId !== binding.installationId ||
         !runtime.installation.contexts.some(
