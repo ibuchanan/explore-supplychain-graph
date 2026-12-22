@@ -285,125 +285,138 @@ describe("workdown.export", () => {
     expect(paged.result).toContain("Pipe \\| \\<text\\>");
     expect(validateWorkdown(paged.result)).toBe(true);
   });
-  it("fails closed on malformed pagination or transport failure after any valid prefix", async () => {
-    const invalidPage = fc.oneof(
-      fc.constant({ issues: [child], isLast: false }),
-      fc.constant({ issues: [child] }),
-      inlineText.map((token) => ({
-        issues: [child],
-        isLast: true,
-        nextPageToken: token,
-      })),
-      fc.jsonValue().map((warning) => ({
-        issues: [child],
-        isLast: true,
-        warnings: [warning],
-      })),
-      fc
-        .jsonValue()
-        .filter((value) => typeof value !== "boolean")
-        .map((isLast) => ({ issues: [child], isLast })),
-      fc
-        .jsonValue()
-        .filter((value) => !Array.isArray(value))
-        .map((issues) => ({ issues, isLast: true })),
-      fc.constant(null),
-    );
-    await fc.assert(
-      fc.asyncProperty(
-        childPages,
-        fc.nat(),
-        fc.constantFrom(
-          "page",
-          "failed-page",
-          "repeated-token",
-          "bad-json",
-          "network",
-        ),
-        invalidPage,
-        fc.constantFrom(401, 403, 404, 429, 500, 503),
-        async ({ pages }, offset, failure, malformed, status) => {
-          const prefixLength =
-            failure === "repeated-token"
-              ? 1 + (offset % pages.length)
-              : offset % (pages.length + 1);
-          let requests = 0;
-          const response = await call({
-            route: (url) => {
-              if (!url.pathname.endsWith("/search/jql")) return undefined;
-              const index = requests++;
-              if (index < prefixLength)
-                return Response.json({
-                  issues: pages[index],
-                  isLast: false,
-                  nextPageToken: `page-${index + 1}`,
-                });
-              if (index > prefixLength)
-                throw new Error("Unexpected request after failed page");
-              if (failure === "network")
-                throw new Error("private-network-details");
-              if (failure === "bad-json")
-                return new Response("private-invalid-json");
-              if (failure === "failed-page")
-                return new Response("private-upstream", { status });
-              return Response.json(
-                failure === "repeated-token"
-                  ? {
-                      issues: [],
-                      isLast: false,
-                      nextPageToken: `page-${1 + (offset % prefixLength)}`,
-                    }
-                  : malformed,
-              );
-            },
-          });
-          expect(response).toEqual({
-            jsonrpc: "2.0",
-            id: 1,
-            error: unreadableChildren,
-          });
-          expect(requests).toBe(prefixLength + 1);
-        },
-      ),
-    );
-  });
   const unreadableChildren = expect.objectContaining({
     code: -32007,
     message: "Children unreadable",
   });
 
-  it("rejects a non-final page without a continuation token", async () => {
-    const response = await call({
-      route: (url) =>
-        url.pathname.endsWith("/search/jql")
-          ? Response.json({ issues: [child], isLast: false })
-          : undefined,
+  describe("child pagination failures", () => {
+    const prefixLength = fc.nat(11);
+
+    async function expectFailedPage(validPages: number, fail: () => Response) {
+      const tokens: (string | null)[] = [];
+      const response = await call({
+        route: (url) => {
+          if (!url.pathname.endsWith("/search/jql")) return undefined;
+          const index = tokens.length;
+          tokens.push(url.searchParams.get("nextPageToken"));
+          if (index === validPages) return fail();
+          if (index > validPages)
+            throw new Error("Unexpected request after failed child page");
+          return Response.json({
+            issues: index === 0 ? [child] : [],
+            isLast: false,
+            nextPageToken: `page-${index + 1}`,
+          });
+        },
+      });
+      expect(tokens).toEqual([
+        null,
+        ...Array.from(
+          { length: validPages },
+          (_, index) => `page-${index + 1}`,
+        ),
+      ]);
+      expect(response).toEqual({
+        jsonrpc: "2.0",
+        id: 1,
+        error: unreadableChildren,
+      });
+      expect(JSON.stringify(response)).not.toContain("private-");
+    }
+
+    it.each([
+      [
+        "a non-final page without a continuation token",
+        fc.constant({ issues: [], isLast: false }),
+      ],
+      ["a page without a terminal marker", fc.constant({ issues: [] })],
+      ["a null page", fc.constant(null)],
+      [
+        "a terminal page with a continuation token",
+        inlineText.map((nextPageToken) => ({
+          issues: [],
+          isLast: true,
+          nextPageToken,
+        })),
+      ],
+      [
+        "unexpected warnings",
+        fc
+          .jsonValue()
+          .filter((warnings) => !Array.isArray(warnings) || warnings.length > 0)
+          .map((warnings) => ({ issues: [], isLast: true, warnings })),
+      ],
+      [
+        "a non-boolean terminal marker",
+        fc
+          .jsonValue()
+          .filter((isLast) => typeof isLast !== "boolean")
+          .map((isLast) => ({ issues: [], isLast })),
+      ],
+      [
+        "a non-array issue list",
+        fc
+          .jsonValue()
+          .filter((issues) => !Array.isArray(issues))
+          .map((issues) => ({ issues, isLast: true })),
+      ],
+    ] as const)("rejects %s after a valid prefix", async (_label, page) => {
+      await fc.assert(
+        fc.asyncProperty(prefixLength, page, (length, malformed) =>
+          expectFailedPage(length, () => Response.json(malformed)),
+        ),
+      );
     });
-    expect(response).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      error: unreadableChildren,
+
+    it("returns no partial Workdown when any earlier continuation token repeats", async () => {
+      await fc.assert(
+        fc.asyncProperty(
+          fc.integer({ min: 1, max: 11 }),
+          fc.nat(),
+          (length, index) =>
+            expectFailedPage(length, () =>
+              Response.json({
+                issues: [],
+                isLast: false,
+                nextPageToken: `page-${1 + (index % length)}`,
+              }),
+            ),
+        ),
+      );
     });
-  });
-  it("returns no partial document when a continuation token repeats", async () => {
-    let pages = 0;
-    const response = await call({
-      route: (url) => {
-        if (!url.pathname.endsWith("/search/jql")) return undefined;
-        if (++pages > 2) throw new Error("test stops unbounded pagination");
-        return Response.json({
-          issues: pages === 1 ? [child] : [],
-          isLast: false,
-          nextPageToken: "again",
-        });
+
+    it.each([401, 403, 404, 429, 500, 503])(
+      "rejects HTTP %i after a valid prefix without exposing the response body",
+      async (status) => {
+        await fc.assert(
+          fc.asyncProperty(prefixLength, (length) =>
+            expectFailedPage(
+              length,
+              () => new Response("private-upstream", { status }),
+            ),
+          ),
+        );
       },
+    );
+
+    it("rejects invalid JSON after a valid prefix", async () => {
+      await fc.assert(
+        fc.asyncProperty(prefixLength, (length) =>
+          expectFailedPage(length, () => new Response("private-invalid-json")),
+        ),
+      );
     });
-    expect(response).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      error: unreadableChildren,
+
+    it("rejects a network failure after a valid prefix", async () => {
+      await fc.assert(
+        fc.asyncProperty(prefixLength, (length) =>
+          expectFailedPage(length, () => {
+            throw new Error("private-network-details");
+          }),
+        ),
+      );
     });
-    expect(pages).toBe(2);
   });
   it("silently excludes secured children without exposing their data or counts", async () => {
     const logs = vi.spyOn(console, "info").mockImplementation(() => {});
