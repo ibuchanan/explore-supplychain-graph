@@ -14,21 +14,13 @@ import {
   storePeerSecret,
   writeLifecycle,
 } from "./connection-storage";
+import { peerParties, revocationChannel } from "./peer-channel";
 import { type Binding, localDescriptor, peerBinding } from "./peer-endpoint";
-import {
-  admitPeer,
-  authenticPeerReply,
-  notFound,
-  peerParties,
-  postPeer,
-  rejected,
-} from "./peer-transport";
+import { notFound, rejected } from "./peer-transport";
 import {
   type Descriptor,
   type decodeHeaders,
   digest,
-  keys,
-  requestFields,
   uuid,
   validKey,
 } from "./peer-wire";
@@ -196,42 +188,20 @@ async function sendRevocation(before: Lifecycle, binding: Binding) {
     await finish(current, "failed");
     return;
   }
-  const metadata = {
-    connectionId: id,
-    operationId: revocation.operationId,
-    nonce: randomUUID(),
-    timestamp: new Date().toISOString(),
-    generation: String(record.credentialGeneration),
-  };
-  const { source, destination, recipient, sender } = wire;
-  const key = keys(
+  const channel = revocationChannel(
     secret,
-    source,
-    destination,
+    wire,
     id,
-    metadata.generation,
-    sender,
+    String(record.credentialGeneration),
   );
-  const fields = requestFields(
-    source,
-    destination,
-    metadata,
-    revokeBody,
-    recipient,
-  );
+  const metadata = channel.metadata(revocation.operationId);
   let status: "acknowledged" | "failed" | undefined;
   try {
-    const { response, content } = await postPeer(
-      recipient,
+    const { response, content, authentic } = await channel.post(
       metadata,
       revokeBody,
-      key.request,
-      fields,
     );
-    if (
-      !expired() &&
-      authenticPeerReply(response, content, key.response, fields)
-    ) {
+    if (!expired() && authentic) {
       if (response.status === 200 && content === revokedBody)
         status = "acknowledged";
       if (response.status === 409 && content === rejected) status = "failed";
@@ -261,18 +231,9 @@ export async function receiveRevocation(
     record.state === "revoked" ? "revocation" : "operational",
   );
   if (!validKey(secret)) return notFound;
-  const { source, destination, recipient, sender } = wire;
-  const key = keys(
-    secret,
-    source,
-    destination,
-    id,
-    metadata.generation,
-    sender,
-  );
-  const fields = requestFields(source, destination, metadata, body, recipient);
+  const channel = revocationChannel(secret, wire, id, metadata.generation);
   if (expired()) return notFound;
-  const { reply } = await admitPeer(decoded, key, fields);
+  const { reply } = await channel.admit(decoded, body);
   if (!reply || expired()) return notFound;
   const receipt = {
     operationId: metadata.operationId,

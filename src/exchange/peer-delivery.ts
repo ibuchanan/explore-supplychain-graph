@@ -1,4 +1,3 @@
-import { randomUUID } from "node:crypto";
 import { err, ok } from "@forge-ahead/errors";
 import {
   type DeliveryFence,
@@ -12,13 +11,10 @@ import {
   readLifecycle,
   readPeerSecret,
 } from "../peer-connection/connection-storage";
+import { deliveryChannel, peerParties } from "../peer-connection/peer-channel";
 import { localDescriptor, peerBinding } from "../peer-connection/peer-endpoint";
 import {
-  admitPeer,
-  authenticPeerReply,
   notFound,
-  peerParties,
-  postPeer,
   rejected,
   uniqueMembers,
 } from "../peer-connection/peer-transport";
@@ -26,8 +22,6 @@ import {
   type Descriptor,
   type decodeHeaders,
   digest,
-  keys,
-  requestFields,
   validKey,
 } from "../peer-connection/peer-wire";
 import { retainedCandidate } from "../publication/destination";
@@ -68,14 +62,13 @@ export async function sendPeerDelivery(
     (await readLifecycle(connection))?.revision !== current.revision
   )
     return err("connection-unavailable");
-  const { source, destination } = wire;
-  const metadata = {
-    connectionId: connection,
-    generation: String(record.credentialGeneration),
-    operationId: attempt.operationId,
-    nonce: randomUUID(),
-    timestamp: new Date(Date.now()).toISOString(),
-  };
+  const channel = deliveryChannel(
+    secret,
+    wire,
+    connection,
+    String(record.credentialGeneration),
+  );
+  const metadata = channel.metadata(attempt.operationId);
   const { document, updateSequenceNumber, workdown } = candidate;
   const body = JSON.stringify({
     operation: "deliver",
@@ -83,32 +76,8 @@ export async function sendPeerDelivery(
     updateSequenceNumber,
     workdown,
   });
-  const key = keys(
-    secret,
-    source,
-    destination,
-    connection,
-    metadata.generation,
-    "delivery",
-  );
-  const fields = requestFields(
-    source,
-    destination,
-    metadata,
-    body,
-    destination,
-  );
-  const { response, content } = await postPeer(
-    destination,
-    metadata,
-    body,
-    key.request,
-    fields,
-  );
-  if (
-    Buffer.byteLength(content) > 4096 ||
-    !authenticPeerReply(response, content, key.response, fields)
-  )
+  const { response, content, authentic } = await channel.post(metadata, body);
+  if (Buffer.byteLength(content) > 4096 || !authentic)
     return err("delivery-unconfirmed");
   if (response.status === 409 && content === rejected)
     return err("connection-unavailable");
@@ -147,23 +116,9 @@ export async function receiveDelivery(
   const wire = peerParties(local, record, true);
   const secret = await readPeerSecret<string>(connection, "operational");
   if (!wire || !validKey(secret)) return notFound;
-  const { source, destination } = wire;
-  const key = keys(
-    secret,
-    source,
-    destination,
-    connection,
-    generation,
-    "delivery",
-  );
-  const fields = requestFields(
-    source,
-    destination,
-    metadata,
-    body,
-    destination,
-  );
-  const { reply } = await admitPeer(decoded, key, fields);
+  const { source } = wire;
+  const channel = deliveryChannel(secret, wire, connection, generation);
+  const { reply } = await channel.admit(decoded, body);
   if (!reply) return notFound;
   const unconfirmed = () => reply(503, '{"outcome":"unconfirmed"}');
   const refusal = () => reply(409, rejected);

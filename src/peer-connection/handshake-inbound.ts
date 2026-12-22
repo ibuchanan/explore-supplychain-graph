@@ -16,12 +16,15 @@ import {
   removeBootstrap,
   windowMs,
 } from "./handshake-common";
+import {
+  handshakeChannel,
+  handshakeChannelWithKeys,
+  type SigningKeys,
+} from "./peer-channel";
 import { isForgeEndpoint, peerDescriptor } from "./peer-endpoint";
 import {
-  admitPeer,
   notFound,
   rejected,
-  type SigningKeys,
   unavailable,
   uniqueMembers,
 } from "./peer-transport";
@@ -29,8 +32,6 @@ import {
   type Descriptor,
   type decodeHeaders,
   digest,
-  keys,
-  requestFields,
   uuid,
   validKey,
 } from "./peer-wire";
@@ -172,6 +173,32 @@ function prepareReadiness({
   };
 }
 
+// An accepted bootstrap replays with the keys retained at acceptance, because
+// the bootstrap secret itself is already retired.
+async function openChannel(
+  parties: { source: Descriptor; destination: Descriptor },
+  secretName: HandshakePhase["secretName"],
+  id: string,
+  generation: string,
+  replay: boolean,
+) {
+  const channel = replay
+    ? await readPeerSecret<SigningKeys>(id, "receipt-keys").then(
+        (retained) =>
+          retained &&
+          handshakeChannelWithKeys(retained, parties, id, generation),
+      )
+    : await readPeerSecret<string>(id, secretName).then(
+        (secret) =>
+          validKey(secret) && handshakeChannel(secret, parties, id, generation),
+      );
+  return channel &&
+    validKey(channel.key.request) &&
+    validKey(channel.key.response)
+    ? channel
+    : undefined;
+}
+
 async function authenticateHandshake(
   { source, before, decoded, body }: PeerMessage,
   { destination, secretName, receiptField }: HandshakePhase,
@@ -182,32 +209,35 @@ async function authenticateHandshake(
   const { metadata } = decoded;
   const id = metadata.connectionId;
   const record = before.payload.record;
-  const secret = await readPeerSecret<string>(id, secretName);
   const receipt = before.payload[receiptField];
   const bodyDigest = digest(body);
   const exact =
     receipt?.operationId === metadata.operationId &&
     receipt.digest === bodyDigest;
-  const key =
-    secretName === "bootstrap" && record.state === "active" && exact
-      ? await readPeerSecret<SigningKeys>(id, "receipt-keys")
-      : validKey(secret)
-        ? keys(secret, source, destination, id, metadata.generation)
-        : undefined;
+  const channel = await openChannel(
+    { source, destination },
+    secretName,
+    id,
+    metadata.generation,
+    secretName === "bootstrap" && record.state === "active" && exact,
+  );
   if (
-    !key ||
-    !validKey(key.request) ||
-    !validKey(key.response) ||
+    !channel ||
     (secretName === "operational" && record.credentialGeneration !== 1)
   ) {
     refuse();
     return;
   }
-  const fields = requestFields(source, destination, metadata, body);
-  const admission = await admitPeer(decoded, key, fields);
+  const admission = await channel.admit(decoded, body);
   if (admission.error === "signature") refuse();
   if (!admission.reply) return;
-  return { key, receipt, bodyDigest, exact, reply: admission.reply };
+  return {
+    key: channel.key,
+    receipt,
+    bodyDigest,
+    exact,
+    reply: admission.reply,
+  };
 }
 
 async function replayCompletionAudit(

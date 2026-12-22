@@ -14,15 +14,10 @@ import {
   removeBootstrap,
   windowMs,
 } from "./handshake-common";
+import { handshakeChannel } from "./peer-channel";
 import { peerDescriptor } from "./peer-endpoint";
-import { authenticPeerReply, postPeer, rejected } from "./peer-transport";
-import {
-  type Descriptor,
-  digest,
-  keys,
-  requestFields,
-  validKey,
-} from "./peer-wire";
+import { rejected } from "./peer-transport";
+import { type Descriptor, digest, validKey } from "./peer-wire";
 
 const newSecret = () => randomBytes(32).toString("base64url");
 
@@ -272,26 +267,18 @@ async function sendRecordedHandshake(
   const sendingAt = Date.now();
   if (sendingAt >= deadline || !phase.canSend(record, sendingAt))
     return unconfirmed(phase, "send-window-closed");
-  const metadata = {
-    connectionId: id,
-    operationId,
-    nonce: randomUUID(),
-    timestamp: new Date(sendingAt).toISOString(),
-    generation: phase.generation,
-  };
-  const key = keys(secret, source, destination, id, metadata.generation);
-  const fields = requestFields(source, destination, metadata, body);
+  const channel = handshakeChannel(
+    secret,
+    { source, destination },
+    id,
+    phase.generation,
+  );
+  const metadata = channel.metadata(operationId, sendingAt);
   try {
-    const { response, content } = await postPeer(
-      source,
-      metadata,
-      body,
-      key.request,
-      fields,
-    );
+    const { response, content, authentic } = await channel.post(metadata, body);
     // A 404 or 503 from the other site is deliberately unsigned, so status is
     // the only clue the sender gets about why it was not accepted.
-    if (!authenticPeerReply(response, content, key.response, fields))
+    if (!authentic)
       return unconfirmed(phase, "unsigned-reply", response.status);
     const outcome = phase.replies.get(response.status);
     if (!outcome || content !== outcome.body)
