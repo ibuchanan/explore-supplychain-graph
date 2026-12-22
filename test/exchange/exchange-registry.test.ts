@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { beforeEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -52,6 +51,7 @@ import {
   registrationsForSubject,
   rememberExchange,
 } from "../../src/exchange/exchange-registry";
+import { registrationDigest } from "../support/exchange-keys";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const registration = {
@@ -83,9 +83,7 @@ it("finds legacy registrations for one Subject across Connection pages without r
   };
   // Pre-rollout keys have no Subject index or migration marker.
   const legacyKey = (connection: string, document: string) =>
-    `exchange-registration:${cloudId}:${createHash("sha256")
-      .update(JSON.stringify([connection, document]))
-      .digest("hex")}`;
+    `exchange-registration:${cloudId}:${registrationDigest(connection, document)}`;
   const unrelated = registration.document.replace("10042", "10043");
   state.values.set(legacyKey(registration.connection, unrelated), {
     ...registration,

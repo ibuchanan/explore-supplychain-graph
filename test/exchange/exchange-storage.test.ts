@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { ok } from "@forge-ahead/errors";
 import * as fc from "fast-check";
 import { beforeEach, expect, it, vi } from "vitest";
@@ -13,6 +12,7 @@ vi.mock("@forge/kvs", async (original) =>
 import { readDeliveryReceipt } from "../../src/exchange/delivery-receipts";
 import { exchangeStore } from "../../src/exchange/exchange-storage";
 import { resetMockStorage, state } from "./exchange-kvs-fake";
+import { sha256 } from "../support/exchange-keys";
 
 beforeEach(resetMockStorage);
 
@@ -265,7 +265,7 @@ it("confirms an uncertain atomic write by readback and propagates a failed write
 });
 
 const readKey = "read-snapshot";
-const metadataKey = createHash("sha256").update(readKey).digest("hex");
+const metadataKey = sha256(readKey);
 const chunkKey = `${metadataKey}:0`;
 const snapshot = {
   ...record,

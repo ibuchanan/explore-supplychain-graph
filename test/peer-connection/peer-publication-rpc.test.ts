@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
 import {
@@ -17,6 +16,7 @@ import {
   transferWorkdown,
   webhookConfiguration,
 } from "./peer-harness";
+import { exchangeDocumentKey, graphExternalId } from "../support/exchange-keys";
 
 it("reads retained Workdown locally on an enabled incoming Peer Connection", async () => {
   jiraAdmin(false);
@@ -30,16 +30,12 @@ it("reads retained Workdown locally on an enabled incoming Peer Connection", asy
     ),
     "utf8",
   ).replaceAll("00000000-0000-4000-8000-000000000001", sourceCloud);
-  const key = createHash("sha256")
-    .update(
-      JSON.stringify([
-        peerState.localCloud,
-        connection,
-        "destination",
-        document,
-      ]),
-    )
-    .digest("hex");
+  const key = exchangeDocumentKey(
+    peerState.localCloud,
+    connection,
+    "destination",
+    document,
+  );
   forge.readEntity.mockImplementation(async (id: string) => {
     if (id === connection)
       return {
@@ -210,9 +206,7 @@ async function signedPeerPublication(webhook: string) {
       JSON.parse((await rpc("document.get", { connection, document })).body)
         .result,
     ).toMatchObject({ workdown, updateSequenceNumber: 12, loopback: false });
-    const externalId = `workdown:v1:${createHash("sha256")
-      .update(JSON.stringify([connection, document]))
-      .digest("hex")}`;
+    const externalId = graphExternalId(connection, document);
     forge.get.mockImplementation(async (key) =>
       key === `workdown-graph:${peerState.localCloud}:development-loopback`
         ? "synthetic-twg-connector"
@@ -505,9 +499,7 @@ const pendingWithdrawal = {
 
 async function withdrawalFixture() {
   const { connection, read, localStore } = await deliverRetainedUpdate();
-  const externalId = `workdown:v1:${createHash("sha256")
-    .update(JSON.stringify([connection, transferDocument]))
-    .digest("hex")}`;
+  const externalId = graphExternalId(connection, transferDocument);
   const accepted = {
     success: true,
     results: {

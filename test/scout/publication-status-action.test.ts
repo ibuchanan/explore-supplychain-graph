@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -20,6 +19,7 @@ vi.mock("@forge/teamwork-graph", async () =>
 
 import { checkPublicationStatus } from "../../src/scout/publication-status-action";
 import { readReceivedWorkdown } from "../../src/scout/received-workdown-action";
+import { exchangeDocumentKey } from "../support/exchange-keys";
 
 // The Destination installation is local; the document ARI names the Source
 // site. Destination-local reads must not require or inherit Source access.
@@ -33,16 +33,12 @@ const params = {
   connection: "77777777-7777-4777-8777-777777777777",
   document: `ari:cloud:jira:${sourceCloudId}:issue/10042`,
 };
-const base = createHash("sha256")
-  .update(
-    JSON.stringify([
-      cloudId,
-      params.connection,
-      "destination",
-      params.document,
-    ]),
-  )
-  .digest("hex");
+const base = exchangeDocumentKey(
+  cloudId,
+  params.connection,
+  "destination",
+  params.document,
+);
 const workdown = readFileSync(
   "test/fixtures/workdown-export/epic-empty-description.workdown",
   "utf8",

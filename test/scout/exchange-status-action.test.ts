@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
@@ -19,6 +18,7 @@ vi.mock("@forge/teamwork-graph", async () =>
 );
 
 import { checkExchangeStatus } from "../../src/scout/exchange-status-action";
+import { exchangeDocumentKey } from "../support/exchange-keys";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const context = {
@@ -29,11 +29,12 @@ const params = {
   connection: "77777777-7777-4777-8777-777777777777",
   document: `ari:cloud:jira:${cloudId}:issue/10042`,
 };
-const base = createHash("sha256")
-  .update(
-    JSON.stringify([cloudId, params.connection, "source", params.document]),
-  )
-  .digest("hex");
+const base = exchangeDocumentKey(
+  cloudId,
+  params.connection,
+  "source",
+  params.document,
+);
 const workdown = readFileSync(
   "test/fixtures/workdown-export/epic-empty-description.workdown",
   "utf8",

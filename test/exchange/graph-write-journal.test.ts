@@ -1,4 +1,3 @@
-import { createHash } from "node:crypto";
 import { ok } from "@forge-ahead/errors";
 import { beforeEach, expect, it, vi } from "vitest";
 
@@ -11,12 +10,13 @@ vi.mock("@forge/kvs", async (original) =>
 import { recordGraphWrite } from "../../src/exchange/graph-write-journal";
 import { nextWithdrawalTarget } from "../../src/exchange/withdrawal-inventory";
 import { resetMockStorage, state } from "./exchange-kvs-fake";
+import { sha256 } from "../support/exchange-keys";
 
 beforeEach(resetMockStorage);
 
 const graphConnection = "graph-peer";
 const graphFence = { connection: graphConnection, revision: "active" };
-const graphCursor = createHash("sha256").update("graph-record").digest("hex");
+const graphCursor = sha256("graph-record");
 const graphKey = `withdrawal-item:${graphCursor}`;
 const graphItem = (unresolved: number) => ({
   next: null,

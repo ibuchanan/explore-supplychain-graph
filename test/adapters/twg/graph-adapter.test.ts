@@ -1,8 +1,11 @@
-import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as graphAdapter from "../../../src/adapters/twg/graph";
+import {
+  exchangeDocumentKey,
+  registrationDigest,
+} from "../../support/exchange-keys";
 
 const { ingestWorkdown, onGraphConnectionChange } = graphAdapter;
 
@@ -171,16 +174,12 @@ it("restores an acknowledged Workdown unchanged without notifying again", async 
   forge.delete.mockImplementation(async (key) => {
     stored.delete(key);
   });
-  const base = createHash("sha256")
-    .update(
-      JSON.stringify([
-        cloudId,
-        binding.connection,
-        "destination",
-        record.document,
-      ]),
-    )
-    .digest("hex");
+  const base = exchangeDocumentKey(
+    cloudId,
+    binding.connection,
+    "destination",
+    record.document,
+  );
   const metadata = {
     version: "7",
     publication: "[7,false]",
@@ -201,9 +200,10 @@ it("restores an acknowledged Workdown unchanged without notifying again", async 
       };
     return undefined;
   });
-  const registrationHash = createHash("sha256")
-    .update(JSON.stringify([binding.connection, record.document]))
-    .digest("hex");
+  const registrationHash = registrationDigest(
+    binding.connection,
+    record.document,
+  );
   forge.query.mockReturnValue({
     where() {
       return this;
@@ -266,11 +266,12 @@ it("restores an acknowledged Workdown unchanged without notifying again", async 
 
 it("replays retained peer inventory, skipping stale entries and a repeated cursor", async () => {
   const connection = "00000000-0000-4000-8000-000000000004";
-  const base = createHash("sha256")
-    .update(
-      JSON.stringify([cloudId, connection, "destination", record.document]),
-    )
-    .digest("hex");
+  const base = exchangeDocumentKey(
+    cloudId,
+    connection,
+    "destination",
+    record.document,
+  );
   const rows = new Map<string, unknown>([
     [
       connection,
