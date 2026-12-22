@@ -47,8 +47,8 @@ vi.mock("../../src/exchange-storage", async (original) => ({
     compareAndSet: (...args) => store.compareAndSet(...args),
   } satisfies ExchangeStore,
 }));
-vi.mock("../../src/peer-handshake", async (original) => ({
-  ...(await original<typeof import("../../src/peer-handshake")>()),
+vi.mock("../../src/exchange/peer-delivery", async (original) => ({
+  ...(await original<typeof import("../../src/exchange/peer-delivery")>()),
   sendPeerDelivery: state.send,
 }));
 vi.mock("../../src/adapters/jira/jira-event-adapter", () => ({

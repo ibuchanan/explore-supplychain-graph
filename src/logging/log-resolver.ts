@@ -5,8 +5,11 @@ import { withLogContext } from "@forge-ahead/logging";
 import { createWebDispatcher } from "@forge-ahead/rpc";
 import { authenticateAdmin, installation } from "../adapters/jira/jira";
 import { withJiraBudget } from "../adapters/jira/jira-budget";
+import {
+  peerEndpointHostname,
+  peerEndpointIssue,
+} from "../peer-connection/peer-endpoint";
 import { repairPeerEndpoint } from "../peer-connection/peer-endpoint-repair";
-import { peerEndpointHostname, peerEndpointIssue } from "../peer-handshake";
 import { options } from "../rpc";
 import type { Commands } from "../rpc/generated/contract";
 import { bridgeAudit } from "./audit";

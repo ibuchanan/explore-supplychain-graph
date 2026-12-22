@@ -12,12 +12,15 @@ import { commandErrors } from "../errors/command-errors";
 import { createExchangeCommands } from "../exchange";
 import { bugSharing } from "../exchange/bug-sharing";
 import { rememberExchange } from "../exchange/exchange-registry";
+import { sendPeerDelivery } from "../exchange/peer-delivery";
 import { exchangeStore } from "../exchange-storage";
 import { logger } from "../logging/logging";
 import { listLogs } from "../logging/logs";
 import { connectionCommands } from "../peer-connection/connection-commands";
-import { readLifecycle } from "../peer-connection/connection-storage";
-import { activePeer, sendPeerDelivery } from "../peer-handshake";
+import {
+  activePeer,
+  readLifecycle,
+} from "../peer-connection/connection-storage";
 import { webhookCommands } from "../publication/automation-webhook";
 import { exportWorkdown, generateWorkdown } from "../workdown/workdown";
 import { validateWorkdown } from "../workdown/workdown-validation";

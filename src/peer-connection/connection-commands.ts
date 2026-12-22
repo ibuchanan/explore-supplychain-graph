@@ -9,14 +9,6 @@ import {
   type PeerEndpointIssue,
   type SetupDetail,
 } from "../logging/logging";
-import {
-  acceptPeer,
-  isForgeEndpoint,
-  localDescriptor,
-  peerEndpointHostname,
-  peerEndpointIssue,
-  revokePeer,
-} from "../peer-handshake";
 import type { Commands } from "../rpc/generated/contract";
 import {
   openConnectionCursor,
@@ -29,6 +21,14 @@ import {
   pageConnections,
   readLifecycle,
 } from "./connection-storage";
+import { acceptPeer } from "./handshake-outbound";
+import {
+  isForgeEndpoint,
+  localDescriptor,
+  peerEndpointHostname,
+  peerEndpointIssue,
+} from "./peer-endpoint";
+import { revokePeer } from "./revocation";
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invitationLifetime = 86_400_000;

@@ -1,7 +1,7 @@
 import { webTrigger } from "@forge/api";
 import { kvs } from "@forge/kvs";
-import { peerEndpointHostname, peerEndpointIssue } from "../peer-handshake";
 import { pageConnections } from "./connection-storage";
+import { peerEndpointHostname, peerEndpointIssue } from "./peer-endpoint";
 
 const moduleKey = "workdown-peer";
 

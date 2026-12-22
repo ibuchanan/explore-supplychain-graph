@@ -65,7 +65,10 @@ function fixture(phase: "accept" | "ready" = "accept") {
     commit,
     // Load after the harness installs the Forge mocks.
     run: async (target = local) =>
-      (await import("../../src/peer-handshake")).acceptPeer(lifecycle, target),
+      (await import("../../src/peer-connection/handshake-outbound")).acceptPeer(
+        lifecycle,
+        target,
+      ),
   };
 }
 

@@ -12,7 +12,7 @@ import { findRegistration } from "./exchange/exchange-registry";
 import { consumeWithdrawal } from "./exchange/withdrawal";
 import { observeInvocation } from "./logging/invocation";
 import { withOperationalLogs } from "./logging/logging";
-import { retryPeerRevocation } from "./peer-handshake";
+import { retryPeerRevocation } from "./peer-connection/revocation";
 import { exchange } from "./rpc";
 
 export const onRetry = (

@@ -4,7 +4,8 @@
 
 [`src/peer-connection/`](../src/peer-connection/) implements Connection
 Commands, persistence, cursors, and wire helpers. [`src/peer-handshake.ts`](../src/peer-handshake.ts)
-composes the lifecycle and transport. [ADR 0003](adr/0003-directional-peer-connection-security.md)
+routes inbound peer requests to the handshake, revocation, and
+[delivery](../src/exchange/peer-delivery.ts) modules. [ADR 0003](adr/0003-directional-peer-connection-security.md)
 is the authority for trust and audit. Each side administers its own lifecycle;
 reverse sharing requires a distinct Connection.
 
