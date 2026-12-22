@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { InvocationErrorCode } from "@forge/events";
 import { err, ok } from "@forge-ahead/errors";
-import { expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   createExchangeCommands,
   exchangeDocumentKey,
@@ -194,95 +194,131 @@ it("records lost sharing authority as permanent without attempting external work
   });
 });
 
-it.each(["peer", "loopback"] as const)(
-  "%s Destination ignores stale retries, defers early work, and finishes older notification first",
-  async (mode) => {
-    const connection = mode === "peer" ? "peer-connection" : params.connection;
-    const binding = { connection, cloudId };
-    const key = exchangeDocumentKey("destination", binding, document);
-    const now = Date.parse("2026-11-20T14:00:00.000Z");
-    const effects: string[] = [];
-    const queued: unknown[] = [];
-    let record: RetainedDocument = {
-      document,
-      workdown,
-      updateSequenceNumber: 2,
-      publishedSequence: 1,
-      notificationPending: true,
-      ingestion: stageStatus("pending", 2, 1, 0),
-      notification: stageStatus(
-        "retrying",
-        1,
-        null,
-        1,
-        "rate-limited",
-        new Date(now + 5000).toISOString(),
-      ),
-    };
-    let clock = now;
-    const commands = createExchangeCommands({
-      store: {
-        readProgress: async (id) =>
-          id === key ? progressOf(record) : undefined,
-        read: async (id) => (id === key ? structuredClone(record) : undefined),
-        compareAndSet: async (id, previous, value) => {
-          if (id !== key || previous !== record.updateSequenceNumber)
-            return false;
-          record = structuredClone(withWorkdown(value, record));
-          return true;
-        },
+// A Destination holding sequence 1 published, sequence 2 awaiting ingestion,
+// and the sequence-1 notification waiting out a 5 second retry delay.
+function destinationFixture(mode: "peer" | "loopback") {
+  const connection = mode === "peer" ? "peer-connection" : params.connection;
+  const binding = { connection, cloudId };
+  const key = exchangeDocumentKey("destination", binding, document);
+  const now = Date.parse("2026-11-20T14:00:00.000Z");
+  const effects: string[] = [];
+  const queued: unknown[] = [];
+  let record: RetainedDocument = {
+    document,
+    workdown,
+    updateSequenceNumber: 2,
+    publishedSequence: 1,
+    notificationPending: true,
+    ingestion: stageStatus("pending", 2, 1, 0),
+    notification: stageStatus(
+      "retrying",
+      1,
+      null,
+      1,
+      "rate-limited",
+      new Date(now + 5000).toISOString(),
+    ),
+  };
+  let clock = now;
+  const commands = createExchangeCommands({
+    store: {
+      readProgress: async (id) => (id === key ? progressOf(record) : undefined),
+      read: async (id) => (id === key ? structuredClone(record) : undefined),
+      compareAndSet: async (id, previous, value) => {
+        if (id !== key || previous !== record.updateSequenceNumber)
+          return false;
+        record = structuredClone(withWorkdown(value, record));
+        return true;
       },
-      environment: () => "DEVELOPMENT",
-      generate: async () => ok(workdown),
-      isProjectAdmin: async () => true,
-      incomingRevision: async () => "active-revision",
-      now: () => clock,
-      schedule: async (body, delay) => {
-        queued.push({ body, delay });
-      },
-      ingest: async (item) => {
-        effects.push(`ingestion:${item.updateSequenceNumber}`);
-        return ok(undefined);
-      },
-      notify: async ({ params }) => {
-        effects.push(`notification:${params.updateSequenceNumber}`);
-        return ok("delivered");
-      },
-    });
-    const run = (stage: "ingestion" | "notification", sequence: number) => {
+    },
+    environment: () => "DEVELOPMENT",
+    generate: async () => ok(workdown),
+    isProjectAdmin: async () => true,
+    incomingRevision: async () => "active-revision",
+    now: () => clock,
+    schedule: async (body, delay) => {
+      queued.push({ body, delay });
+    },
+    ingest: async (item) => {
+      effects.push(`ingestion:${item.updateSequenceNumber}`);
+      return ok(undefined);
+    },
+    notify: async ({ params }) => {
+      effects.push(`notification:${params.updateSequenceNumber}`);
+      return ok("delivered");
+    },
+  });
+  return {
+    effects,
+    queued,
+    record: () => record,
+    advance: (ms: number) => {
+      clock += ms;
+    },
+    run: (stage: "ingestion" | "notification", sequence: number) => {
       const event = { body: { connection, document, sequence, stage } };
       return mode === "peer"
         ? commands.consumePeerPublication(event, cloudId)
         : commands.consume(event, context);
-    };
-    expect(await run("ingestion", 1)).toBeUndefined();
-    expect(await run("notification", 1)).toMatchObject({
-      retryOptions: {
-        retryAfter: 5,
-        retryReason: InvocationErrorCode.FUNCTION_UPSTREAM_RATE_LIMITED,
-        retryData: { stageState: "retrying" },
-      },
+    },
+    connection,
+  };
+}
+
+describe.each(["peer", "loopback"] as const)(
+  "%s Destination retries",
+  (mode) => {
+    it("ignores an ingestion retry for an already published sequence", async () => {
+      const f = destinationFixture(mode);
+      expect(await f.run("ingestion", 1)).toBeUndefined();
+      expect(f.effects).toEqual([]);
+      expect(f.record().publishedSequence).toBe(1);
     });
-    expect(await run("ingestion", 2)).toBeUndefined();
-    expect(effects).toEqual([]);
-    expect(record.publishedSequence).toBe(1);
-    clock += 5000;
-    expect(await run("notification", 1)).toBeUndefined();
-    expect(effects).toEqual(["notification:1"]);
-    expect(queued).toEqual([
-      {
-        body: { connection, document, sequence: 2, stage: "ingestion" },
-        delay: 0,
-      },
-    ]);
-    expect(await run("ingestion", 2)).toBeUndefined();
-    expect(effects).toEqual([
-      "notification:1",
-      "ingestion:2",
-      "notification:2",
-    ]);
-    expect(record.publishedSequence).toBe(2);
-    expect(record.notificationPending).toBe(false);
+
+    it("defers an early notification retry by its remaining delay", async () => {
+      const f = destinationFixture(mode);
+      expect(await f.run("notification", 1)).toMatchObject({
+        retryOptions: {
+          retryAfter: 5,
+          retryReason: InvocationErrorCode.FUNCTION_UPSTREAM_RATE_LIMITED,
+          retryData: { stageState: "retrying" },
+        },
+      });
+      expect(f.effects).toEqual([]);
+    });
+
+    it("holds newer ingestion until the older notification finishes", async () => {
+      const f = destinationFixture(mode);
+      expect(await f.run("ingestion", 2)).toBeUndefined();
+      expect(f.effects).toEqual([]);
+      expect(f.record().publishedSequence).toBe(1);
+    });
+
+    it("finishes the older notification first, then ingests and notifies the newer sequence", async () => {
+      const f = destinationFixture(mode);
+      f.advance(5000);
+      expect(await f.run("notification", 1)).toBeUndefined();
+      expect(f.effects).toEqual(["notification:1"]);
+      expect(f.queued).toEqual([
+        {
+          body: {
+            connection: f.connection,
+            document,
+            sequence: 2,
+            stage: "ingestion",
+          },
+          delay: 0,
+        },
+      ]);
+      expect(await f.run("ingestion", 2)).toBeUndefined();
+      expect(f.effects).toEqual([
+        "notification:1",
+        "ingestion:2",
+        "notification:2",
+      ]);
+      expect(f.record().publishedSequence).toBe(2);
+      expect(f.record().notificationPending).toBe(false);
+    });
   },
 );
 
