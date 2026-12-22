@@ -4,7 +4,7 @@ import type { PeerEndpointIssue } from "../logging/logging";
 import type { Lifecycle } from "./connection-storage";
 import { type Descriptor, isUuid, uuid } from "./peer-wire";
 
-export type Binding = Omit<Descriptor, "peerEndpoint">;
+export type RuntimeBinding = Omit<Descriptor, "peerEndpoint">;
 
 export function peerEndpointHostname(endpoint: unknown): string | undefined {
   const url =
@@ -52,7 +52,9 @@ export function isForgeEndpoint(
   return peerEndpointIssue(endpoint, installationId) === undefined;
 }
 
-export async function localDescriptor(binding: Binding): Promise<Descriptor> {
+export async function localDescriptor(
+  binding: RuntimeBinding,
+): Promise<Descriptor> {
   const peerEndpoint = await webTrigger.getUrl("workdown-peer");
   if (!isForgeEndpoint(peerEndpoint, binding.installationId))
     throw Error("Binding unavailable");
@@ -81,7 +83,7 @@ export function peerDescriptor(
 
 export function peerBinding(context: {
   installContext?: string;
-}): Binding | undefined {
+}): RuntimeBinding | undefined {
   const site = installation(context);
   if (!site) return;
   const runtime = getAppContext();

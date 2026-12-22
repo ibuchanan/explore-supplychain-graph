@@ -14,7 +14,11 @@ import {
   writeLifecycle,
 } from "./connection-storage";
 import { peerParties, revocationChannel } from "./peer-channel";
-import { type Binding, localDescriptor, peerBinding } from "./peer-endpoint";
+import {
+  localDescriptor,
+  peerBinding,
+  type RuntimeBinding,
+} from "./peer-endpoint";
 import { notFound, rejected } from "./peer-replies";
 import {
   type Descriptor,
@@ -90,7 +94,7 @@ async function tombstone(
   return next;
 }
 
-export async function revokePeer(before: Lifecycle, binding: Binding) {
+export async function revokePeer(before: Lifecycle, binding: RuntimeBinding) {
   const { record } = before.payload;
   if (record.state === "revoked") {
     // The tombstone remains authoritative; a Destination admin can retry deletion.
@@ -133,7 +137,7 @@ export async function revokePeer(before: Lifecycle, binding: Binding) {
   return current.payload.record;
 }
 
-async function sendRevocation(before: Lifecycle, binding: Binding) {
+async function sendRevocation(before: Lifecycle, binding: RuntimeBinding) {
   const { record, revocation, revokedAt } = before.payload;
   if (
     !revocation ||
