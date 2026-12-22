@@ -18,7 +18,7 @@ import {
   type Descriptor,
   type decodeHeaders,
   digest,
-  uniqueMembers,
+  parseExactObject,
   validKey,
 } from "../peer-connection/peer-wire";
 import { retainedCandidate } from "../publication/destination";
@@ -78,21 +78,26 @@ export async function sendPeerDelivery(
     return err("delivery-unconfirmed");
   if (response.status === 409 && content === rejected)
     return err("connection-unavailable");
-  if (response.status !== 200 || !uniqueMembers(content))
-    return err("delivery-unconfirmed");
-  const value = JSON.parse(content);
+  const reply =
+    response.status === 200
+      ? parseExactObject(content, [
+          "outcome",
+          "document",
+          "updateSequenceNumber",
+        ])
+      : undefined;
+  const acknowledged = reply?.updateSequenceNumber;
   if (
-    !value ||
-    Object.keys(value).length !== 3 ||
-    value.outcome !== "accepted" ||
-    value.document !== document ||
-    !Number.isSafeInteger(value.updateSequenceNumber) ||
-    value.updateSequenceNumber < updateSequenceNumber
+    reply?.outcome !== "accepted" ||
+    reply.document !== document ||
+    typeof acknowledged !== "number" ||
+    !Number.isSafeInteger(acknowledged) ||
+    acknowledged < updateSequenceNumber
   )
     return err("delivery-unconfirmed");
   if ((await readLifecycle(connection))?.revision !== current.revision)
     return err("connection-unavailable");
-  return ok<number, string>(value.updateSequenceNumber);
+  return ok<number, string>(acknowledged);
 }
 
 export async function receiveDelivery(
@@ -152,27 +157,26 @@ export async function receiveDelivery(
 }
 
 function readDeliveryCandidate(body: string, cloudId: string) {
-  try {
-    const value = JSON.parse(body);
-    if (
-      value?.operation !== "deliver" ||
-      Object.keys(value).length !== 4 ||
-      !uniqueMembers(body) ||
-      typeof value.document !== "string" ||
-      typeof value.workdown !== "string" ||
-      !value.document.startsWith(`ari:cloud:jira:${cloudId}:issue/`)
-    )
-      return;
-    const candidate: RetainedDocument = {
-      document: value.document,
-      workdown: value.workdown,
-      updateSequenceNumber: value.updateSequenceNumber,
-    };
-    if (validRetainedDocument(candidate)) return candidate;
-  } catch {
-    // Invalid signed bodies receive the same refusal as schema violations.
-  }
-  return undefined;
+  const value = parseExactObject(body, [
+    "operation",
+    "document",
+    "updateSequenceNumber",
+    "workdown",
+  ]);
+  if (
+    value?.operation !== "deliver" ||
+    typeof value.document !== "string" ||
+    typeof value.workdown !== "string" ||
+    typeof value.updateSequenceNumber !== "number" ||
+    !value.document.startsWith(`ari:cloud:jira:${cloudId}:issue/`)
+  )
+    return;
+  const candidate: RetainedDocument = {
+    document: value.document,
+    workdown: value.workdown,
+    updateSequenceNumber: value.updateSequenceNumber,
+  };
+  return validRetainedDocument(candidate) ? candidate : undefined;
 }
 
 type DeliveryRetention = {

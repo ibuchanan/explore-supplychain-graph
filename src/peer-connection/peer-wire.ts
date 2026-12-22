@@ -195,7 +195,7 @@ export function decodeHeaders(
 }
 
 // JSON.parse alone loses duplicate members. Tokenize only after a successful parse.
-export function uniqueMembers(body: string) {
+function uniqueMembers(body: string) {
   const objects: Set<string>[] = [];
   const tokens = body.matchAll(/"(?:\\[\s\S]|[^"\\])*"\s*:?|[{}]/g);
   for (const [token] of tokens) {
@@ -209,4 +209,38 @@ export function uniqueMembers(body: string) {
     }
   }
   return true;
+}
+
+export const isUuid = (value: unknown): value is string =>
+  typeof value === "string" && uuid.test(value);
+
+/** A plain object with exactly these members, no more and no fewer. */
+export function hasExactKeys<const K extends string>(
+  value: unknown,
+  keys: readonly K[],
+): value is Record<K, unknown> {
+  return (
+    typeof value === "object" &&
+    value !== null &&
+    !Array.isArray(value) &&
+    Object.keys(value).length === keys.length &&
+    keys.every((key) => Object.hasOwn(value, key))
+  );
+}
+
+/**
+ * Parse a signed body that must be an object with exactly these members and
+ * no duplicate member at any depth. Anything else is undefined, so every
+ * reader refuses malformed bodies the same way.
+ */
+export function parseExactObject<const K extends string>(
+  body: string,
+  keys: readonly K[],
+) {
+  try {
+    const value: unknown = JSON.parse(body);
+    return hasExactKeys(value, keys) && uniqueMembers(body) ? value : undefined;
+  } catch {
+    return undefined;
+  }
 }

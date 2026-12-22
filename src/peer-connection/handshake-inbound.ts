@@ -29,38 +29,49 @@ import {
   type Descriptor,
   type decodeHeaders,
   digest,
-  uniqueMembers,
-  uuid,
+  hasExactKeys,
+  isUuid,
+  parseExactObject,
   validKey,
 } from "./peer-wire";
 
+const descriptorKeys = [
+  "appId",
+  "cloudId",
+  "environmentId",
+  "installationId",
+  "peerEndpoint",
+] as const;
+
 function readAccept(body: string, source: Descriptor) {
-  const value = JSON.parse(body);
-  if (
-    value?.operation !== "accept" ||
-    Object.keys(value).length !== 3 ||
-    !validKey(value.operationalSecret)
-  )
+  const value = parseExactObject(body, [
+    "operation",
+    "destination",
+    "operationalSecret",
+  ]);
+  if (value?.operation !== "accept" || !validKey(value.operationalSecret))
     return;
   const d = value.destination;
+  if (!hasExactKeys(d, descriptorKeys) || d.appId !== source.appId) return;
+  const { cloudId, environmentId, installationId, peerEndpoint } = d;
   if (
-    !d ||
-    typeof d !== "object" ||
-    Object.keys(d).length !== 5 ||
-    d.appId !== source.appId ||
-    typeof d.peerEndpoint !== "string"
+    !isUuid(cloudId) ||
+    !isUuid(environmentId) ||
+    !isUuid(installationId) ||
+    typeof peerEndpoint !== "string" ||
+    cloudId === source.cloudId ||
+    installationId === source.installationId ||
+    !isForgeEndpoint(peerEndpoint, installationId)
   )
     return;
-  if (
-    ![d.cloudId, d.environmentId, d.installationId].every(
-      (id) => typeof id === "string" && uuid.test(id),
-    ) ||
-    d.cloudId === source.cloudId ||
-    d.installationId === source.installationId ||
-    !isForgeEndpoint(d.peerEndpoint, d.installationId)
-  )
-    return;
-  return { destination: d as Descriptor, secret: value.operationalSecret };
+  const destination: Descriptor = {
+    appId: source.appId,
+    cloudId,
+    environmentId,
+    installationId,
+    peerEndpoint,
+  };
+  return { destination, secret: value.operationalSecret };
 }
 
 type PeerMessage = {
@@ -89,15 +100,9 @@ function prepareAcceptance(
   now: number,
 ): HandshakePhase | undefined {
   const record = before.payload.record;
-  let proposed: ReturnType<typeof readAccept>;
-  try {
-    proposed = readAccept(body, source);
-  } catch {
-    return;
-  }
+  const proposed = readAccept(body, source);
   if (
     !proposed ||
-    !uniqueMembers(body) ||
     proposed.destination.cloudId !== record.peer.cloudId ||
     proposed.destination.environmentId !== record.peer.environmentId ||
     !fresh(record, now)
@@ -314,15 +319,10 @@ async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
 export function operationalHandshake(
   body: string,
 ): "ready" | "revoke" | undefined {
-  try {
-    const value = JSON.parse(body);
-    const operation = value?.operation;
-    if (operation !== "ready" && operation !== "revoke") return;
-    if (Object.keys(value).length !== 1 || !uniqueMembers(body)) return;
-    return operation;
-  } catch {
-    return;
-  }
+  const operation = parseExactObject(body, ["operation"])?.operation;
+  return operation === "ready" || operation === "revoke"
+    ? operation
+    : undefined;
 }
 
 function refuse(
