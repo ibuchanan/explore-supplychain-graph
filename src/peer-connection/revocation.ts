@@ -137,6 +137,78 @@ export async function revokePeer(before: Lifecycle, binding: RuntimeBinding) {
   return current.payload.record;
 }
 
+type RevocationProgress = NonNullable<Lifecycle["payload"]["revocation"]>;
+type Settled = "acknowledged" | "failed";
+
+const settle = (current: Lifecycle, status: Settled) =>
+  writeLifecycle(current, {
+    ...current.payload,
+    record: { ...current.payload.record, revocationNotification: status },
+  });
+
+// Everything needed to sign a revocation, or undefined if any of it is gone.
+async function revocationRoute(
+  record: Lifecycle["payload"]["record"],
+  binding: RuntimeBinding,
+) {
+  const local = await localDescriptor(binding).catch(() => undefined);
+  const parties = local && peerParties(local, record, false);
+  const secret = await readPeerSecret<string>(
+    record.connectionId,
+    "revocation",
+  );
+  if (!parties || !validKey(secret) || !record.credentialGeneration) return;
+  return { parties, secret, generation: String(record.credentialGeneration) };
+}
+
+async function queueRevocationRetry(
+  connectionId: string,
+  { operationId }: RevocationProgress,
+  sends: number,
+) {
+  const delay = retryDelays[sends - 1];
+  if (delay === undefined) return false;
+  return enqueueRetry(
+    { kind: "peer-revocation", connectionId, operationId, sends },
+    {
+      delayInSeconds: delay + Math.floor(Math.random() * 3),
+      concurrencyKey: `peer-revocation:${connectionId}`,
+    },
+  ).then(
+    () => true,
+    () => false,
+  );
+}
+
+// Only a signed, in-window reply settles the notification; anything else leaves
+// the queued retry to try again.
+async function postRevocation(
+  route: NonNullable<Awaited<ReturnType<typeof revocationRoute>>>,
+  { connectionId }: Lifecycle["payload"]["record"],
+  { operationId }: RevocationProgress,
+  expired: () => boolean,
+): Promise<Settled | undefined> {
+  const channel = revocationChannel(
+    route.secret,
+    route.parties,
+    connectionId,
+    route.generation,
+  );
+  try {
+    const { response, content, authentic } = await channel.post(
+      channel.metadata(operationId),
+      revokeBody,
+    );
+    if (expired() || !authentic) return;
+    if (response.status === 200 && content === revokedBody)
+      return "acknowledged";
+    if (response.status === 409 && content === rejected) return "failed";
+  } catch {
+    // Unverified transport outcomes can consume the still-queued retry.
+  }
+  return;
+}
+
 async function sendRevocation(before: Lifecycle, binding: RuntimeBinding) {
   const { record, revocation, revokedAt } = before.payload;
   if (
@@ -146,22 +218,14 @@ async function sendRevocation(before: Lifecycle, binding: RuntimeBinding) {
     record.revocationNotification !== "pending"
   )
     return;
-  const id = record.connectionId;
-  const finish = (current: Lifecycle, status: "acknowledged" | "failed") =>
-    writeLifecycle(current, {
-      ...current.payload,
-      record: { ...current.payload.record, revocationNotification: status },
-    });
   const expired = () => Date.now() >= revokedAt + revocationWindowMs;
   if (expired() || revocation.sends > retryDelays.length) {
-    await finish(before, "failed");
+    await settle(before, "failed");
     return;
   }
-  const local = await localDescriptor(binding).catch(() => undefined);
-  const wire = local && peerParties(local, record, false);
-  const secret = await readPeerSecret<string>(id, "revocation");
-  if (!wire || !validKey(secret) || !record.credentialGeneration) {
-    await finish(before, "failed");
+  const route = await revocationRoute(record, binding);
+  if (!route) {
+    await settle(before, "failed");
     return;
   }
   const sends = revocation.sends + 1;
@@ -169,50 +233,17 @@ async function sendRevocation(before: Lifecycle, binding: RuntimeBinding) {
     ...before.payload,
     revocation: { ...revocation, sends },
   });
-  const delay = retryDelays[sends - 1];
-  const queued =
-    delay !== undefined &&
-    (await enqueueRetry(
-      {
-        kind: "peer-revocation",
-        connectionId: id,
-        operationId: revocation.operationId,
-        sends,
-      },
-      {
-        delayInSeconds: delay + Math.floor(Math.random() * 3),
-        concurrencyKey: `peer-revocation:${id}`,
-      },
-    ).then(
-      () => true,
-      () => false,
-    ));
+  const queued = await queueRevocationRetry(
+    record.connectionId,
+    revocation,
+    sends,
+  );
   if (expired()) {
-    await finish(current, "failed");
+    await settle(current, "failed");
     return;
   }
-  const channel = revocationChannel(
-    secret,
-    wire,
-    id,
-    String(record.credentialGeneration),
-  );
-  const metadata = channel.metadata(revocation.operationId);
-  let status: "acknowledged" | "failed" | undefined;
-  try {
-    const { response, content, authentic } = await channel.post(
-      metadata,
-      revokeBody,
-    );
-    if (!expired() && authentic) {
-      if (response.status === 200 && content === revokedBody)
-        status = "acknowledged";
-      if (response.status === 409 && content === rejected) status = "failed";
-    }
-  } catch {
-    // Unverified transport outcomes can consume the still-queued retry.
-  }
-  if (status || !queued) await finish(current, status ?? "failed");
+  const status = await postRevocation(route, record, revocation, expired);
+  if (status || !queued) await settle(current, status ?? "failed");
 }
 
 export async function receiveRevocation(
