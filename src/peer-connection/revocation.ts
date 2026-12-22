@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { scheduleWithdrawal } from "../exchange/withdrawal";
-import { audit } from "../logging/audit";
-import { runtimeIdentity } from "../logging/log-events";
+import { audit, peerAuditEvent } from "../logging/audit";
 import { retireAutomationCredential } from "../publication/automation-webhook";
 import { enqueueRetry } from "../retry-queue";
 import {
@@ -246,20 +245,10 @@ export async function receiveRevocation(
       ? reply(200, revokedBody)
       : reply(409, rejected);
   }
-  const auditEvent: Parameters<typeof audit.publish>[0] = {
-    specversion: "1.0",
-    source: audit.source,
-    id: randomUUID(),
-    time: new Date().toISOString(),
-    type: "com.forge-ahead.rpc.attempt",
-    data: {
-      ...runtimeIdentity(),
-      method: "connections.revoke",
-      correlationId: metadata.operationId,
-      reason: "started",
-    },
-  };
-  await audit.publish(auditEvent);
+  const { operationId } = metadata;
+  await audit.publish(
+    peerAuditEvent("attempt", "connections.revoke", operationId, "started"),
+  );
   if (expired()) return notFound;
   if (record.state === "revoked") {
     await writeLifecycle(before, {
@@ -270,13 +259,9 @@ export async function receiveRevocation(
   } else {
     await tombstone(before, "acknowledged", secret, receipt);
   }
-  await audit.publish({
-    ...auditEvent,
-    id: randomUUID(),
-    time: new Date().toISOString(),
-    type: "com.forge-ahead.rpc.outcome",
-    data: { ...auditEvent.data, reason: "succeeded" },
-  });
+  await audit.publish(
+    peerAuditEvent("outcome", "connections.revoke", operationId, "succeeded"),
+  );
   return expired() ? notFound : reply(200, revokedBody);
 }
 

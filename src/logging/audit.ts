@@ -103,6 +103,21 @@ export const audit: AuditPort = {
   },
 };
 
+/** The attempt or outcome of a Command that a peer, not an admin, initiated. */
+export const peerAuditEvent = (
+  phase: "attempt" | "outcome",
+  method: "connections.accept" | "connections.revoke",
+  correlationId: string,
+  reason: "started" | "succeeded",
+): AuditEvent => ({
+  specversion: "1.0",
+  source: audit.source,
+  id: randomUUID(),
+  time: new Date().toISOString(),
+  type: `com.forge-ahead.rpc.${phase}`,
+  data: { ...runtimeIdentity(), method, correlationId, reason },
+});
+
 export async function publishConnectionAudit(
   outcome: "invitation-created" | "completed",
   connection: { connectionId: string; direction: "incoming" | "outgoing" },

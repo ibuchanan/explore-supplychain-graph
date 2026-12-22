@@ -1,6 +1,8 @@
-import { randomUUID } from "node:crypto";
-import { audit, publishConnectionAudit } from "../logging/audit";
-import { runtimeIdentity } from "../logging/log-events";
+import {
+  audit,
+  peerAuditEvent,
+  publishConnectionAudit,
+} from "../logging/audit";
 import { connectionSetupLog } from "../logging/logging";
 import {
   type Lifecycle,
@@ -287,22 +289,14 @@ async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
     return succeed();
   }
   if (!phase.canCommit()) return refuse();
-  const identity = runtimeIdentity();
-  const auditEvent: Parameters<typeof audit.publish>[0] = {
-    specversion: "1.0" as const,
-    source: audit.source,
-    id: randomUUID(),
-    time: new Date().toISOString(),
-    type: "com.forge-ahead.rpc.attempt" as const,
-    data: {
-      ...identity,
-      method: "connections.accept",
-      correlationId: operationId,
-      reason: "started",
-    },
-  };
+  const attempt = peerAuditEvent(
+    "attempt",
+    "connections.accept",
+    operationId,
+    "started",
+  );
   try {
-    await audit.publish(auditEvent);
+    await audit.publish(attempt);
   } catch (error) {
     connectionSetupLog(stage, "failed", id, "audit");
     throw error;
