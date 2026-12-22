@@ -96,20 +96,33 @@ it("routes Exchange starts out of Chat for review of the exact disclosure", () =
   expect(sharing).toMatch(/changed selection requires fresh approval/);
 });
 
-it("packages one SCG Scout with setup, sharing, and status starters", () => {
+const agent = manifest.modules["rovo:agent"][0];
+const required = { type: "string", required: true };
+const handlerOf = (functionKey: string) =>
+  manifest.modules.function.find(
+    (entry: { key: string }) => entry.key === functionKey,
+  )?.handler;
+
+it("packages exactly one agent, SCG Scout", () => {
   expect(manifest.modules["rovo:agent"]).toHaveLength(1);
-  expect(manifest.modules["rovo:agent"][0]).toMatchObject({
+  expect(agent).toMatchObject({
     key: "scg-scout",
     name: "SCG Scout",
     description:
       "Your guide to Supplychain Graph, from first connection to exploratory testing.",
-    conversationStarters: [
-      "How do we set up our first Peer Connection?",
-      "How do I share an Epic as Workdown?",
-      "How do I check delivery, Publication, and Search?",
-    ],
   });
-  expect(manifest.modules["rovo:agent"][0].actions).toEqual([
+});
+
+it("offers setup, sharing, and status conversation starters", () => {
+  expect(agent.conversationStarters).toEqual([
+    "How do we set up our first Peer Connection?",
+    "How do I share an Epic as Workdown?",
+    "How do I check delivery, Publication, and Search?",
+  ]);
+});
+
+it("gives the agent exactly the declared actions, in order", () => {
+  const declared = [
     "scout-read-docs",
     "scout-export",
     "scout-exchange-status",
@@ -117,89 +130,78 @@ it("packages one SCG Scout with setup, sharing, and status starters", () => {
     "scout-received-workdown",
     "scout-connections",
     "scout-operational-logs",
-  ]);
-  expect(manifest.modules.action).toEqual([
-    expect.objectContaining({
-      key: "scout-read-docs",
-      name: "Read Documentation",
-      function: "read-documentation",
-      actionVerb: "GET",
-      inputs: {
-        path: expect.objectContaining({ type: "string", required: true }),
-      },
-    }),
-    expect.objectContaining({
-      key: "scout-export",
-      name: "Export Workdown",
-      function: "preview-workdown",
-      actionVerb: "GET",
-      inputs: {
-        issue: expect.objectContaining({ type: "string", required: true }),
-      },
-    }),
-    expect.objectContaining({
-      key: "scout-exchange-status",
-      name: "Check Exchange status",
-      function: "check-exchange-status",
-      actionVerb: "GET",
-      inputs: {
-        connection: expect.objectContaining({ type: "string", required: true }),
-        document: expect.objectContaining({ type: "string", required: true }),
-      },
-    }),
-    expect.objectContaining({
-      key: "scout-publication-status",
-      name: "Check Publication status",
-      function: "check-publication",
-      actionVerb: "GET",
-      inputs: {
-        connection: expect.objectContaining({ type: "string", required: true }),
-        document: expect.objectContaining({ type: "string", required: true }),
-      },
-    }),
-    expect.objectContaining({
-      key: "scout-received-workdown",
-      name: "Read Received Workdown",
-      function: "read-received-workdown",
-      actionVerb: "GET",
-      inputs: {
-        connection: expect.objectContaining({ type: "string", required: true }),
-        document: expect.objectContaining({ type: "string", required: true }),
-      },
-    }),
-    expect.objectContaining({
-      key: "scout-connections",
-      function: "list-connections",
-      actionVerb: "GET",
-    }),
-    expect.objectContaining({
-      key: "scout-operational-logs",
-      function: "read-operational-logs",
-      actionVerb: "GET",
-    }),
-  ]);
+  ];
+  expect(agent.actions).toEqual(declared);
   expect(
-    manifest.modules.function.find(
-      (entry: { key: string }) => entry.key === "check-exchange-status",
-    )?.handler,
-  ).toBe("scout/exchange-status-action.checkExchangeStatus");
+    manifest.modules.action.map(({ key }: { key: string }) => key),
+  ).toEqual(declared);
+});
+
+it.each([
+  {
+    key: "scout-read-docs",
+    name: "Read Documentation",
+    function: "read-documentation",
+    handler: "scout/docs-action.readDocumentation",
+    inputs: { path: expect.objectContaining(required) },
+  },
+  {
+    key: "scout-export",
+    name: "Export Workdown",
+    function: "preview-workdown",
+    handler: "scout/export-action.previewWorkdown",
+    inputs: { issue: expect.objectContaining(required) },
+  },
+  {
+    key: "scout-exchange-status",
+    name: "Check Exchange status",
+    function: "check-exchange-status",
+    handler: "scout/exchange-status-action.checkExchangeStatus",
+    inputs: {
+      connection: expect.objectContaining(required),
+      document: expect.objectContaining(required),
+    },
+  },
+  {
+    key: "scout-publication-status",
+    name: "Check Publication status",
+    function: "check-publication",
+    handler: "scout/publication-status-action.checkPublicationStatus",
+    inputs: {
+      connection: expect.objectContaining(required),
+      document: expect.objectContaining(required),
+    },
+  },
+  {
+    key: "scout-received-workdown",
+    name: "Read Received Workdown",
+    function: "read-received-workdown",
+    handler: "scout/received-workdown-action.readReceivedWorkdown",
+    inputs: {
+      connection: expect.objectContaining(required),
+      document: expect.objectContaining(required),
+    },
+  },
+])(
+  "declares the read-only action $key and wires it to its handler",
+  (expected) => {
+    const { handler, ...declaration } = expected;
+    expect(
+      manifest.modules.action.find(
+        ({ key }: { key: string }) => key === expected.key,
+      ),
+    ).toEqual(expect.objectContaining({ ...declaration, actionVerb: "GET" }));
+    expect(handlerOf(expected.function)).toBe(handler);
+  },
+);
+
+it.each([
+  { key: "scout-connections", function: "list-connections" },
+  { key: "scout-operational-logs", function: "read-operational-logs" },
+])("declares the read-only action $key and its function", (expected) => {
   expect(
-    manifest.modules.function.find(
-      (entry: { key: string }) => entry.key === "check-publication",
-    )?.handler,
-  ).toBe("scout/publication-status-action.checkPublicationStatus");
-  expect(
-    manifest.modules.function.find(
-      (entry: { key: string }) => entry.key === "read-received-workdown",
-    )?.handler,
-  ).toBe("scout/received-workdown-action.readReceivedWorkdown");
-  const entry = manifest.modules.function.find(
-    (entry: { key: string }) => entry.key === "preview-workdown",
-  );
-  expect(entry?.handler).toBe("scout/export-action.previewWorkdown");
-  expect(
-    manifest.modules.function.find(
-      (entry: { key: string }) => entry.key === "read-documentation",
-    )?.handler,
-  ).toBe("scout/docs-action.readDocumentation");
+    manifest.modules.action.find(
+      ({ key }: { key: string }) => key === expected.key,
+    ),
+  ).toEqual(expect.objectContaining({ ...expected, actionVerb: "GET" }));
 });
