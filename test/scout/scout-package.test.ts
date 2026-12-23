@@ -133,7 +133,9 @@ it("gives the agent exactly the declared actions, in order", () => {
   ];
   expect(agent.actions).toEqual(declared);
   expect(
-    manifest.modules.action.map(({ key }: { key: string }) => key),
+    manifest.modules.action
+      .map(({ key }: { key: string }) => key)
+      .filter((key: string) => key.startsWith("scout-")),
   ).toEqual(declared);
 });
 

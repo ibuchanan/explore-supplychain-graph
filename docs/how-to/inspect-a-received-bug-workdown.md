@@ -45,9 +45,9 @@ custom fields. Don't design rules that depend on those fields.
 
 For an automated rule, follow the [webhook setup guide][automation]. The
 webhook carries only `connection`, `document`, and `updateSequenceNumber`.
-To act on the Bug's contents, authenticate separately to Blue-local
-`document.get` and use the sequence returned by that read. Start with a
-Blue-local triage action that won't create duplicate work on retries.
+To act on the Bug's contents, add **Read received Workdown** on Blue and use
+its returned sequence. Start with a Blue-local triage action that won't
+create duplicate work on retries.
 
 Inspecting a Bug or acting on it in Blue does not write back to Green. Agree
 separately on which findings Green needs and who sends them. The incoming

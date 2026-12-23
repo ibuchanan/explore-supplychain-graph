@@ -7,6 +7,8 @@
   "entryPoints": [
     "src/adapters/jira/jira-trigger.ts",
     "src/adapters/twg/graph.ts",
+    "src/automation/read-workdown.ts",
+    "src/frontend/automation-workdown.tsx",
     "src/frontend/index.tsx",
     "src/index.ts",
     "src/logging/log-resolver.ts",
@@ -20,6 +22,10 @@
     {
       "pattern": "src/adapters/twg/graph.ts",
       "exports": ["onGraphConnectionChange"]
+    },
+    {
+      "pattern": "src/automation/read-workdown.ts",
+      "exports": ["readWorkdown"]
     },
     { "pattern": "src/index.ts", "exports": ["onPeer", "runAsync", "runSync"] },
     { "pattern": "src/logging/log-resolver.ts", "exports": ["handler"] },

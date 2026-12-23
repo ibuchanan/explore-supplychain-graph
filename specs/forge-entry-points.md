@@ -27,6 +27,17 @@ The declarations, prompt resource, and capability references are
 checked by [`test/scout/scout-package.test.ts`](../test/scout/scout-package.test.ts).
 Scout retrieves end-user guides on demand through Read Documentation.
 
+## Jira Automation action
+
+The manifest exposes **Read received Workdown** through
+`automation:actionProvider`, independently of Scout. It maps `connection` and
+`document` to the fixed, audited `document.get` Command and returns its validated
+result as smart values. The Automation connection's Forge user is verified
+through Jira `myself`; the site comes from the Forge installation, not the rule's
+inputs. Only real incoming Peer Connections are supported. This does not open
+the Development-only HTTP endpoint in other environments. See the
+[Automation setup guide](../docs/how-to/configure-a-destination-automation-webhook.md#read-workdown-in-the-rule).
+
 ## Bundled documentation
 
 `docs.read` takes one `path` (for example `docs/how-to/set-up-a-workdown-connection.md`)

@@ -5,7 +5,9 @@
 Use these steps as a Destination Site Admin after the incoming Peer Connection
 is active and webhook configuration and rule side effects are approved.
 Use the incoming webhook trigger, not a Forge app event. Development loopback
-never sends Automation notifications.
+never sends Automation notifications. The webhook configuration steps below use
+Development-only HTTP Commands. The native read action is separate and can
+also be used with another Jira Automation trigger.
 
 1. On the Destination site, configure and enable a Jira Automation rule with
    the **Incoming webhook** trigger. Keep the generated HTTPS URL and webhook
@@ -26,14 +28,33 @@ After graph acknowledgment, the webhook sends `connection`, `document`, and
 `updateSequenceNumber`. Use those fields to identify repeated notifications.
 To handle stale notifications, compare the sequence with the latest one
 processed for that connection and document under the rule's policy. If the
-rule needs content, authenticate separately to Destination-local `document.get`
-with `connection` and `document`; the webhook token does not authorize that
-read. Use the actual sequence returned by the read, which may be newer than
-the notification. Workdown does not guarantee exactly-once rule effects.
+rule needs content, add the native action described below. Use the actual
+sequence returned by the read, which may be newer than the notification.
+Workdown does not guarantee exactly-once rule effects.
+
+## Read Workdown in the rule
+
+1. Add **Read received Workdown** on the Destination rule. Select a Jira
+   Automation connection backed by an active Destination Jira user who has
+   granted app consent. The action does not need a Jira API token or Source
+   Jira access.
+2. Set **Incoming Peer Connection ID** to
+   `{{webhookData.connection}}` and **Workdown document ID** to
+   `{{webhookData.document}}`. You can also use exact literal IDs with another
+   trigger. Use the Destination incoming Connection, not its Source counterpart.
+3. In later steps, select the action's output from the smart value picker.
+   For example, `{{fetchedJiraWorkdown.updateSequenceNumber}}` gives the
+   sequence actually read and `{{fetchedJiraWorkdown.workdown}}` gives its exact
+   text. Avoid logging the Workdown or copying it to an unapproved audience.
+
+The native action uses the same `document.get` Command without calling the
+Development-only HTTP endpoint. The webhook token authenticates only the
+trigger. An unavailable document or Connection fails the action and stops
+later rule steps.
 
 To inspect a received Bug's fields and compare the latest retained sequence
 with a webhook receipt, use the [Destination viewer][bug-viewer]. The viewer
-is for people; the rule still needs a separately authenticated content read.
+is for people; the native action reads content for the rule.
 
 Revoking the incoming Peer Connection stops new webhook notifications and
 removes its stored URL and token from Workdown. If Forge logs show

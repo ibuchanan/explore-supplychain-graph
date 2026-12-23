@@ -1,4 +1,8 @@
 modules:
+  automation:actionProvider:
+    - key: workdown-automation
+      actions:
+        - automation-read-workdown
   rovo:agent:
     - key: scg-scout
       name: SCG Scout
@@ -17,6 +21,50 @@ modules:
         - How do I share an Epic as Workdown?
         - How do I check delivery, Publication, and Search?
   action:
+    - key: automation-read-workdown
+      name: Read received Workdown
+      function: read-automation-doc
+      actionVerb: GET
+      description: Read the latest retained Workdown on this Jira site without contacting the source site.
+      config:
+        resource: automation-doc-config
+        render: native
+      inputs:
+        connection:
+          title: Incoming Peer Connection ID
+          description: The destination-local incoming Connection ID.
+          type: string
+          required: true
+        document:
+          title: Workdown document ID
+          description: The exact document ARI from the receipt, not a Jira key or URL.
+          type: string
+          required: true
+      outputs:
+        connection:
+          description: The incoming Connection ID used for this read.
+          type: string
+          nullable: false
+        document:
+          description: The retained document ARI.
+          type: string
+          nullable: false
+        loopback:
+          description: Always false for the native action, which reads peer documents only.
+          type: boolean
+          nullable: false
+        updateSequenceNumber:
+          description: The sequence actually read, which may be newer than the notification.
+          type: integer
+          nullable: false
+        workdown:
+          description: The exact retained Workdown text.
+          type: string
+          nullable: false
+      outputContext:
+        entityName: workdown
+        outputType: OBJECT
+        outputDomain: jira
     - key: scout-read-docs
       name: Read Documentation
       function: read-documentation
@@ -195,6 +243,8 @@ modules:
       handler: scout/exchange-status-action.checkExchangeStatus
     - key: check-publication
       handler: scout/publication-status-action.checkPublicationStatus
+    - key: read-automation-doc
+      handler: automation/read-workdown.readWorkdown
     - key: read-received-workdown
       handler: scout/received-workdown-action.readReceivedWorkdown
     - key: list-connections
@@ -220,6 +270,8 @@ modules:
     - key: async
       handler: index.runAsync
 resources:
+  - key: automation-doc-config
+    path: src/frontend/automation-workdown.tsx
   - key: scg-scout
     path: resources/scg-scout
   - key: log-viewer

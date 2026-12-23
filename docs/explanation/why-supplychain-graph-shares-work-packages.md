@@ -46,8 +46,8 @@ and retest, and it is not proof of compliance.
    ID and document ARI. Blue can also configure an optional [Jira Automation
 webhook][automation] on the incoming connection. After graph acknowledgment,
    the webhook sends `connection`, `document`, and `updateSequenceNumber`, not
-   the Bug body. A rule that needs the content reads Blue-local `document.get`
-   with separate authentication. The rule, not Workdown, owns any local issue
+   the Bug body. A rule can read the content using the Blue-local
+   **Read received Workdown** action. The rule, not Workdown, owns any local issue
    creation, routing, field mapping, or duplicate handling.
 
 **Disclosure is a separate decision from delivery.** Source authorization
