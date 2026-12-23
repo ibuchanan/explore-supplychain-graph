@@ -170,9 +170,9 @@ job payloads, or raw errors are stored in these events. The same Operational
 access controls, retention, and capture limits apply; a missing event does not
 establish that a job was not queued or run. Required audit is unchanged.
 
-Run `npm test -- test/jira-budget-integration.test.ts` to demonstrate the
-trace through the local Site Admin resolver. This does not verify installed
-Forge queue behavior.
+Run `npm test -- test/adapters/jira/jira-budget-integration.test.ts` to
+demonstrate the trace through the local Site Admin resolver. This does not
+verify installed Forge queue behavior.
 
 ## Reuse question
 

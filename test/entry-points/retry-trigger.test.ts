@@ -17,20 +17,20 @@ const state = vi.hoisted(() => ({
 vi.mock("@forge/api", () => ({
   getAppContext: () => ({ environmentType: state.environment }),
 }));
-vi.mock("../src/exchange/exchange-registry", () => ({
+vi.mock("../../src/exchange/exchange-registry", () => ({
   findRegistration: async (...reference: string[]) => {
     state.lookups.push(reference);
     if (!state.present || reference[0] !== cloudId) return undefined;
     return { accountId: "retained-admin" };
   },
 }));
-vi.mock("../src/adapters/jira/jira-event-adapter", () => ({
+vi.mock("../../src/adapters/jira/jira-event-adapter", () => ({
   eventPrincipal: (accountId: string) => ({
     accountId,
     authorization: "trusted-reader",
   }),
 }));
-vi.mock("../src/rpc", () => ({
+vi.mock("../../src/rpc", () => ({
   exchange: {
     consume: async (...args: unknown[]) => {
       state.calls.push(args);
@@ -39,7 +39,7 @@ vi.mock("../src/rpc", () => ({
   },
 }));
 
-import { onRetry } from "../src/retry-trigger";
+import { onRetry } from "../../src/retry-trigger";
 
 const context = { installContext: `ari:cloud:jira::site/${cloudId}` };
 const event = {

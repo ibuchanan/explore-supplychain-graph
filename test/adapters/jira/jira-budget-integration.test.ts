@@ -82,7 +82,7 @@ vi.mock("@forge/kvs", async (original) => {
     }),
   };
 });
-vi.mock("../src/exchange/exchange-storage", () => ({
+vi.mock("../../../src/exchange/exchange-storage", () => ({
   exchangeStore: {
     read: async (key: string) => structuredClone(state.records.get(key)),
     readProgress: async (key: string) => {
@@ -114,7 +114,7 @@ vi.mock("../src/exchange/exchange-storage", () => ({
     },
   },
 }));
-vi.mock("../src/exchange/exchange-registry", () => ({
+vi.mock("../../../src/exchange/exchange-registry", () => ({
   rememberExchange: async () => {},
   findRegistration: async (
     cloudId: string,
@@ -140,24 +140,27 @@ vi.mock("../src/exchange/exchange-registry", () => ({
     ];
   },
 }));
-vi.mock("../src/peer-connection/connection-storage", async (original) => ({
-  ...(await original<
-    typeof import("../src/peer-connection/connection-storage")
-  >()),
-  readLifecycle: async (connectionId: string) => ({
-    revision: "test-revision",
-    payload: {
-      record: {
-        connectionId,
-        state: state.revoked ? "revoked" : "active",
-        direction: "outgoing",
-        readiness: "confirmed",
-        credentialGeneration: 1,
+vi.mock(
+  "../../../src/peer-connection/connection-storage",
+  async (original) => ({
+    ...(await original<
+      typeof import("../../../src/peer-connection/connection-storage")
+    >()),
+    readLifecycle: async (connectionId: string) => ({
+      revision: "test-revision",
+      payload: {
+        record: {
+          connectionId,
+          state: state.revoked ? "revoked" : "active",
+          direction: "outgoing",
+          readiness: "confirmed",
+          credentialGeneration: 1,
+        },
       },
-    },
+    }),
   }),
-}));
-vi.mock("../src/adapters/twg/graph", () => ({
+);
+vi.mock("../../../src/adapters/twg/graph", () => ({
   ingestWorkdown: async () => {
     state.ingestions++;
     if (state.failNextIngestion) {
@@ -170,11 +173,11 @@ vi.mock("../src/adapters/twg/graph", () => ({
 }));
 
 import type { AsyncEvent } from "@forge/events";
-import { runSync } from "../src/index";
-import { onJiraChange } from "../src/adapters/jira/jira-trigger";
-import { handler as logsHandler } from "../src/logging/log-resolver";
-import { onRetry } from "../src/retry-trigger";
-import { outputValidators } from "../src/rpc/generated/validators.js";
+import { runSync } from "../../../src/index";
+import { onJiraChange } from "../../../src/adapters/jira/jira-trigger";
+import { handler as logsHandler } from "../../../src/logging/log-resolver";
+import { onRetry } from "../../../src/retry-trigger";
+import { outputValidators } from "../../../src/rpc/generated/validators.js";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const context = { installContext: `ari:cloud:jira::site/${cloudId}` };

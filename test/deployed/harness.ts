@@ -112,7 +112,7 @@ export function loadDeployedScenarios(): DeployedScenarios {
   let text: string;
   try {
     text = readFileSync(
-      new URL("./deployed.local.json", import.meta.url),
+      new URL("../deployed.local.json", import.meta.url),
       "utf8",
     );
   } catch {

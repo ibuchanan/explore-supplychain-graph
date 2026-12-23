@@ -309,7 +309,7 @@ Do not generate expectations from the export under test. Project types are
 operator-supplied coverage labels, not independently verified by the harness.
 Configure readable secured/unreadable negative fixtures only when independently
 known; deferred fixture checks are not passes. The parser in
-`test/deployed-harness.ts` rejects invalid configuration before network access.
+`test/deployed/harness.ts` rejects invalid configuration before network access.
 
 ## Run approved cloud checks
 
@@ -502,7 +502,7 @@ producer and `retry-trigger.onRetry`. Run the policy, adapter, and handoff
 checks, then `npm run check`:
 
 ```bash
-npm test -- test/exchange/retry-consumer.test.ts test/retry-trigger.test.ts test/jira-budget-integration.test.ts
+npm test -- test/exchange/retry-consumer.test.ts test/entry-points/retry-trigger.test.ts test/adapters/jira/jira-budget-integration.test.ts
 ```
 
 The handoff test passes the actual queued body from `exchange.start` to

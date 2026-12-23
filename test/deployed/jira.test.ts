@@ -3,7 +3,7 @@ import {
   appendChangelog,
   createDeployedJira,
   recordJiraChangelog,
-} from "./deployed-jira";
+} from "./jira";
 
 const timestamp = new Date("2026-12-03T15:00:00.000Z");
 const paragraph = (text: string) => ({

@@ -1,7 +1,7 @@
 import { writeFileSync } from "node:fs";
 import { expect, it } from "vitest";
-import { createDeployedRpc, loadDeployedScenarios } from "../deployed-harness";
-import { createDeployedJira } from "../deployed-jira";
+import { createDeployedRpc, loadDeployedScenarios } from "../deployed/harness";
+import { createDeployedJira } from "../deployed/jira";
 
 it("allocates one next sequence for concurrent changed-content starts on a disposable Epic", async () => {
   const scenarios = loadDeployedScenarios();

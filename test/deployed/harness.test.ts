@@ -4,7 +4,7 @@ import {
   createDeployedRpc,
   parseDeployedScenarios,
   requireDeployedEpic,
-} from "./deployed-harness";
+} from "./harness";
 
 it("requires a valid shared demo Epic key without disclosing invalid values", () => {
   expect(requireDeployedEpic({ WORKDOWN_TEST_ISSUE: "DEMO-123" })).toBe(
@@ -37,7 +37,10 @@ it("loads named issue expectations including explicit omission", () => {
   }
   expect(
     parseDeployedScenarios(
-      readFileSync(new URL("./deployed.example.json", import.meta.url), "utf8"),
+      readFileSync(
+        new URL("../deployed.example.json", import.meta.url),
+        "utf8",
+      ),
     ).issues,
   ).toHaveProperty("epicWithStartDate");
 });

@@ -37,7 +37,7 @@ were not measured.
   of the running artifact's Git revision or the absence of other deployments
   outside the listing's scope.
 - The local admission tests passed: **62** tests across
-  [`test/index.test.ts`](../../test/index.test.ts) and
+  [`test/entry-points/index.test.ts`](../../test/entry-points/index.test.ts) and
   [`test/peer-connection/peer-request-validation.test.ts`](../../test/peer-connection/peer-request-validation.test.ts).
   The RPC tests check both aliases reject Staging, Production, and unavailable
   runtime context without contacting Jira. That verifies the source policy;

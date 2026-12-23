@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 
 const read = (path) =>
-  readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
+  readFileSync(new URL(`../../${path}`, import.meta.url), "utf8");
 const pilot = "evaluate-a-two-site-workdown-pilot.md";
 const setup = "configure-a-destination-automation-webhook.md";
 

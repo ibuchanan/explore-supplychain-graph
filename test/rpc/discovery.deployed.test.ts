@@ -4,7 +4,7 @@ import { expect, it } from "vitest";
 import { parse } from "yaml";
 import contract from "../../src/rpc/openrpc.json";
 import { validateWorkdown } from "../../src/workdown/workdown-validation";
-import { createDeployedRpc, loadDeployedScenarios } from "../deployed-harness";
+import { createDeployedRpc, loadDeployedScenarios } from "../deployed/harness";
 import { validateOpenRpc } from "./openrpc";
 
 // Validate every scenario before any network request; never silently skip expectations.

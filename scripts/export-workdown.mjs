@@ -1,4 +1,4 @@
-import { createDeployedRpc } from "../test/deployed-harness.ts";
+import { createDeployedRpc } from "../test/deployed/harness.ts";
 
 export async function exportWorkdown(
   issue = "MOBL-4",
