@@ -216,17 +216,26 @@ credential against `https://api.atlassian.com/ex/jira/<trusted-cloud-id>/`;
 this is credential forwarding, not Forge `asUser(accountId)`. Never put a
 credential or tenant selector into JSON-RPC parameters.
 
-| Operation                            | Current admission and execution boundary                                                                                |
-| ------------------------------------ | ----------------------------------------------------------------------------------------------------------------------- |
-| `rpc.discover`, `workdown.export`    | Active Atlassian identity plus Jira global `ADMINISTER`; export reads with the caller's credential                      |
-| `exchange.start`                     | Active authenticated identity plus `ADMINISTER_PROJECTS` for the source issue; source reads use the caller's credential |
-| `document.get`, `publication.status` | Active authenticated destination reader; reads tenant-local retained state without rechecking source Jira visibility    |
+Every request is admitted the same way: an active Atlassian identity, plus a
+read of the caller's Jira global `ADMINISTER` (Site Admin) status. Command
+authorization then applies that status; the method never selects admission.
 
-`src/index.ts` selects admission, `src/adapters/jira/jira.ts` verifies identity/permissions
-and the trusted Jira site `installContext`, and `src/rpc/index.ts` composes the
-Commands. Missing or invalid installation binding fails closed. Headers and
-request parameters do not select an installation. Denied caller reads never
-fall back to app access.
+| Operation                                                     | Authorization and execution boundary                                                                          |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
+| `rpc.discover`                                                | Any admitted caller; the library answers discovery without Command authorization                              |
+| `workdown.export`, `logs.list`, `connections.*`, `webhooks.*` | Site Admin; others get HTTP 200 with JSON-RPC `forbidden` (-32001). Export reads with the caller's credential |
+| `exchange.start`                                              | `ADMINISTER_PROJECTS` for the source issue; source reads use the caller's credential                          |
+| `document.get`, `publication.status`                          | Any admitted destination reader; reads tenant-local retained state without rechecking source Jira visibility  |
+
+If the Site Admin read fails, the status is unknown: Site Admin Commands are
+denied and Forge logs record `workdown.site-admin` with reason `unavailable`;
+other Commands proceed. Credential failures still return HTTP 401 or 403.
+
+`src/index.ts` admits requests, `src/adapters/jira/jira.ts` verifies identity/permissions
+and the trusted Jira site `installContext`, and `src/rpc/index.ts` names the
+Site Admin Commands and composes the Commands. Missing or invalid installation
+binding fails closed. Headers and request parameters do not select an
+installation. Denied caller reads never fall back to app access.
 
 The HTTP RPC adapter accepts a single request with named parameters and a
 string or number ID; it does not accept HTTP batch requests, notifications,

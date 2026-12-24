@@ -19,9 +19,13 @@ type JiraReader = (
   path: string,
   signal: AbortSignal,
 ) => Promise<Pick<Response, "status" | "ok" | "json">>;
+/** Jira global `ADMINISTER`; `unknown` when the permission read failed. */
+type SiteAdminStatus = boolean | "unknown";
 export type Principal = {
   accountId: string;
   authorization: string | JiraReader;
+  /** Resolved at web admission only; absent elsewhere and never trusted as admin. */
+  siteAdmin?: SiteAdminStatus;
 };
 export type CommandContext = {
   installation: Installation;
@@ -164,22 +168,53 @@ export async function authenticate(
   };
 }
 
+async function readSiteAdmin(
+  authorization: string | JiraReader,
+  installation: Installation,
+): Promise<SiteAdminStatus> {
+  const permissions = await jiraGet(
+    installation,
+    authorization,
+    "mypermissions?permissions=ADMINISTER",
+  );
+  if (!permissions.ok) return "unknown";
+  const data = (await permissions.json()) as PermissionResponse<"ADMINISTER">;
+  const allowed = data.permissions?.ADMINISTER?.havePermission;
+  return typeof allowed === "boolean" ? allowed : "unknown";
+}
+
+/**
+ * Admit any active Jira user, carrying Site Admin status for synchronous
+ * Command authorization. A failed status read degrades to `unknown` so
+ * Commands that need no admin stay available.
+ */
+export async function authenticateWebCaller(
+  authorization: string | JiraReader,
+  installation: Installation,
+) {
+  const identity = await authenticate(authorization, installation);
+  if (identity.kind !== "authenticated") return identity;
+  let siteAdmin: SiteAdminStatus;
+  try {
+    siteAdmin = await readSiteAdmin(authorization, installation);
+  } catch {
+    siteAdmin = "unknown";
+  }
+  return {
+    kind: "authenticated" as const,
+    principal: { ...identity.principal, siteAdmin },
+  };
+}
+
 export async function authenticateAdmin(
   authorization: string | JiraReader,
   installation: Installation,
 ) {
   const identity = await authenticate(authorization, installation);
   if (identity.kind !== "authenticated") return identity;
-  const permissions = await jiraGet(
-    installation,
-    authorization,
-    "mypermissions?permissions=ADMINISTER",
-  );
-  if (!permissions.ok) return { kind: "unavailable" as const };
-  const data = (await permissions.json()) as PermissionResponse<"ADMINISTER">;
-  const allowed = data.permissions?.ADMINISTER?.havePermission;
-  if (typeof allowed !== "boolean") return { kind: "unavailable" as const };
-  if (!allowed) return { kind: "forbidden" as const };
+  const siteAdmin = await readSiteAdmin(authorization, installation);
+  if (siteAdmin === "unknown") return { kind: "unavailable" as const };
+  if (!siteAdmin) return { kind: "forbidden" as const };
   return identity;
 }
 

@@ -14,10 +14,48 @@ vi.mock("../../src/peer-connection/connection-storage", async (original) => ({
 }));
 
 import { runAsync, runSync } from "../../src/index";
+import { logger } from "../../src/logging/logging";
+import { siteAdminCommands } from "../../src/rpc";
 
 const context = {
   installContext: "ari:cloud:jira::site/00000000-0000-4000-8000-000000000001",
 };
+
+const rpc = (method: string, params?: unknown) => ({
+  method: "POST",
+  headers: {
+    "Content-Type": ["application/json"],
+    Authorization: ["Basic dGVzdDpmYWtl"],
+  },
+  body: JSON.stringify({
+    jsonrpc: "2.0",
+    id: 1,
+    method,
+    ...(params !== undefined && { params }),
+  }),
+});
+
+/**
+ * Answer identity and Site Admin status; `undefined` makes the permission read
+ * fail. Returns a spy for any other Jira read.
+ */
+function stubJira(permissions: unknown) {
+  const unexpected = vi.fn(() => Response.json({}, { status: 500 }));
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/myself"))
+      return Response.json({
+        accountId: "test-user",
+        active: true,
+        accountType: "atlassian",
+      });
+    if (url.endsWith("/mypermissions?permissions=ADMINISTER"))
+      return permissions === undefined
+        ? Response.json({}, { status: 503 })
+        : Response.json({ permissions });
+    return unexpected();
+  });
+  return unexpected;
+}
 
 describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
   it.each(["STAGING", "PRODUCTION", undefined] as const)(
@@ -58,6 +96,7 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
   it.each(["document.get", "publication.status"])(
     "admits an authenticated destination reader for %s without Jira admin permission",
     async (method) => {
+      const permissionReads: string[] = [];
       vi.stubGlobal("fetch", async (url: string) => {
         if (url.endsWith("/myself"))
           return Response.json({
@@ -65,9 +104,15 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
             active: true,
             accountType: "atlassian",
           });
-        throw new Error(
-          "A destination read must not request source or admin permissions",
-        );
+        if (url.includes("/mypermissions?")) {
+          permissionReads.push(
+            new URL(url).searchParams.get("permissions") ?? "",
+          );
+          return Response.json({
+            permissions: { ADMINISTER: { havePermission: false } },
+          });
+        }
+        throw new Error("A destination read must not request source data");
       });
       const response = await handler(
         {
@@ -90,6 +135,8 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
         code: -32010,
         message: "Connection unavailable",
       });
+      // Admission resolves Site Admin status once, whatever the Command.
+      expect(permissionReads).toEqual(["ADMINISTER"]);
     },
   );
   it.each(["DEMO-42", "10042"])(
@@ -102,6 +149,10 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
             accountId: "reader",
             active: true,
             accountType: "atlassian",
+          });
+        if (url.endsWith("/mypermissions?permissions=ADMINISTER"))
+          return Response.json({
+            permissions: { ADMINISTER: { havePermission: true } },
           });
         if (url.includes("/mypermissions?")) {
           const query = new URL(url).searchParams;
@@ -150,48 +201,86 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
   });
 
   it.each([true, false])(
-    "admits discovery only for Jira administrators (%s)",
+    "admits discovery for any active Jira user (Site Admin: %s)",
     async (admin) => {
-      vi.stubGlobal("fetch", async (url: string) => {
-        if (url.endsWith("/myself"))
-          return Response.json({
-            accountId: "test-user",
-            active: true,
-            accountType: "atlassian",
-          });
-        if (url.includes("/mypermissions?"))
-          return Response.json({
-            permissions: { ADMINISTER: { havePermission: admin } },
-          });
-        throw new Error("Unexpected Jira request");
+      stubJira({ ADMINISTER: { havePermission: admin } });
+      const response = await handler(rpc("rpc.discover", {}), context);
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body).result).toEqual({
+        ...document,
+        methods: document.methods.map(
+          ({ "x-forge-ahead": _policy, examples: _examples, ...method }) =>
+            method,
+        ),
       });
-      const response = await handler(
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": ["application/json"],
-            Authorization: ["Basic dGVzdDpmYWtl"],
-          },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "rpc.discover",
-            params: {},
-          }),
-        },
-        context,
-      );
-      expect(response.statusCode).toBe(admin ? 200 : 403);
-      if (admin)
-        expect(JSON.parse(response.body).result).toEqual({
-          ...document,
-          methods: document.methods.map(
-            ({ "x-forge-ahead": _policy, examples: _examples, ...method }) =>
-              method,
-          ),
-        });
     },
   );
+
+  it.each([...siteAdminCommands])(
+    "denies %s to a non-admin through authorization, not transport",
+    async (method) => {
+      const unexpected = stubJira({ ADMINISTER: { havePermission: false } });
+      const response = await handler(rpc(method, {}), context);
+      expect(response.statusCode).toBe(200);
+      // Export keeps its access remediation in `data`.
+      expect(JSON.parse(response.body).error).toMatchObject({
+        code: -32001,
+        message: "Not permitted",
+      });
+      expect(unexpected).not.toHaveBeenCalled();
+    },
+  );
+
+  it("denies admin-only Commands and logs when Site Admin status is unknown", async () => {
+    stubJira(undefined);
+    const warn = vi.spyOn(logger, "warn");
+    try {
+      const response = await handler(rpc("webhooks.get", {}), context);
+      expect(response.statusCode).toBe(200);
+      expect(JSON.parse(response.body).error.code).toBe(-32001);
+      expect(warn).toHaveBeenCalledWith(
+        {
+          stage: "authorization",
+          reason: "unavailable",
+          method: "webhooks.get",
+        },
+        "workdown.site-admin",
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("keeps non-admin Commands available when Site Admin status is unknown", async () => {
+    stubJira(undefined);
+    const response = await handler(
+      rpc("document.get", { connection: "not-active", document: "unknown" }),
+      context,
+    );
+    expect(JSON.parse(response.body).error.code).toBe(-32010);
+  });
+
+  it("answers a malformed request after authentication as a JSON-RPC error", async () => {
+    stubJira({ ADMINISTER: { havePermission: false } });
+    const response = await handler(
+      { ...rpc("rpc.discover", {}), body: "{not json" },
+      context,
+    );
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body).error.code).toBe(-32700);
+  });
+
+  it("rejects a malformed request without credentials before parsing it", async () => {
+    const response = await handler(
+      {
+        method: "POST",
+        headers: { "Content-Type": ["application/json"] },
+        body: "{not json",
+      },
+      context,
+    );
+    expect(response.statusCode).toBe(401);
+  });
 
   it.each([401, 403, 429, 500])(
     "fails closed when Jira identity returns %s",

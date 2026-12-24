@@ -113,6 +113,43 @@ export const options: WebOptions<CommandContext> = {
     !!context.principal.authorization && !!context.principal.accountId,
 };
 
+/**
+ * Commands the HTTP RPC webtrigger admits only for a Site Admin (Jira global
+ * `ADMINISTER`). Handlers that also check Site Admin keep doing so.
+ */
+export const siteAdminCommands: ReadonlySet<string> = new Set([
+  "workdown.export",
+  "logs.list",
+  "connections.invite",
+  "connections.import",
+  "connections.list",
+  "connections.accept",
+  "connections.revoke",
+  "webhooks.get",
+  "webhooks.set",
+]);
+
+/**
+ * Web authorization from Site Admin status resolved during authentication.
+ * Audit records every denial as `denied`, so an unknown status is also logged
+ * to tell a permission outage from a non-admin caller.
+ */
+export const authorizeWebCommand: NonNullable<
+  WebOptions<CommandContext>["authorize"]
+> = (method, _mode, { principal }) => {
+  if (!siteAdminCommands.has(method)) return true;
+  if (principal.siteAdmin === "unknown")
+    try {
+      logger.warn(
+        { stage: "authorization", reason: "unavailable", method },
+        "workdown.site-admin",
+      );
+    } catch {
+      // Operational logging must not affect authorization.
+    }
+  return principal.siteAdmin === true;
+};
+
 // The dependency's discovery projection drops numeric bounds. Restore the
 // approved public contract only after its authenticated, validated discovery.
 export function completeDiscovery(response: unknown): unknown {

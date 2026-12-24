@@ -297,6 +297,42 @@ it("stores bounded rejection reasons without a fabricated human or unknown metho
   );
 });
 
+it("audits a non-admin request for an admin-only Command as an authorization denial", async () => {
+  vi.stubGlobal("fetch", async (url: string) =>
+    Response.json(
+      url.endsWith("/myself")
+        ? {
+            accountId: "verified-human",
+            active: true,
+            accountType: "atlassian",
+          }
+        : { permissions: { ADMINISTER: { havePermission: false } } },
+    ),
+  );
+  const response = await runSync(request("webhooks.get"), forgeContext);
+  expect(response.statusCode).toBe(200);
+  expect(JSON.parse(response.body).error.code).toBe(-32001);
+  expect(
+    [...state.records.values()].map(
+      ({ value }) =>
+        (value as { event: { type: string; data: unknown } }).event,
+    ),
+  ).toEqual([
+    expect.objectContaining({
+      type: "com.forge-ahead.rpc.authentication",
+      data: expect.objectContaining({ reason: "authenticated" }),
+    }),
+    expect.objectContaining({
+      type: "com.forge-ahead.rpc.authorization",
+      data: expect.objectContaining({
+        reason: "denied",
+        method: "webhooks.get",
+        accountId: "verified-human",
+      }),
+    }),
+  ]);
+});
+
 it("acknowledges identical duplicates without extending retention and rejects conflicts", async () => {
   await audit.publish(event);
   const stored = structuredClone(state.records.get("audit:event-1"));

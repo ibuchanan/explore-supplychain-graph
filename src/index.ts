@@ -4,8 +4,7 @@ import {
   type WebtriggerResponse,
 } from "@forge-ahead/rpc/webtrigger";
 import {
-  authenticate,
-  authenticateAdmin,
+  authenticateWebCaller,
   type CommandContext,
   installation,
 } from "./adapters/jira/jira";
@@ -17,23 +16,18 @@ import { audit } from "./logging/audit";
 import { observeInvocation } from "./logging/invocation";
 import { withOperationalLogs } from "./logging/logging";
 import { classifyWebtriggerResponse } from "./logging/webtrigger-outcome";
-import { completeDiscovery, options } from "./rpc";
+import { authorizeWebCommand, completeDiscovery, options } from "./rpc";
 import { isDevelopment } from "./runtime-environment";
 import { exportRemediation } from "./workdown/export-remediation";
 
-const authenticatedHandle = createWebtrigger({
-  ...options,
-  audit,
-  installation,
-  authenticate,
-  context: (installation, principal) => ({ installation, principal }),
-});
 const exportRead = new AsyncLocalStorage<{ transient: boolean }>();
-const adminHandle = createWebtrigger({
+// One admission for every caller; Command authorization requires Site Admin.
+const admit = createWebtrigger({
   ...options,
+  authorize: authorizeWebCommand,
   audit,
   installation,
-  authenticate: authenticateAdmin,
+  authenticate: authenticateWebCaller,
   context: (installation, principal): CommandContext => {
     const read = exportRead.getStore();
     return {
@@ -47,24 +41,6 @@ const adminHandle = createWebtrigger({
     };
   },
 });
-const authenticatedMethods = new Set<unknown>([
-  "docs.read",
-  "logs.list",
-  "exchange.start",
-  "exchange.status",
-  "document.get",
-  "publication.status",
-  "connections.invite",
-  "connections.import",
-  "connections.list",
-  "connections.accept",
-  "connections.revoke",
-  "webhooks.get",
-  "webhooks.set",
-  "bugSharing.get",
-  "bugSharing.set",
-]);
-
 function remediateExportResponse(
   response: WebtriggerResponse,
   transient: boolean,
@@ -84,22 +60,20 @@ function isDataObject(data: unknown): data is Record<string, unknown> {
   return data !== null && typeof data === "object" && !Array.isArray(data);
 }
 
-const handle: typeof adminHandle = async (request, context) => {
+const handle: typeof admit = async (request, context) => {
   if (!isDevelopment())
     return {
       statusCode: 403,
       headers: { "Content-Type": ["application/json"] },
       body: JSON.stringify({ error: "Forbidden" }),
     };
+  // The method selects response decoration only; admission never depends on it.
   let method: unknown;
   try {
     method = JSON.parse(request.body ?? "").method;
   } catch {
-    /* Malformed requests retain the existing admin admission policy. */
+    /* Malformed requests fail after authentication as JSON-RPC errors. */
   }
-  const admit = authenticatedMethods.has(method)
-    ? authenticatedHandle
-    : adminHandle;
   if (method === "workdown.export") {
     const read = { transient: false };
     const response = await exportRead.run(read, () => admit(request, context));

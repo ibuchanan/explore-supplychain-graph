@@ -65,6 +65,29 @@ method and body-size checks before parsing or contacting Jira; that would
 reduce per-invocation work, not prevent invocation. The peer handler already
 checks its coarse request shape and body budget before its storage lookup.
 
+## Site Admin through Command authorization (2026-12-24)
+
+The HTTP RPC handler now has one admission path. Authentication verifies the
+caller and reads Jira global `ADMINISTER` for every request. Command
+authorization denies the Site Admin Commands named in
+[`src/rpc/index.ts`](../../src/rpc/index.ts) with JSON-RPC `forbidden` and an
+audited authorization denial, instead of HTTP 403. Any method check before
+authentication would only route errors, not grant access.
+
+Local measurement with a stubbed Jira:
+
+- Every Command now makes 2 admission reads (`myself` and `mypermissions`),
+  out of the 60-request invocation cap. Before, Commands that need no admin
+  made 1.
+- The extra read can take up to its 10 s per-request timeout out of the
+  34.75 s invocation budget. If the read fails, the status becomes `unknown`
+  rather than failing the request.
+- A non-admin call to a Site Admin Command makes 2 reads and stops at
+  authorization. Before, it made 3, with the second Site Admin read in the
+  handler.
+
+Deployed latency was not measured.
+
 **Conclusion:** Jira credential forwarding is Development-only in the checked-in
 handler, and the installations observed were all Development. The untagged
 build and lack of an approved non-Development runtime observation leave deployed
