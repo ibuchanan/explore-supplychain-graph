@@ -8,25 +8,38 @@ Use the **Incoming webhook** trigger, not a Forge app event. Development
 loopback never sends Automation notifications. The native read action is
 separate and also works with other Jira Automation triggers.
 
+## Connect the rule in Workdown admin
+
 1. On the Destination site, configure a Jira Automation rule with the
    **Incoming webhook** trigger. Copy the generated **Webhook URL** and secret
    privately. Choose the rule's local action and agree on how it handles
    duplicate and stale notifications before enabling side effects.
-2. On the same site, open **Workdown admin → Connectors → Peer Connections**.
-   Select **View details** on the active **Receive** connection. Under
-   **Automation webhook**, paste the URL and secret from that rule and select
-   **Save webhook**. Workdown validates the URL format, not rule ownership.
-3. Check that the section shows **Configured**. That means the settings were
+2. On the same site, open **Workdown admin → Connectors**. In the **Peer
+   Connections** table, select **View details** on the active **Receive** row
+   for the sending site. The **Automation webhook** section is not available
+   on **Send**, pending, revoked, or Development loopback connections.
+3. If the section shows **Not configured**, paste the rule's values into
+   **Webhook URL** and **Webhook secret**, then select **Save webhook**.
+   Workdown validates the URL format, not rule ownership. If Workdown cannot
+   confirm the settings, select **Reload webhook status** before trying again.
+4. Check that the section shows **Configured**. That means the settings were
    saved, not that the rule ran. Enable the rule when approved, share a new
    test Workdown, and check the Jira Automation audit log for the expected run
-   and local effect.
-4. To change the rule or rotate its secret, select **Replace** and enter both
-   values again. To stop notifications from this connection, select **Remove**
-   and confirm. Neither action displays saved credentials or replays past
-   Publications. Removing the webhook does not disable the rule.
+   and local effect. Saving does not replay past Publications.
+
+## Replace or remove the webhook
+
+- To use a different rule or rotate its secret, select **Replace**. Both fields
+  open blank. Paste both values and select **Save webhook**, or select
+  **Cancel** to keep the current settings.
+- To stop notifications from this connection, select **Remove → Confirm
+  removal**. The status returns to **Not configured**. This does not disable
+  the Jira Automation rule or undo actions it already ran.
 
 For developers, `webhooks.get` and `webhooks.set` remain available through the
 Development-only authenticated JSON-RPC endpoint. The UI does not need it.
+
+## Handle repeat notifications
 
 After graph acknowledgment, the webhook sends `connection`, `document`, and
 `updateSequenceNumber`. Use those fields to identify repeated notifications.
