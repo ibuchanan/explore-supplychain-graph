@@ -198,6 +198,14 @@ describe("application Command contract", () => {
     });
   });
 
+  it("says a revocation notification fails once its window closes unacknowledged", () => {
+    const { revocationNotification } =
+      commands.components.schemas.ConnectionSummary.properties;
+    expect(revocationNotification.description).toContain(
+      "the ten-minute notification window closed",
+    );
+  });
+
   it("is accepted by the contract generator with the reviewed web policy", () => {
     const { policy } = generateContract(commands, "src/rpc/openrpc.json");
     expect(policy).toContain("workdown.export");

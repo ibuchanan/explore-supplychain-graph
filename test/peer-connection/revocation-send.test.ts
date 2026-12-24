@@ -28,6 +28,41 @@ async function revokedWithPeerOutage() {
 const notification = async () =>
   (await connectionsAt(destination.cloudId))[0].revocationNotification;
 
+const windowMs = 600_000;
+
+// Freezes the clock at revocation so a test can say exactly how long after it
+// the peer's acknowledgment reaches the revoking side.
+function revocationClock() {
+  const revokedAt = Date.now();
+  vi.useFakeTimers({ toFake: ["Date"], now: revokedAt });
+  return {
+    at: (sinceRevocation: number) =>
+      vi.setSystemTime(revokedAt + sinceRevocation),
+  };
+}
+
+// The peer commits the revocation and replies; the reply is read only after
+// the clock has moved on.
+function acknowledgeAt(
+  clock: ReturnType<typeof revocationClock>,
+  sinceRevocation: number,
+  loopback = forge.peerFetch.getMockImplementation(),
+) {
+  forge.peerFetch.mockImplementation(async (...request) => {
+    const response = await loopback?.(...request);
+    clock.at(sinceRevocation);
+    return response;
+  });
+}
+
+// One millisecond either side of the window, and the boundary itself, which
+// already counts as closed.
+const arrivals = [
+  [windowMs - 1, "acknowledged"],
+  [windowMs, "failed"],
+  [windowMs + 1, "failed"],
+] as const;
+
 describe("revocation notification", () => {
   it("fails at once when its retry cannot be queued", async () => {
     const peer = await invitePendingPeer();
@@ -97,6 +132,51 @@ describe("revocation notification", () => {
     vi.restoreAllMocks();
     expect(await notification()).toBe("failed");
     expect(requestsFor("revoke")).toHaveLength(0);
+  });
+
+  it.each(arrivals)(
+    "reports a sent revocation acknowledged %ims after revoking as %s",
+    async (sinceRevocation, expected) => {
+      const peer = await invitePendingPeer();
+      await acceptAndConfirm(peer);
+      const clock = revocationClock();
+      acknowledgeAt(clock, sinceRevocation);
+      expect(await revoke(peer)).toMatchObject({
+        revocationNotification: expected,
+      });
+      expect(await notification()).toBe(expected);
+    },
+  );
+
+  it.each(arrivals)(
+    "reports a retried revocation acknowledged %ims after revoking as %s",
+    async (sinceRevocation, expected) => {
+      const peer = await invitePendingPeer();
+      await acceptAndConfirm(peer);
+      const loopback = forge.peerFetch.getMockImplementation();
+      forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
+      const clock = revocationClock();
+      await revoke(peer);
+      clock.at(5_000);
+      acknowledgeAt(clock, sinceRevocation, loopback);
+      await retryRevocation(queuedRevocation(), "retry");
+      expect(await notification()).toBe(expected);
+      expect(requestsFor("revoke")).toHaveLength(2);
+    },
+  );
+
+  it("settles a too-late retried acknowledgment as failed without resending", async () => {
+    const peer = await invitePendingPeer();
+    await acceptAndConfirm(peer);
+    const loopback = forge.peerFetch.getMockImplementation();
+    forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
+    const clock = revocationClock();
+    await revoke(peer);
+    acknowledgeAt(clock, windowMs, loopback);
+    await retryRevocation(queuedRevocation(), "retry");
+    await retryRevocation(queuedRevocation(1), "after-window");
+    expect(await notification()).toBe("failed");
+    expect(requestsFor("revoke")).toHaveLength(2);
   });
 
   it("does not resend after the peer acknowledged", async () => {

@@ -2324,7 +2324,7 @@
           "revocationNotification": {
             "type": "string",
             "enum": ["pending", "acknowledged", "failed", "not-applicable"],
-            "description": "Present for revoked records only. pending: bounded peer notification work is outstanding. acknowledged: verified peer evidence confirms the peer revoked this Connection. failed: notification stopped without verified acknowledgment because of a permanent failure or retry exhaustion. not-applicable: no authenticated peer was bound for notification; this is not evidence that no other installation holds an imported invitation. This field never reports content withdrawal."
+            "description": "Present for revoked records only. pending: bounded peer notification work is outstanding. acknowledged: verified peer evidence confirms the peer revoked this Connection. failed: notification stopped without verified acknowledgment because of a permanent failure, retry exhaustion, or because the ten-minute notification window closed; a peer reply that arrives once the window has closed never upgrades failed to acknowledged. not-applicable: no authenticated peer was bound for notification; this is not evidence that no other installation holds an imported invitation. This field never reports content withdrawal."
           }
         }
       },

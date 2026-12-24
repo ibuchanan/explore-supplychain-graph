@@ -129,9 +129,11 @@ export async function revokePeer(before: Lifecycle, binding: RuntimeBinding) {
   if (record.direction === "incoming")
     await scheduleWithdrawal(record.connectionId).catch(() => undefined);
   if (current.payload.revocation) {
-    return (
-      (await readLifecycle(record.connectionId).catch(() => undefined))?.payload
-        .record ?? current.payload.record
+    // A reply too late to settle leaves the notification pending with a retry
+    // queued; report it as inspection does, never as still in progress.
+    return inspectedRecord(
+      (await readLifecycle(record.connectionId).catch(() => undefined)) ??
+        current,
     );
   }
   return current.payload.record;

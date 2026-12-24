@@ -49,6 +49,18 @@ They do not establish installed transaction, queue, endpoint binding, or TWG
 behavior. Actual remote transfer needs separate approval and a targeted
 verification of both installation bindings and the scoped TWG acknowledgment.
 
+## Revocation notification window
+
+The revoking side notifies its peer for ten minutes after local revocation,
+the same period it retains the revocation credential. Only a verified reply
+read before the window closes settles the notification as `acknowledged`; the
+window counts as closed at exactly ten minutes. A reply read later, from the
+first send or a queued retry, never settles it. The notification then reads
+`failed` everywhere, including the revoke Command's own result, and the next
+queued retry stores `failed` without sending again. Verified peer evidence
+after the window is not stronger than the timeout: the credential that could
+verify it is gone, and an Admin who has seen `failed` must not see it change.
+
 ## Reuse question
 
 A signing, claim, or receipt helper is not a reusable trust policy by itself.
