@@ -111,6 +111,29 @@ tolerated are still allowed:
 
 The send window and budget checks stay with the sender.
 
+### Revocation and withdrawal transitions
+
+Revocation, the peer notification, and Destination withdrawal change a
+Connection only through the pure transitions in
+`src/peer-connection/revocation-transitions.ts`, built the same way:
+
+| Side        | Transition               | Starts from                              |
+| ----------- | ------------------------ | ---------------------------------------- |
+| Either      | `revoke`                 | any unrevoked phase, even inconsistent   |
+| Either      | `recordNotificationSend` | `revoked`, pending, in window and budget |
+| Either      | `settleNotification`     | `revoked`, pending or first peer receipt |
+| Destination | `advanceWithdrawal`      | `revoked`, withdrawal `in-progress`      |
+
+The budget is one send plus three retries. `settleNotification` applies the window rule above: evidence read at or after
+ten minutes never settles it as `acknowledged`, while `failed` always can.
+`advanceWithdrawal` is given the checkpoints its worker started from, and
+refuses if another worker has advanced them since. Otherwise it keeps any
+notification change made meanwhile. Each stage's outcome comes from
+`withdrawalStageOutcome` in `src/exchange/withdrawal-stage.ts`, which uses the
+shared retry stage transitions for failures and never yields `running`. A
+revoked Destination stored without a notification (`notification-missing`)
+still withdraws.
+
 ## Reuse question
 
 A signing, claim, or receipt helper is not a reusable trust policy by itself.

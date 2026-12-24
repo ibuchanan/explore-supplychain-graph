@@ -1,56 +1,8 @@
-import { type ConnectionPhase, connectionPhase } from "./connection-phase";
-import type { Lifecycle } from "./connection-storage";
+import { type Payload, transition } from "./lifecycle-transition";
 
-type Payload = Lifecycle["payload"];
-type Direction = Payload["record"]["direction"];
+export type { TransitionResult } from "./lifecycle-transition";
+
 type Receipt = NonNullable<Payload["accepted"]>;
-/** A phase name, or `inconsistent:<reason>` for an inconsistent phase. */
-type PhaseKey =
-  | Exclude<ConnectionPhase["name"], "inconsistent">
-  | `inconsistent:${Extract<ConnectionPhase, { name: "inconsistent" }>["reason"]}`;
-
-const phaseKey = (phase: ConnectionPhase): PhaseKey =>
-  phase.name === "inconsistent" ? `inconsistent:${phase.reason}` : phase.name;
-
-/** The next payload, or the phase (or wrong direction) the transition refused. */
-export type TransitionResult =
-  { payload: Payload } | { disallowed: PhaseKey | "wrong-direction" };
-
-/** A pure lifecycle change that may start only from the listed phases. */
-type Transition<Input> = ((
-  lifecycle: Lifecycle,
-  now: number,
-  input: Input,
-) => TransitionResult) & {
-  /** Whether the transition may start from this lifecycle at `now`. */
-  allows: (lifecycle: Lifecycle, now: number) => boolean;
-};
-
-function transition<Input>(
-  direction: Direction,
-  from: readonly PhaseKey[],
-  apply: (payload: Payload, input: Input, now: number) => Payload,
-): Transition<Input> {
-  const check = (
-    lifecycle: Lifecycle,
-    now: number,
-  ): PhaseKey | "wrong-direction" =>
-    lifecycle.payload.record.direction === direction
-      ? phaseKey(connectionPhase(lifecycle, now))
-      : "wrong-direction";
-  const run = (lifecycle: Lifecycle, now: number, input: Input) => {
-    const key = check(lifecycle, now);
-    return key !== "wrong-direction" && from.includes(key)
-      ? { payload: apply(lifecycle.payload, input, now) }
-      : { disallowed: key };
-  };
-  return Object.assign(run, {
-    allows: (lifecycle: Lifecycle, now: number) => {
-      const key = check(lifecycle, now);
-      return key !== "wrong-direction" && from.includes(key);
-    },
-  });
-}
 
 /** Identifies one send attempt; reused unchanged by every later send. */
 type Attempt = { operationId: string; startedAt: number; digest: string };
