@@ -7,7 +7,8 @@ import {
 } from "../peer-connection/connection-storage";
 import { uuid } from "../peer-connection/peer-wire";
 import type { Commands } from "../rpc/generated/contract";
-import { classifyFailure, failureStatus, type IngestionFailure } from "./retry";
+import { classifyFailure, type IngestionFailure } from "./retry";
+import { fail, isDue, secondsUntilDue } from "./retry-stage";
 import { enqueueRetry } from "./retry-queue";
 import { nextWithdrawalTarget } from "./withdrawal-inventory";
 
@@ -54,12 +55,6 @@ function advanceCheckpoint(
   return status(next.didWork ? "succeeded" : "not-required");
 }
 
-const terminalFailures = new Set([
-  "failed",
-  "exhausted",
-  "retry-delay-unsupported",
-]);
-
 async function cleanStage(
   connection: string,
   stage: Stage,
@@ -94,17 +89,13 @@ async function cleanStage(
   if (!outcome || !("error" in outcome))
     return { next, status: advanceCheckpoint(next, position, tracked, prior) };
 
-  const { state, lastFailure, nextAttemptAt } = failureStatus(
+  const { state, lastFailure, nextAttemptAt } = fail(
     outcome.error,
-    1,
-    undefined,
-    ++next.attempts,
-    Date.now(),
-    Math.random(),
+    { sequence: 1, attempts: ++next.attempts },
+    { now: Date.now(), random: Math.random() },
   );
-  const failed = { state, lastFailure, nextAttemptAt } as Status[Stage];
+  const failed: Status[Stage] = { state, lastFailure, nextAttemptAt };
   if (state === "retrying") return { next, status: failed };
-  if (!terminalFailures.has(state)) return { next, status: prior };
   // A failed target must not prevent cleanup of other known targets.
   next.failure ??= failed;
   return {
@@ -158,13 +149,9 @@ export async function consumeWithdrawal(connection: unknown) {
   const withdrawal = { ...record.withdrawal };
   const progress = { ...before.payload.withdrawalProgress };
   const now = Date.now();
-  const stages = (["storage", "twg"] as const).filter((stage) => {
-    const prior = withdrawal[stage];
-    return (
-      actionable(prior) &&
-      !(prior.nextAttemptAt && Date.parse(prior.nextAttemptAt) > now)
-    );
-  });
+  const stages = (["storage", "twg"] as const).filter(
+    (stage) => actionable(withdrawal[stage]) && isDue(withdrawal[stage], now),
+  );
   for (const stage of stages) {
     const result = await cleanStage(
       connection,
@@ -181,14 +168,9 @@ export async function consumeWithdrawal(connection: unknown) {
     !(await persistWithdrawal(connection, before, withdrawal, progress))
   )
     return;
-  const due = Object.values(withdrawal)
+  const scheduledAt = Date.now();
+  const waits = Object.values(withdrawal)
     .filter(actionable)
-    .map((stage) =>
-      stage.nextAttemptAt ? Date.parse(stage.nextAttemptAt) : now,
-    );
-  if (due.length)
-    await scheduleWithdrawal(
-      connection,
-      Math.max(0, Math.ceil((Math.min(...due) - Date.now()) / 1000)),
-    );
+    .map((stage) => secondsUntilDue(stage, scheduledAt));
+  if (waits.length) await scheduleWithdrawal(connection, Math.min(...waits));
 }

@@ -8,14 +8,21 @@ import {
   validRetainedDocument as valid,
 } from "./retained-state";
 import {
-  failureStatus,
+  classifyFailure,
   type IngestionFailure,
   nativeRetry,
   type RetryBody,
   scheduleStage,
-  stageStatus,
-  stopped,
 } from "./retry";
+import {
+  fail,
+  isDue,
+  isStopped,
+  nextAttempt,
+  pending,
+  stop,
+  succeed,
+} from "./retry-stage";
 import { saveStage } from "./stage-storage";
 
 export type SourceReceipt = (
@@ -106,8 +113,7 @@ function retainedDelivery(
     peerDelivery
   )
     return err("connection-unavailable");
-  if (stopped(delivery)) return err("delivery-unconfirmed");
-  if (delivery.nextAttemptAt && Date.parse(delivery.nextAttemptAt) > now())
+  if (isStopped(delivery) || !isDue(delivery, now()))
     return err("delivery-unconfirmed");
   return undefined;
 }
@@ -135,9 +141,10 @@ async function deliverCandidate(
   const retained = retainedDelivery(record, now);
   if (retained) return retained;
 
-  const attempts = Math.min(
-    4,
-    Math.max((previous?.attempts ?? 0) + 1, (retryCount ?? -1) + 2),
+  // The synchronous first attempt is attempt 1, so queue retry N is attempt N + 2.
+  const attempts = nextAttempt(
+    previous,
+    retryCount === undefined ? 1 : retryCount + 2,
   );
   const outcome = await attemptDelivery(
     () => receive(record, binding),
@@ -145,14 +152,11 @@ async function deliverCandidate(
   );
   const status =
     outcome.kind === "accepted"
-      ? stageStatus("succeeded", sequence, sequence, attempts)
-      : failureStatus(
-          outcome.failure,
-          sequence,
-          previous,
-          attempts,
-          now(),
-          deps.random?.() ?? Math.random(),
+      ? succeed(sequence, attempts)
+      : fail(
+          classifyFailure(outcome.failure),
+          { sequence, previous, attempts },
+          { now: now(), random: deps.random?.() ?? Math.random() },
         );
   const next = { ...record, delivery: status };
   if (peerDelivery && outcome.kind === "accepted") {
@@ -177,7 +181,7 @@ function deliveryStatus(
   sequence: number,
 ) {
   const status = record?.delivery;
-  return status?.sequence === sequence ? status : undefined;
+  return status?.sequence === sequence ? { ...status, sequence } : undefined;
 }
 
 export function createSourceWorkdown(
@@ -210,11 +214,9 @@ export function createSourceWorkdown(
           ...draft,
           updateSequenceNumber: sequence + 1,
           ...transportFields(),
-          delivery: stageStatus(
-            "pending",
+          delivery: pending(
             sequence + 1,
             current?.delivery?.lastSuccessfulSequence ?? null,
-            0,
           ),
         };
         if (
@@ -245,23 +247,16 @@ export function createSourceWorkdown(
     const record = await deps.store.read(storageKey);
     if (!record || !valid(record) || record.document !== document) return;
     const status = deliveryStatus(record, sequence);
-    if (!status || stopped(status)) return;
+    if (!status || isStopped(status)) return;
     if (!authorized) {
       await saveStage(deps.store, storageKey, record, {
         ...record,
-        delivery: stageStatus(
-          "failed",
-          status.sequence,
-          status.lastSuccessfulSequence,
-          status.attempts ?? 1,
-          "authorization",
-        ),
+        delivery: stop(status),
       });
       return;
     }
     const now = deps.now?.() ?? Date.now();
-    if (status.nextAttemptAt && Date.parse(status.nextAttemptAt) > now)
-      return nativeRetry(status, now);
+    if (!isDue(status, now)) return nativeRetry(status, now);
     await deliverCandidate(
       { ...deps, schedule: undefined },
       receive,

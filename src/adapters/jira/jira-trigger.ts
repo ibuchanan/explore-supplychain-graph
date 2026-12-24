@@ -8,11 +8,11 @@ import {
 import { createJiraEventHandler } from "../../exchange/jira-events";
 import {
   classifyFailure,
-  failureStatus,
   type IngestionFailure,
   retryDirective,
   toInvocationRetry,
 } from "../../exchange/retry";
+import { fail } from "../../exchange/retry-stage";
 import { enqueueRetry } from "../../exchange/retry-queue";
 import {
   jiraRefreshLog,
@@ -34,13 +34,10 @@ async function recover(
   attempt?: RefreshAttempt,
 ) {
   const now = Date.now();
-  const status = failureStatus(
+  const status = fail(
     failure,
-    0,
-    undefined,
-    (attempt?.retryCount ?? -1) + 2,
-    now,
-    Math.random(),
+    { sequence: 0, attempts: (attempt?.retryCount ?? -1) + 2 },
+    { now, random: Math.random() },
   );
   const retry = retryDirective(status, now);
   let outcome: string = status.state;

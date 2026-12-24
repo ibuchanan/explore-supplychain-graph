@@ -12,12 +12,9 @@ import {
   exchangeDocumentKey,
   validRetainedDocument,
 } from "../../exchange/retained-state";
-import {
-  classifyFailure,
-  failureStatus,
-  nativeRetry,
-} from "../../exchange/retry";
+import { classifyFailure, nativeRetry } from "../../exchange/retry";
 import { enqueueRetry } from "../../exchange/retry-queue";
+import { fail } from "../../exchange/retry-stage";
 import { saveStage } from "../../exchange/stage-storage";
 import { nextReplayDocument } from "../../exchange/withdrawal-inventory";
 import {
@@ -436,13 +433,10 @@ async function replayDocument(
   const outcome = await ingestWorkdown(record, binding, fence, connector);
   if ("error" in outcome) {
     const now = Date.now();
-    const status = failureStatus(
+    const status = fail(
       outcome.error,
-      record.updateSequenceNumber,
-      undefined,
-      retryCount + 1,
-      now,
-      Math.random(),
+      { sequence: record.updateSequenceNumber, attempts: retryCount + 1 },
+      { now, random: Math.random() },
     );
     logger.info(
       { stage: "graph-replay", outcome: status.state },

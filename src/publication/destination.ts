@@ -11,14 +11,21 @@ import type {
 } from "../exchange/retained-state";
 import {
   classifyFailure,
-  failureStatus,
   type IngestionFailure,
   type RetryBody,
   retryDirective,
   scheduleStage,
-  stageStatus,
-  stopped,
 } from "../exchange/retry";
+import {
+  claim as claimStage,
+  disable,
+  fail,
+  isDue,
+  isStopped,
+  pending,
+  stop,
+  succeed,
+} from "../exchange/retry-stage";
 import { saveStage } from "../exchange/stage-storage";
 import type { NotificationResult } from "./publication";
 
@@ -27,8 +34,6 @@ type PeerFence = { connection: string; revision: string };
 type RetryAccess =
   | { authorized: boolean }
   | { fence: PeerFence; stillCurrent: () => Promise<boolean> };
-const notDue = (status: StageStatus, now: () => number) =>
-  status.nextAttemptAt !== null && Date.parse(status.nextAttemptAt) > now();
 
 type GraphAcknowledgment = { connector: string; receivedBugViewer?: true };
 
@@ -93,36 +98,8 @@ function notifyPublication(
       });
 }
 
-type AttemptPlan =
-  | { kind: "settled"; succeeded: boolean }
-  | { kind: "ready"; attempts: number; running: StageStatus };
-
-function planAttempt(
-  sequence: number,
-  prior: StageStatus | undefined,
-  retryCount: number | undefined,
-  now: () => number,
-): AttemptPlan {
-  const previous = prior?.sequence === sequence ? prior : undefined;
-  if (previous?.state === "succeeded")
-    return { kind: "settled", succeeded: true };
-  if (previous && (stopped(previous) || notDue(previous, now)))
-    return { kind: "settled", succeeded: false };
-  const attempts = Math.min(
-    4,
-    Math.max((previous?.attempts ?? 0) + 1, (retryCount ?? 0) + 1),
-  );
-  return {
-    kind: "ready",
-    attempts,
-    running: stageStatus(
-      "running",
-      sequence,
-      previous?.lastSuccessfulSequence ?? null,
-      attempts - 1,
-    ),
-  };
-}
+// Queue retry N of a Destination stage is at least attempt N + 1.
+const queueAttempt = (retryCount: number | undefined) => (retryCount ?? 0) + 1;
 
 async function runDestination(
   store: ExchangeStore,
@@ -203,12 +180,7 @@ async function runDestination(
       // A disabling write's exception is classified like a notification error.
       const next = {
         ...record,
-        notification: stageStatus(
-          "disabled",
-          null,
-          prior?.lastSuccessfulSequence ?? null,
-          0,
-        ),
+        notification: disable(prior?.lastSuccessfulSequence ?? null),
         notificationPending: false,
       };
       if (!(await saveStage(store, storageKey, record, next, peerFence)))
@@ -226,11 +198,13 @@ async function runDestination(
     sequence: number,
   ): Promise<boolean> {
     const prior = record[stage];
-    const plan = planAttempt(
-      sequence,
+    const plan = claimStage(
       prior,
-      only === stage ? retryCount : undefined,
-      now,
+      {
+        sequence,
+        queueAttempt: queueAttempt(only === stage ? retryCount : undefined),
+      },
+      now(),
     );
     if (plan.kind === "settled") return plan.succeeded;
     const claimed = await claim(record, stage, plan.running);
@@ -244,15 +218,12 @@ async function runDestination(
     const { outcome } = execution;
     const status =
       "error" in outcome
-        ? failureStatus(
-            outcome.error,
-            sequence,
-            prior,
-            plan.attempts,
-            now(),
-            deps.random?.() ?? Math.random(),
+        ? fail(
+            classifyFailure(outcome.error),
+            { sequence, previous: prior, attempts: plan.attempts },
+            { now: now(), random: deps.random?.() ?? Math.random() },
           )
-        : stageStatus("succeeded", sequence, sequence, plan.attempts);
+        : succeed(sequence, plan.attempts);
     const succeeded = status.state === "succeeded";
     const next: RetainedProgress = {
       ...record,
@@ -332,11 +303,9 @@ export function retainedCandidate(
     ...(current?.notificationPending === undefined
       ? {}
       : { notificationPending: current.notificationPending }),
-    ingestion: stageStatus(
-      "pending",
+    ingestion: pending(
       candidate.updateSequenceNumber,
       current?.publishedSequence ?? null,
-      0,
     ),
     ...(current?.notification ? { notification: current.notification } : {}),
   };
@@ -344,14 +313,14 @@ export function retainedCandidate(
 
 const earlyRetryPolicy = {
   peer: (status: StageStatus, now: () => number) =>
-    notDue(status, now)
-      ? { directive: retryDirective(status, now()) }
-      : undefined,
+    isDue(status, now())
+      ? undefined
+      : { directive: retryDirective(status, now()) },
   loopback: (status: StageStatus, now: () => number) => {
     const checkedAt = now();
-    return notDue(status, () => checkedAt)
-      ? { directive: retryDirective(status, checkedAt) }
-      : undefined;
+    return isDue(status, checkedAt)
+      ? undefined
+      : { directive: retryDirective(status, checkedAt) };
   },
 };
 
@@ -372,20 +341,14 @@ export async function retryDestination(
   const { stage, sequence, retryCount, access } = retry;
   const currentStage = (item: RetainedProgress | undefined) => {
     const status = item?.[stage];
-    return status?.sequence === sequence ? status : undefined;
+    return status?.sequence === sequence ? { ...status, sequence } : undefined;
   };
   const status = currentStage(record);
-  if (!status || stopped(status)) return;
+  if (!status || isStopped(status)) return;
   if ("authorized" in access && !access.authorized) {
     await saveStage(store, storageKey, record, {
       ...record,
-      [stage]: stageStatus(
-        "failed",
-        status.sequence,
-        status.lastSuccessfulSequence,
-        status.attempts ?? 1,
-        "authorization",
-      ),
+      [stage]: stop(status),
     });
     return;
   }

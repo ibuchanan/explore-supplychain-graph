@@ -1,16 +1,8 @@
 import { InvocationError, InvocationErrorCode } from "@forge/events";
 import type { StageStatus } from "./exchange-commands";
+import { type IngestionFailure, secondsUntilDue } from "./retry-stage";
 
-export type IngestionFailure = {
-  kind:
-    | "authorization"
-    | "validation"
-    | "rate-limited"
-    | "unavailable"
-    | "timeout"
-    | "unknown";
-  retryAfter?: string;
-};
+export type { IngestionFailure } from "./retry-stage";
 type FailureKind = IngestionFailure["kind"];
 const failureKinds: readonly FailureKind[] = [
   "authorization",
@@ -91,65 +83,6 @@ export const stageStatus = (
   lastFailure,
   nextAttemptAt,
 });
-export const stopped = (status?: StageStatus) =>
-  !!status &&
-  [
-    "succeeded",
-    "failed",
-    "exhausted",
-    "retry-delay-unsupported",
-    "disabled",
-  ].includes(status.state);
-
-export function failureStatus(
-  error: unknown,
-  sequence: number,
-  previous: StageStatus | undefined,
-  attempts: number,
-  now: number,
-  random: number,
-): StageStatus {
-  const { kind, retryAfter: raw } = classifyFailure(error);
-  let provider = 0;
-  if (typeof raw === "string") {
-    const header = raw.trim();
-    if (/^\d+$/.test(header)) provider = Number(header);
-    else if (
-      /^(Mon|Tue|Wed|Thu|Fri|Sat|Sun), \d{2} [A-Z][a-z]{2} \d{4} \d{2}:\d{2}:\d{2} GMT$/.test(
-        header,
-      )
-    ) {
-      const date = Date.parse(header);
-      if (Number.isFinite(date)) provider = Math.max(0, (date - now) / 1000);
-    }
-  }
-  const last = previous?.lastSuccessfulSequence ?? null;
-  if (kind === "authorization" || kind === "validation")
-    return stageStatus("failed", sequence, last, attempts, kind);
-  if (provider > 900)
-    return stageStatus(
-      "retry-delay-unsupported",
-      sequence,
-      last,
-      attempts,
-      kind,
-    );
-  if (attempts >= 4) return stageStatus("exhausted", sequence, last, 4, kind);
-  const delay = Math.ceil(
-    Math.max(
-      provider,
-      ([5, 15, 45][attempts - 1] ?? 45) * (0.8 + random * 0.4),
-    ),
-  );
-  return stageStatus(
-    "retrying",
-    sequence,
-    last,
-    attempts,
-    kind,
-    new Date(now + delay * 1000).toISOString(),
-  );
-}
 export async function scheduleStage(
   deps: {
     schedule?: ((body: RetryBody, delay: number) => Promise<void>) | undefined;
@@ -163,13 +96,7 @@ export async function scheduleStage(
   try {
     await deps.schedule(
       body,
-      Math.max(
-        1,
-        Math.ceil(
-          (Date.parse(status.nextAttemptAt) - (deps.now?.() ?? Date.now())) /
-            1000,
-        ),
-      ),
+      Math.max(1, secondsUntilDue(status, deps.now?.() ?? Date.now())),
     );
   } catch {
     /* Enqueue gaps are an accepted limit; status is not a queue receipt. */
@@ -178,10 +105,7 @@ export async function scheduleStage(
 export function retryDirective(status: StageStatus, now: number) {
   if (status.state !== "retrying" || !status.nextAttemptAt) return undefined;
   return {
-    delay: Math.min(
-      900,
-      Math.max(1, Math.ceil((Date.parse(status.nextAttemptAt) - now) / 1000)),
-    ),
+    delay: Math.min(900, Math.max(1, secondsUntilDue(status, now))),
     reason:
       status.lastFailure === "rate-limited" ? "rate-limited" : "retry-request",
   } as const;

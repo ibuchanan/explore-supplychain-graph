@@ -11,7 +11,8 @@ import {
 } from "../peer-connection/connection-storage";
 import { exchange } from "../rpc";
 import { readBugSharingRoute } from "./bug-sharing";
-import { failureStatus, type IngestionFailure, nativeRetry } from "./retry";
+import { type IngestionFailure, nativeRetry } from "./retry";
+import { fail } from "./retry-stage";
 import { enqueueRetry } from "./retry-queue";
 
 const jiraId = (value: unknown): value is string =>
@@ -74,13 +75,10 @@ export async function consumeBugSharing(
     if (!transient) return;
     const now = Date.now();
     return nativeRetry(
-      failureStatus(
+      fail(
         transient,
-        0,
-        undefined,
-        retryCount + 1,
-        now,
-        Math.random(),
+        { sequence: 0, attempts: retryCount + 1 },
+        { now, random: Math.random() },
       ),
       now,
     );
