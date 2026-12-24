@@ -70,6 +70,13 @@ export const exchange = createExchangeCommands({
     logger.info({ stage, outcome }, "workdown.publication.summary"),
 });
 
+const selection = Object.fromEntries(
+  Object.entries(webPolicy).map(([method, { execution }]) => [
+    method,
+    execution,
+  ]),
+);
+
 export const options: WebOptions<CommandContext> = {
   catalog: document as unknown as OpenRpcDocument,
   webPolicy,
@@ -98,24 +105,8 @@ export const options: WebOptions<CommandContext> = {
       outputValidators["workdown.export"](value) && validateWorkdown(value),
   },
   errorCatalog: commandErrors,
-  selection: () => ({
-    "workdown.export": "asUser",
-    "docs.read": "asApp",
-    "exchange.start": "asUser",
-    "exchange.status": "asUser",
-    "document.get": "asApp",
-    "publication.status": "asApp",
-    "logs.list": "asApp",
-    "connections.invite": "asApp",
-    "connections.import": "asApp",
-    "connections.list": "asApp",
-    "connections.accept": "asApp",
-    "connections.revoke": "asApp",
-    "webhooks.get": "asApp",
-    "webhooks.set": "asApp",
-    "bugSharing.get": "asUser",
-    "bugSharing.set": "asUser",
-  }),
+  // Every reviewed web Command is exposed in its reviewed mode.
+  selection: () => selection,
   authorize: () => true,
   // The handler uses the same Jira-verified credential, never Forge impersonation.
   canActAsUser: (context) =>

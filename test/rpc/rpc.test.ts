@@ -120,6 +120,27 @@ describe("discovery dispatcher", () => {
       error: { code: -32600, message: "Invalid request" },
     });
   });
+  it("exposes every reviewed web Command in its reviewed execution mode", async () => {
+    const reviewed = contract.methods.filter(
+      (method) => method["x-forge-ahead"]?.web === true,
+    );
+    expect(reviewed).toHaveLength(contract.methods.length);
+
+    const notFound = [];
+    for (const { name } of reviewed) {
+      // Unselected Commands, or a mode that differs from the review, are not found.
+      const response = await dispatch({
+        jsonrpc: "2.0",
+        id: name,
+        method: name,
+        params: { unexpected: true },
+      });
+      if ((response as { error?: { code: number } }).error?.code === -32601)
+        notFound.push(name);
+    }
+    expect(notFound).toEqual([]);
+  });
+
   it("serves the application contract, which does not list discovery itself", async () => {
     const response = await dispatch({
       jsonrpc: "2.0",
