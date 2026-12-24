@@ -20,8 +20,11 @@ const status = (state: Status[Stage]["state"]): Status[Stage] => ({
   lastFailure: null,
   nextAttemptAt: null,
 });
+// Withdrawal never claims `running`: the queue's per-Connection concurrency
+// key serializes workers and each run persists only its outcome,
+// so an interrupted run leaves the stage pending or retrying for redelivery.
 const actionable = ({ state }: Status[Stage]) =>
-  state === "pending" || state === "running" || state === "retrying";
+  state === "pending" || state === "retrying";
 
 export async function scheduleWithdrawal(
   connectionId: string,

@@ -183,3 +183,16 @@ it("propagates a storage error with no revision change", async () => {
   expect(mocks.write).toHaveBeenCalledOnce();
   expect(mocks.push).not.toHaveBeenCalled();
 });
+
+it("does not treat running as withdrawal work because withdrawal never claims it", async () => {
+  const before = lifecycle();
+  before.payload.record.withdrawal = {
+    storage: done,
+    twg: { ...pending, state: "running" },
+  };
+  mocks.read.mockResolvedValue(before);
+  await consumeWithdrawal(connection);
+  expect(mocks.target).not.toHaveBeenCalled();
+  expect(mocks.write).not.toHaveBeenCalled();
+  expect(mocks.push).not.toHaveBeenCalled();
+});

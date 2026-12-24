@@ -190,6 +190,14 @@ describe("application Command contract", () => {
     ]);
   });
 
+  it("says withdrawal stages never report running while keeping the shared enum", () => {
+    const stage = commands.components.schemas.WithdrawalStageStatus;
+    expect(stage.description).toContain("Withdrawal never reports `running`");
+    expect(stage.properties.state).toMatchObject({
+      enum: expect.arrayContaining(["pending", "running", "retrying"]),
+    });
+  });
+
   it("is accepted by the contract generator with the reviewed web policy", () => {
     const { policy } = generateContract(commands, "src/rpc/openrpc.json");
     expect(policy).toContain("workdown.export");

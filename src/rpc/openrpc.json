@@ -2214,7 +2214,7 @@
       "WithdrawalStageStatus": {
         "type": "object",
         "additionalProperties": false,
-        "description": "Last durably recorded local status, not proof of a running job. A successful storage stage means retained Workdown content has been removed. A successful TWG stage means TWG acknowledged deletion and no in-flight ingestion can still recreate an object after that acknowledgment. Retry ceilings and stop conditions follow specs/workdown-retries.md. No raw diagnostics, document identifiers, or Publication sequences.",
+        "description": "Last durably recorded local status, not proof of a running job. Withdrawal never reports `running`: the queue runs one worker per Connection and each run persists only its outcome; the value stays in the enum for compatibility with Publication stage states. A successful storage stage means retained Workdown content has been removed. A successful TWG stage means TWG acknowledged deletion and no in-flight ingestion can still recreate an object after that acknowledgment. Retry ceilings and stop conditions follow specs/workdown-retries.md. No raw diagnostics, document identifiers, or Publication sequences.",
         "required": ["state", "lastFailure", "nextAttemptAt"],
         "properties": {
           "state": {
