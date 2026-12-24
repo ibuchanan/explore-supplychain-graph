@@ -18,6 +18,7 @@ import {
   removeBootstrap,
   windowMs,
 } from "./handshake-common";
+import { handshake } from "./handshake-transitions";
 import {
   handshakeChannel,
   handshakeChannelWithKeys,
@@ -116,33 +117,25 @@ function prepareAcceptance(
     receiptField: "accepted",
     successBody: accepted,
     eligibleAfterNonce: () => fresh(record, Date.now()),
-    canCommit: () => record.state === "pending",
+    canCommit: () => handshake.commitAcceptance.allows(before, Date.now()),
     async commit(receipt, key) {
       if ((await storePeerSecret(id, "operational", secret)) !== secret)
         return "rejected";
       const storedKeys = await storePeerSecret(id, "receipt-keys", key, 600);
+      const at = Date.now();
       if (
         storedKeys.request !== key.request ||
         storedKeys.response !== key.response ||
-        !fresh(record, Date.now())
+        !fresh(record, at)
       )
         return "unavailable";
-      await writeLifecycle(before, {
-        ...before.payload,
-        accepted: receipt,
-        record: {
-          ...record,
-          state: "active",
-          readiness: "unconfirmed",
-          credentialGeneration: 1,
-          peer: {
-            cloudId: destination.cloudId,
-            environmentId: destination.environmentId,
-            installationId: destination.installationId,
-          },
-          peerEndpoint: destination.peerEndpoint,
-        },
+      // Still invited at the instant of commit; anything else stays retryable.
+      const next = handshake.commitAcceptance(before, at, {
+        receipt,
+        destination,
       });
+      if (!("payload" in next)) return "unavailable";
+      await writeLifecycle(before, next.payload);
       await removeBootstrap(id);
       return "committed";
     },
@@ -162,14 +155,11 @@ function prepareReadiness({
     receiptField: "readied",
     successBody: ready,
     eligibleAfterNonce: () => record.state === "active",
-    canCommit: () => record.readiness !== "confirmed",
+    canCommit: () => handshake.commitReadiness.allows(before, Date.now()),
     async commit(receipt) {
-      await writeLifecycle(before, {
-        ...before.payload,
-        readied: receipt,
-        completedAt: receipt.committedAt,
-        record: { ...record, readiness: "confirmed" },
-      });
+      const next = handshake.commitReadiness(before, Date.now(), receipt);
+      if (!("payload" in next)) return "unavailable";
+      await writeLifecycle(before, next.payload);
       await publishConnectionAudit("completed", record, receipt.committedAt);
       return "committed";
     },

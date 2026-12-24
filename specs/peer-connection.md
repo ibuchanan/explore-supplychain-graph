@@ -84,6 +84,33 @@ A stored combination that no writer produces maps to `inconsistent` with a
 fixed reason. Readers log it and fall back to the facts it carries, so stored
 data and the contract are unchanged.
 
+### Handshake transitions
+
+The handshake changes a Connection only through the named, pure transitions in
+`src/peer-connection/handshake-transitions.ts`. Each transition checks its
+direction and the phase it starts from, and rejects any other phase. It never
+writes to storage. The handshake sends and writes:
+
+| Side        | Transition            | Starts from                                     |
+| ----------- | --------------------- | ----------------------------------------------- |
+| Destination | `recordAcceptAttempt` | `invited`, `acceptance-sending`                 |
+| Destination | `accept`, `refuse`    | `acceptance-sending`, `acceptance-unconfirmed`  |
+| Destination | `recordReadyAttempt`  | `readiness-unconfirmed`                         |
+| Destination | `ready`               | `readiness-unconfirmed`                         |
+| Source      | `commitAcceptance`    | `invited`                                       |
+| Source      | `commitReadiness`     | `readiness-unconfirmed`                         |
+
+`refused` is reachable only through `refuse`. The stored flag is unchanged, so
+older records still read as refused. A reply to the last allowed send arrives
+after the budget closes, so `accept` and `refuse` also start from
+`acceptance-unconfirmed`. Two `inconsistent` shapes that the handshake already
+tolerated are still allowed:
+
+- An active record without readiness, for both readiness transitions.
+- An accept attempt without acceptance progress, for `recordAcceptAttempt`.
+
+The send window and budget checks stay with the sender.
+
 ## Reuse question
 
 A signing, claim, or receipt helper is not a reusable trust policy by itself.

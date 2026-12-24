@@ -1,6 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { publishConnectionAudit } from "../logging/audit";
 import { connectionSetupLog, type SetupDetail } from "../logging/logging";
+import { connectionPhase } from "./connection-phase";
 import {
   type Lifecycle,
   readPeerSecret,
@@ -15,6 +16,7 @@ import {
   removeBootstrap,
   windowMs,
 } from "./handshake-common";
+import { handshake, type TransitionResult } from "./handshake-transitions";
 import { handshakeChannel } from "./peer-channel";
 import { peerDescriptor } from "./peer-endpoint";
 import { rejected } from "./peer-replies";
@@ -25,9 +27,8 @@ const newSecret = () => randomBytes(32).toString("base64url");
 type OutboundRecord = Lifecycle["payload"]["record"];
 type OutboundReply = {
   body: string;
-  record: Partial<
-    Pick<OutboundRecord, "state" | "credentialGeneration" | "readiness">
-  >;
+  /** The transition a verified reply with this body settles the send with. */
+  settle: typeof handshake.accept;
   refused?: true;
 };
 type OutboundPhase = {
@@ -38,7 +39,8 @@ type OutboundPhase = {
   canSend: (record: OutboundRecord, now: number) => boolean;
   provision?: (id: string) => Promise<string>;
   body: (destination: Descriptor, operational: string) => string;
-  markSending: (record: OutboundRecord) => OutboundRecord;
+  /** The transition that persists each send before it leaves. */
+  attempt: typeof handshake.recordAcceptAttempt;
   replies: ReadonlyMap<number, OutboundReply>;
   cleanup?: (id: string) => Promise<void>;
 };
@@ -63,20 +65,10 @@ const outboundPhases = {
         },
         operationalSecret,
       }),
-    markSending: (record) => ({ ...record, acceptanceProgress: "unconfirmed" }),
+    attempt: handshake.recordAcceptAttempt,
     replies: new Map<number, OutboundReply>([
-      [
-        200,
-        {
-          body: accepted,
-          record: {
-            state: "active",
-            credentialGeneration: 1,
-            readiness: "unconfirmed",
-          },
-        },
-      ],
-      [409, { body: rejected, record: {}, refused: true }],
+      [200, { body: accepted, settle: handshake.accept }],
+      [409, { body: rejected, settle: handshake.refuse, refused: true }],
     ]),
     cleanup: removeBootstrap,
   },
@@ -87,19 +79,9 @@ const outboundPhases = {
     generation: "1",
     canSend: () => true,
     body: () => '{"operation":"ready"}',
-    markSending: (record) => record,
+    attempt: handshake.recordReadyAttempt,
     replies: new Map<number, OutboundReply>([
-      [
-        200,
-        {
-          body: ready,
-          record: {
-            state: "active",
-            credentialGeneration: 1,
-            readiness: "confirmed",
-          },
-        },
-      ],
+      [200, { body: ready, settle: handshake.ready }],
     ]),
   },
 } satisfies Record<OutboundPhase["name"], OutboundPhase>;
@@ -191,11 +173,12 @@ async function runOutboundPhase(
   source: Descriptor,
   destination: Descriptor,
 ) {
-  const { record, refused } = before.payload;
+  const { record } = before.payload;
   const id = record.connectionId;
   const existing = before.payload[phase.name];
   const now = Date.now();
-  if (refused) return { error: "invitation-rejected" } as const;
+  if (!startable(phase, before, now))
+    return { error: "invitation-rejected" } as const;
   if (!phase.canSend(record, now))
     return existing
       ? unconfirmed(phase, "invitation-expired")
@@ -222,15 +205,16 @@ async function runOutboundPhase(
 
   // Persist the attempt before sending; a failed write here is a storage error,
   // while a failure after the send leaves the remote outcome uncertain.
-  const sending = await writeLifecycle(before, {
-    ...before.payload,
-    [phase.name]: {
-      ...progress,
-      sends: progress.sends + 1,
-      digest: bodyDigest,
-    },
-    record: phase.markSending(record),
-  });
+  const sending = await writeLifecycle(
+    before,
+    allowedPayload(
+      phase.attempt(before, now, {
+        operationId: progress.operationId,
+        startedAt: progress.startedAt,
+        digest: bodyDigest,
+      }),
+    ),
+  );
   return sendRecordedHandshake(phase, {
     sending,
     source,
@@ -240,6 +224,26 @@ async function runOutboundPhase(
     operationId: progress.operationId,
     deadline,
   });
+}
+
+// A step starts only from a phase its attempt allows, so a refusal ends it. A
+// stored acceptance attempt that can no longer send still starts, so the send
+// checks report why it stays unconfirmed.
+function startable(phase: OutboundPhase, before: Lifecycle, now: number) {
+  if (phase.attempt.allows(before, now)) return true;
+  const current = connectionPhase(before, now);
+  return (
+    current.name === "acceptance-unconfirmed" ||
+    (current.name === "inconsistent" &&
+      current.reason === "acceptance-attempt-without-progress")
+  );
+}
+
+// Every check before an attempt write keeps the phase the attempt starts from,
+// so a refused attempt is a defect and fails the step like a storage error.
+function allowedPayload(result: TransitionResult) {
+  if ("payload" in result) return result.payload;
+  throw new Error(`Handshake attempt disallowed from ${result.disallowed}`);
 }
 
 // A persisted attempt can settle only on a matching authenticated reply.
@@ -285,14 +289,12 @@ async function sendRecordedHandshake(
     if (!outcome || content !== outcome.body)
       return unconfirmed(phase, "unexpected-reply", response.status);
 
-    const { acceptanceProgress: _, ...settled } = record;
-    const completedAt = phase.name === "ready" ? Date.now() : undefined;
-    const next = await writeLifecycle(sending, {
-      ...sending.payload,
-      record: { ...settled, ...outcome.record },
-      ...(outcome.refused && { refused: true }),
-      ...(completedAt !== undefined && { completedAt }),
-    });
+    const settledAt = Date.now();
+    const settlement = outcome.settle(sending, settledAt);
+    if (!("payload" in settlement))
+      return unconfirmed(phase, "wrong-state", response.status);
+    const completedAt = phase.name === "ready" ? settledAt : undefined;
+    const next = await writeLifecycle(sending, settlement.payload);
     if (completedAt !== undefined)
       await publishConnectionAudit(
         "completed",
