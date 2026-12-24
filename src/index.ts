@@ -13,10 +13,10 @@ import {
   WEB_AND_RETRY_JIRA_BUDGET_MS,
   withJiraBudget,
 } from "./adapters/jira/jira-budget";
-import { commandErrors } from "./errors/command-errors";
 import { audit } from "./logging/audit";
-import { observeInvocation, type ReturnedOutcome } from "./logging/invocation";
+import { observeInvocation } from "./logging/invocation";
 import { withOperationalLogs } from "./logging/logging";
+import { classifyWebtriggerResponse } from "./logging/webtrigger-outcome";
 import { completeDiscovery, options } from "./rpc";
 import { isDevelopment } from "./runtime-environment";
 import { exportRemediation } from "./workdown/export-remediation";
@@ -119,62 +119,6 @@ const handle: typeof adminHandle = async (request, context) => {
   return response;
 };
 
-const refusedRpcCodes = new Set([
-  -32700, // Parse error
-  -32600, // Invalid request
-  -32601, // Method not found
-  -32602, // Invalid params
-  -32001, // Forbidden
-  commandErrors["invitation-rejected"].code,
-  commandErrors["invitation-already-recorded"].code,
-]);
-const knownRpcCodes = new Set([
-  ...refusedRpcCodes,
-  -32603, // Internal error
-  -32000, // Command failed
-  ...Object.values(commandErrors).map(({ code }) => code),
-]);
-
-function hasField<K extends string>(
-  value: unknown,
-  key: K,
-): value is Record<K, unknown> {
-  return value !== null && typeof value === "object" && key in value;
-}
-
-function recognizedRpcCode(error: unknown): number | undefined {
-  if (!hasField(error, "code")) return undefined;
-  const { code } = error;
-  return typeof code === "number" && knownRpcCodes.has(code) ? code : undefined;
-}
-
-function classifyResponse({
-  statusCode,
-  body,
-}: WebtriggerResponse): ReturnedOutcome {
-  if (statusCode !== 200)
-    return {
-      statusCode,
-      outcome: statusCode >= 400 && statusCode < 500 ? "refused" : "failure",
-    };
-  const envelope: unknown = JSON.parse(body);
-  if (hasField(envelope, "error")) {
-    const rpcErrorCode = recognizedRpcCode(envelope.error);
-    return {
-      statusCode,
-      outcome:
-        rpcErrorCode !== undefined && refusedRpcCodes.has(rpcErrorCode)
-          ? "refused"
-          : "failure",
-      ...(rpcErrorCode === undefined ? {} : { rpcErrorCode }),
-    };
-  }
-  return {
-    statusCode,
-    outcome: hasField(envelope, "result") ? "success" : "failure",
-  };
-}
-
 export const runSync: typeof handle = async (request, context) =>
   withOperationalLogs(() =>
     observeInvocation(
@@ -184,7 +128,7 @@ export const runSync: typeof handle = async (request, context) =>
           () => handle(request, context),
           WEB_AND_RETRY_JIRA_BUDGET_MS,
         ),
-      classifyResponse,
+      classifyWebtriggerResponse,
     ),
   );
 
