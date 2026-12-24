@@ -113,6 +113,8 @@ through the disconnected connector.
 - [How Supplychain Graph supports cross-site Bug traceability][explanation]:
   follow a Bug from Source to Destination and see where test evidence and
   feedback still need a separate handoff.
+- [Collaborate on a shared Bug][bug-tutorial]: two-site UI tutorial from
+  defect handoff through retest and closure, with optional Automation.
 - [Publish your first Workdown][first-workdown]: single-site tutorial from
   an approved Epic to retention, Publication, and Rovo Search.
 - [Demo flow][demo-runbook]: presenter runbook for the current
@@ -143,6 +145,7 @@ follow the [Code of Conduct](CODE_OF_CONDUCT.md). Report vulnerabilities using
 Apache License 2.0. See [LICENSE](LICENSE).
 
 [explanation]: docs/explanation/why-supplychain-graph-shares-work-packages.md
+[bug-tutorial]: docs/tutorials/collaborate-on-a-shared-bug.md
 [first-workdown]: docs/tutorials/publish-your-first-workdown.md
 [pilot-checklist]: docs/how-to/evaluate-a-two-site-workdown-pilot.md
 [search-guide]: docs/how-to/find-a-published-workdown-in-rovo-search.md
