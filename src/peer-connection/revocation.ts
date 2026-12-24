@@ -5,7 +5,6 @@ import { audit, peerAuditEvent } from "../logging/audit";
 import { retireAutomationCredential } from "../publication/automation-webhook";
 import {
   deletePeerSecret,
-  inspectedRecord,
   type Lifecycle,
   readLifecycle,
   readPeerSecret,
@@ -94,12 +93,16 @@ async function tombstone(
   return next;
 }
 
-export async function revokePeer(before: Lifecycle, binding: RuntimeBinding) {
+/** The revoked lifecycle; read its phase for the notification an Admin sees. */
+export async function revokePeer(
+  before: Lifecycle,
+  binding: RuntimeBinding,
+): Promise<Lifecycle> {
   const { record } = before.payload;
   if (record.state === "revoked") {
     // The tombstone remains authoritative; a Destination admin can retry deletion.
     await retireAutomationCredential(record);
-    return inspectedRecord(before);
+    return before;
   }
   const bound = Boolean(
     generation(before) && record.peer.installationId && record.peerEndpoint,
@@ -118,8 +121,7 @@ export async function revokePeer(before: Lifecycle, binding: RuntimeBinding) {
     );
   } catch (error) {
     const latest = await readLifecycle(record.connectionId);
-    if (latest?.payload.record.state === "revoked")
-      return latest.payload.record;
+    if (latest?.payload.record.state === "revoked") return latest;
     throw error;
   }
   if (current.payload.revocation) {
@@ -130,13 +132,13 @@ export async function revokePeer(before: Lifecycle, binding: RuntimeBinding) {
     await scheduleWithdrawal(record.connectionId).catch(() => undefined);
   if (current.payload.revocation) {
     // A reply too late to settle leaves the notification pending with a retry
-    // queued; report it as inspection does, never as still in progress.
-    return inspectedRecord(
+    // queued; its phase reports it as inspection does, never as in progress.
+    return (
       (await readLifecycle(record.connectionId).catch(() => undefined)) ??
-        current,
+      current
     );
   }
-  return current.payload.record;
+  return current;
 }
 
 type RevocationProgress = NonNullable<Lifecycle["payload"]["revocation"]>;

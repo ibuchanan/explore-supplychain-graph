@@ -6,6 +6,7 @@ import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
 import { publishConnectionAudit } from "../logging/audit";
 import {
   connectionSetupLog,
+  logger,
   type PeerEndpointIssue,
   type SetupDetail,
 } from "../logging/logging";
@@ -15,11 +16,13 @@ import {
   openConnectionCursor,
   sealConnectionCursor,
 } from "./connection-cursor";
+import { type ConnectionPhase, connectionPhase } from "./connection-phase";
 import {
   type ConnectionRecord,
   insertConnection,
   inspectConnection,
   pageConnections,
+  type Lifecycle,
   readLifecycle,
 } from "./connection-storage";
 import { acceptPeer } from "./handshake-outbound";
@@ -144,9 +147,35 @@ const unknownWithdrawalStage = {
   nextAttemptAt: null,
 } as const;
 
+// Read the phase at the current time; an inconsistent phase is logged and
+// falls back to the facts it carries, so the summary stays as it was.
+function inspectPhase(lifecycle: Lifecycle): ConnectionPhase {
+  const phase = connectionPhase(lifecycle, Date.now());
+  if (phase.name === "inconsistent") {
+    try {
+      logger.warn(
+        {
+          connectionId: lifecycle.payload.record.connectionId,
+          reason: phase.reason,
+        },
+        "workdown.connection.phase-inconsistent",
+      );
+    } catch {
+      // Diagnostic logging must not affect the Connection summary.
+    }
+  }
+  return phase;
+}
+
 function summary(
-  record: ConnectionRecord,
+  lifecycle: Lifecycle,
 ): Commands["connections.import"]["result"] {
+  const phase = inspectPhase(lifecycle);
+  const { record } = lifecycle.payload;
+  const invitationExpired =
+    "invitationExpired" in phase && phase.invitationExpired;
+  const revocationNotification =
+    "notification" in phase ? phase.notification : undefined;
   const {
     connectionId,
     direction,
@@ -156,7 +185,6 @@ function summary(
     credentialGeneration,
     acceptanceProgress,
     readiness,
-    revocationNotification,
   } = record;
   return {
     connectionId,
@@ -170,9 +198,7 @@ function summary(
         ? {}
         : { installationId: peer.installationId }),
     },
-    ...(state === "pending"
-      ? { invitationExpired: Date.now() >= Date.parse(invitationExpiresAt) }
-      : {}),
+    ...(state === "pending" ? { invitationExpired } : {}),
     ...(credentialGeneration === undefined ? {} : { credentialGeneration }),
     ...(state === "pending" && direction === "incoming" && acceptanceProgress
       ? { acceptanceProgress }
@@ -268,7 +294,7 @@ export const connectionCommands = {
         return err("connection-binding-unavailable");
       }
       const result = await acceptPeer(lifecycle, destination);
-      return result.error ? err(result.error) : ok(summary(result.record));
+      return result.error ? err(result.error) : ok(summary(result.lifecycle));
     } catch {
       return err("storage-unavailable");
     }
@@ -340,7 +366,7 @@ export const connectionCommands = {
         return err("invitation-already-recorded");
       }
       connectionSetupLog("import", "pending", record.connectionId);
-      return ok(summary(record));
+      return ok(summary({ revision: "", payload: { record } }));
     } catch {
       connectionSetupLog("import", "failed", undefined, "storage");
       return err("storage-unavailable");

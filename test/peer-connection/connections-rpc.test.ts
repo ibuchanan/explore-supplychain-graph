@@ -429,6 +429,41 @@ it("reports unknown withdrawal for a legacy revoked Destination Connection", asy
   });
 });
 
+it("lists an inconsistent stored Connection unchanged and logs why", async () => {
+  jiraAdmin();
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+  // No writer stores an active Connection without readiness.
+  const value = {
+    connectionId: "88888888-8888-4888-8888-888888888888",
+    direction: "outgoing",
+    state: "active",
+    peer: {
+      cloudId: destination.cloudId,
+      environmentId: destination.environmentId,
+    },
+    invitationExpiresAt: "2026-01-01T00:00:00.000Z",
+    credentialGeneration: 1,
+  };
+  forge.query.mockReturnValue({
+    where: () => ({
+      limit: () => ({
+        getMany: async () => ({
+          results: [{ key: `peer-connection:v1:${value.connectionId}`, value }],
+        }),
+      }),
+    }),
+  });
+  const { result } = JSON.parse((await rpc("connections.list", {})).body);
+  expect(result.connections).toEqual([value]);
+  expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual(
+    expect.objectContaining({
+      msg: "workdown.connection.phase-inconsistent",
+      connectionId: value.connectionId,
+      reason: "active-without-readiness",
+    }),
+  );
+});
+
 it("binds continuations to the installation and original page size", async () => {
   jiraAdmin();
   forge.getSecret.mockResolvedValue(Buffer.alloc(32, 3).toString("base64"));

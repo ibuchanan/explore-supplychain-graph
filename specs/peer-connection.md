@@ -61,6 +61,29 @@ queued retry stores `failed` without sending again. Verified peer evidence
 after the window is not stronger than the timeout: the credential that could
 verify it is gone, and an Admin who has seen `failed` must not see it change.
 
+## Lifecycle phase
+
+Every reader asks one pure function,
+`connectionPhase(lifecycle, now)` in
+`src/peer-connection/connection-phase.ts`, what phase a stored Connection is
+in. The Command summary and inspection read through it. It covers both
+directions:
+
+- `invited` and `invitation-expired`. The invitation expires at exactly
+  `invitationExpiresAt`.
+- `refused`.
+- `acceptance-sending`: an attempt is recorded and can still be confirmed
+  inside its send window and three-send budget.
+- `acceptance-unconfirmed`: the window, the budget, or the invitation ran out.
+- `readiness-unconfirmed` and `ready`.
+- `revoked`, with the notification after the window rule above, and Destination
+  withdrawal `in-progress`, `settled`, `unknown` (revoked before withdrawal was
+  tracked), or `not-applicable` (Source).
+
+A stored combination that no writer produces maps to `inconsistent` with a
+fixed reason. Readers log it and fall back to the facts it carries, so stored
+data and the contract are unchanged.
+
 ## Reuse question
 
 A signing, claim, or receipt helper is not a reusable trust policy by itself.

@@ -125,6 +125,11 @@ Command, error code, and stage. For `-32014`, look for
 read stage and whether the deadline expired. These diagnostics are console-only;
 they do not include Action inputs, user or site IDs, or raw exception text.
 
+Forge logs record a stored Peer Connection whose fields no writer produces as
+`workdown.connection.phase-inconsistent`, with the Connection ID and a fixed
+reason from the [lifecycle phase](peer-connection.md#lifecycle-phase). It is
+console-only, and the Connection summary is unchanged.
+
 A Site Admin can also ask **SCG Scout** to read these Operational events through
 the **Read Operational logs** Action, which is fixed to Operational and never
 exposes Audit events. See

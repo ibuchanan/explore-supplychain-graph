@@ -100,18 +100,16 @@ export async function writeLifecycle(
 
 export const revocationWindowMs = 600_000;
 
-export function inspectedRecord({ payload }: Lifecycle): ConnectionRecord {
-  const { record, revokedAt } = payload;
-  return record.revocationNotification === "pending" &&
-    revokedAt !== undefined &&
-    Date.now() >= revokedAt + revocationWindowMs
-    ? { ...record, revocationNotification: "failed" }
-    : record;
-}
-
-export async function inspectConnection(initial: ConnectionRecord) {
-  const current = await lifecycle().get(initial.connectionId);
-  return current ? inspectedRecord(current) : initial;
+/** The lifecycle behind a listed record; the plain record if none exists yet. */
+export async function inspectConnection(
+  initial: ConnectionRecord,
+): Promise<Lifecycle> {
+  return (
+    (await lifecycle().get(initial.connectionId)) ?? {
+      revision: "",
+      payload: { record: initial },
+    }
+  );
 }
 
 export const readPeerSecret = <T>(id: string, key: string) =>

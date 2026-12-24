@@ -1,0 +1,183 @@
+import { type Lifecycle, revocationWindowMs } from "./connection-storage";
+import { maxSends, windowMs } from "./handshake-common";
+
+type StoredRecord = Lifecycle["payload"]["record"];
+type Notification = NonNullable<StoredRecord["revocationNotification"]>;
+type WithdrawalStage = NonNullable<StoredRecord["withdrawal"]>["storage"];
+
+/** Combinations no writer produces; each is reported, never treated as valid. */
+type Inconsistency =
+  | "invitation-expiry-invalid"
+  | "refused-not-pending"
+  | "outgoing-acceptance"
+  | "acceptance-progress-without-attempt"
+  | "acceptance-attempt-without-progress"
+  | "pending-readiness"
+  | "active-without-readiness"
+  | "ready-without-credential"
+  | "notification-missing"
+  | "notification-without-revocation-time"
+  | "outgoing-withdrawal"
+  | "withdrawal-running";
+
+/**
+ * Where a Peer Connection is in its lifecycle, for either direction.
+ *
+ * - `invited`: the invitation is recorded, unexpired, and not yet accepted.
+ * - `invitation-expired`: the invitation expired before any acceptance.
+ * - `refused`: the Source verifiably refused this Destination's acceptance.
+ * - `acceptance-sending`: an acceptance send is in flight or can still be
+ *   retried within its send window.
+ * - `acceptance-unconfirmed`: the send window, send budget, or invitation ran
+ *   out without a verified reply.
+ * - `readiness-unconfirmed`: accepted, with readiness not yet confirmed.
+ * - `ready`: both sides confirmed; the operational credential is usable.
+ * - `revoked`: revoked locally, with the peer notification as an Admin should
+ *   read it and the Destination's withdrawal progress.
+ * - `inconsistent`: a stored combination no writer produces. It carries the
+ *   invitation and notification facts readers reported before, so a reader can
+ *   fall back without changing its output.
+ */
+export type ConnectionPhase =
+  | { name: "invited"; invitationExpired: false }
+  | { name: "invitation-expired"; invitationExpired: true }
+  | { name: "refused"; invitationExpired: boolean }
+  | { name: "acceptance-sending"; invitationExpired: false }
+  | { name: "acceptance-unconfirmed"; invitationExpired: boolean }
+  | { name: "readiness-unconfirmed" }
+  | { name: "ready" }
+  | {
+      name: "revoked";
+      notification: Notification;
+      withdrawal: "in-progress" | "settled" | "unknown" | "not-applicable";
+    }
+  | {
+      name: "inconsistent";
+      reason: Inconsistency;
+      invitationExpired: boolean;
+      notification?: Notification;
+    };
+
+// Ticket 012: the window closes at exactly revokedAt + revocationWindowMs, and
+// after that a stored pending notification can never settle as acknowledged.
+const notificationAt = (
+  { record, revokedAt }: Lifecycle["payload"],
+  now: number,
+) =>
+  record.revocationNotification === "pending" &&
+  revokedAt !== undefined &&
+  now >= revokedAt + revocationWindowMs
+    ? "failed"
+    : record.revocationNotification;
+
+// Withdrawal never records running (ticket 011); only pending and retrying
+// stages still have work queued.
+const stages = ({ storage, twg }: NonNullable<StoredRecord["withdrawal"]>) => [
+  storage,
+  twg,
+];
+const queued = ({ state }: WithdrawalStage) =>
+  state === "pending" || state === "retrying";
+
+type Payload = Lifecycle["payload"];
+type Check = (payload: Payload) => Inconsistency | undefined;
+
+const pendingInconsistency: Check = ({ record, accept, refused }) => {
+  if (record.readiness) return "pending-readiness";
+  if (record.acceptanceProgress && !accept)
+    return "acceptance-progress-without-attempt";
+  if (accept && !record.acceptanceProgress && !refused)
+    return "acceptance-attempt-without-progress";
+  return undefined;
+};
+
+const activeInconsistency: Check = ({ record }) => {
+  if (!record.readiness) return "active-without-readiness";
+  return record.readiness === "confirmed" && record.credentialGeneration !== 1
+    ? "ready-without-credential"
+    : undefined;
+};
+
+const revokedInconsistency: Check = ({ record, revokedAt }) => {
+  const { revocationNotification, withdrawal, direction } = record;
+  if (!revocationNotification) return "notification-missing";
+  if (revocationNotification === "pending" && revokedAt === undefined)
+    return "notification-without-revocation-time";
+  if (!withdrawal) return undefined;
+  if (direction === "outgoing") return "outgoing-withdrawal";
+  return stages(withdrawal).some(({ state }) => state === "running")
+    ? "withdrawal-running"
+    : undefined;
+};
+
+const stateInconsistency = {
+  pending: pendingInconsistency,
+  active: activeInconsistency,
+  revoked: revokedInconsistency,
+} satisfies Record<StoredRecord["state"], Check>;
+
+const inconsistency: Check = (payload) => {
+  const { record, accept, refused } = payload;
+  if (!Number.isFinite(Date.parse(record.invitationExpiresAt)))
+    return "invitation-expiry-invalid";
+  if (refused && record.state !== "pending") return "refused-not-pending";
+  if (record.direction === "outgoing" && (accept || record.acceptanceProgress))
+    return "outgoing-acceptance";
+  return stateInconsistency[record.state](payload);
+};
+
+const withdrawalPhase = ({ direction, withdrawal }: StoredRecord) => {
+  if (direction === "outgoing") return "not-applicable";
+  if (!withdrawal) return "unknown";
+  return stages(withdrawal).some(queued) ? "in-progress" : "settled";
+};
+
+function pendingPhase(
+  { accept, refused }: Payload,
+  invitationExpired: boolean,
+  now: number,
+): ConnectionPhase {
+  if (refused) return { name: "refused", invitationExpired };
+  if (!accept)
+    return invitationExpired
+      ? { name: "invitation-expired", invitationExpired }
+      : { name: "invited", invitationExpired };
+  return !invitationExpired &&
+    accept.sends < maxSends &&
+    now < accept.startedAt + windowMs
+    ? { name: "acceptance-sending", invitationExpired }
+    : { name: "acceptance-unconfirmed", invitationExpired };
+}
+
+/**
+ * Name the phase of a stored Peer Connection lifecycle at `now`. Records read
+ * through the plain key before the lifecycle entity existed are accepted as
+ * they are. Pure: the caller supplies the clock and reports `inconsistent`.
+ */
+export function connectionPhase(
+  { payload }: Lifecycle,
+  now: number,
+): ConnectionPhase {
+  const { record } = payload;
+  const invitationExpired = now >= Date.parse(record.invitationExpiresAt);
+  const notification = notificationAt(payload, now);
+  const reason = inconsistency(payload);
+  if (reason)
+    return {
+      name: "inconsistent",
+      reason,
+      invitationExpired,
+      ...(notification && { notification }),
+    };
+  if (record.state === "revoked")
+    return {
+      name: "revoked",
+      notification: notification as Notification,
+      withdrawal: withdrawalPhase(record),
+    };
+  if (record.state === "active")
+    return record.readiness === "confirmed"
+      ? { name: "ready" }
+      : { name: "readiness-unconfirmed" };
+  return pendingPhase(payload, invitationExpired, now);
+}

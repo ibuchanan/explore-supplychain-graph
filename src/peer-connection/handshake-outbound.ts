@@ -10,6 +10,7 @@ import {
 import {
   accepted,
   fresh,
+  maxSends,
   ready,
   removeBootstrap,
   windowMs,
@@ -181,7 +182,7 @@ export async function acceptPeer(before: Lifecycle, destination: Descriptor) {
     );
     current = result.lifecycle;
   }
-  return { record: current.payload.record } as const;
+  return { record: current.payload.record, lifecycle: current } as const;
 }
 
 async function runOutboundPhase(
@@ -205,7 +206,7 @@ async function runOutboundPhase(
     sends: 0,
   };
   const deadline = progress.startedAt + windowMs;
-  if (progress.sends >= 3 || now >= deadline)
+  if (progress.sends >= maxSends || now >= deadline)
     return unconfirmed(phase, "send-window-closed");
   const secret = await readPeerSecret<string>(id, phase.secretName);
   if (!validKey(secret))
