@@ -15,6 +15,11 @@ packages. No extraction, upstream change, or dependency swap is approved here.
 | Logs and admin UI | [`src/logging/`][logging-src], [`src/frontend/`][frontend-src] | [Logging][logging], [Forge entry points][forge] |
 | Runtime and API composition | [`src/index.ts`][index-src], [`src/rpc/`][rpc-src], [manifest][manifest] | [Forge entry points][forge] |
 
+## Proposed development and verification tooling
+
+- [Jira sample-data utility](jira-sample-data.md)
+- [Operator-run Workdown verification](operator-run-verification.md)
+
 ## UI specifications
 
 - [Automation webhook settings](automation-webhook/UI_SPEC.md)
