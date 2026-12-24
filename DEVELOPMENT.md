@@ -317,17 +317,39 @@ The named scripts select one deployed suite and load its inputs from SecretSpec;
 no test guard variables are needed. `npm test` and `npm run check` exclude all
 cloud suites. Fence Rider wraps supported Forge commands, not test commands.
 
+Suites share installation state and Jira fixtures, so run them one at a time.
+`npm run test:deployed:all` runs every named suite in the order below and stops
+at the first failure. It includes the Jira-writing logs and sequence suites, so
+it needs the same approval as running those suites individually.
+
+Before any test runs, each suite checks that the installation's `rpc.discover`
+result matches `src/rpc/openrpc.json`. A mismatch fails the suite before side
+effects: deploy the build under test first. A matching contract does not prove
+the deployed code is identical.
+
 | Command                             | Side effects and evidence                                                                                                                                                    |
 | ----------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `npm run test:deployed`             | Checks authenticated discovery/export and loopback Exchange behavior; retains documents and may ingest into TWG, but does not edit Jira issues. Publication may remain null. |
 | `npm run test:deployed:publication` | Starts or repeats an Exchange for `WORKDOWN_TEST_ISSUE`. Requires the retained sequence to be acknowledged; does not edit Jira.                                              |
 | `npm run test:deployed:connections` | Creates and revokes an outgoing invitation to a synthetic target, checking local refusal and listing. Does not verify two-site delivery.                                     |
 | `npm run test:deployed:logs`        | Appends a Changelog entry to `WORKDOWN_TEST_ISSUE`, waits for a new Publication, and reads back a fresh operational log.                                                     |
-| `npm run test:deployed:sequence`    | Creates and edits a disposable Epic to check concurrent sequence allocation. Leaves the Epic for inspection.                                                                 |
+| `npm run test:deployed:sequence`    | Edits the recorded disposable Epic, creating it on the first run, to check concurrent sequence allocation. Leaves the Epic for inspection.                                   |
 
 A strict Publication pass proves app-recorded acknowledgment, not independent
 graph readback or Rovo Search visibility. Verify Search separately after
 ingestion acceptance; indexing delay does not explain a null published sequence.
+
+### Record deployed runs for release evidence
+
+Each deployed run appends one JSON line to the Git-ignored
+`test/deployed-runs.local.jsonl`. A line records the time, result, declared
+`FORGE_SITE`, `FORGE_PRODUCT`, and `FORGE_ENVIRONMENT`, the local commit and
+whether the working tree was clean, and a SHA-256 digest of the contract
+checked. It also lists each suite's test counts and failed test names. Site and
+environment are the declared target, not verified installation identity; an
+undeclared value is recorded as null. Records exclude credentials, endpoint
+URLs, and error content. Cite them when describing what was checked, against
+which version, and where.
 
 ### Generate a fresh publication summary for the deployed logs test
 
@@ -348,11 +370,17 @@ npm run test:deployed:logs
 ### Run the disposable Epic sequence test separately
 
 `test/exchange/exchange-sequence.deployed.test.ts` is an explicitly opt-in Jira-write
-scenario. It creates an Epic, edits its description, and restores the original
-description while checking concurrent sequence allocation. Restoration does not
-undo issue history, automation effects, or Exchange/graph state. The Epic is
-left for inspection; each run creates another. Its recovery record is ignored
-at `test/exchange-sequence.local.json`.
+scenario. It edits a disposable Epic's description and restores the original
+while checking that concurrent starts allocate one next sequence. Assertions
+are relative to the Epic's current sequence. Restoration does not undo issue
+history, automation effects, or Exchange/graph state.
+
+The first run creates the Epic in the project of a successful company-managed
+scenario and records it in the ignored `test/exchange-sequence.local.json`.
+Later runs reuse that Epic only if the record's site matches `FORGE_SITE` and
+the issue still has the disposable summary. Otherwise the suite fails without
+editing anything. Delete the record to create a new Epic, for example after
+changing sites.
 
 The credential needs project **Browse projects**, **Create issues**, and
 **Edit issues**, applicable issue-security access, project-admin permission for

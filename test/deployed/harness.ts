@@ -1,5 +1,112 @@
-import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { readFileSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import Ajv from "ajv";
+import contract from "../../src/rpc/openrpc.json";
+
+/** The contract a current deployment publishes through `rpc.discover`. */
+export function expectedDiscovery() {
+  return {
+    ...contract,
+    methods: contract.methods.map(
+      ({ "x-forge-ahead": _policy, examples: _examples, ...method }) => method,
+    ),
+  };
+}
+
+/** Identifies the local contract that deployed runs were checked against. */
+export function contractDigest() {
+  return createHash("sha256")
+    .update(JSON.stringify(expectedDiscovery()))
+    .digest("hex");
+}
+
+type DiscoveryCall = (
+  method: string,
+  params: unknown,
+) => Promise<{ status: number; result?: unknown }>;
+
+/**
+ * Stops a deployed suite before side effects when the installation publishes a
+ * different contract. Matching contracts do not prove identical code.
+ */
+export async function requireCurrentDeployment(
+  call: DiscoveryCall = createDeployedRpc(),
+) {
+  const { status, result } = await call("rpc.discover", {});
+  if (status !== 200)
+    throw new Error(
+      `Deployed discovery returned HTTP ${status}; response content suppressed`,
+    );
+  if (!isDeepStrictEqual(result, expectedDiscovery()))
+    throw new Error(
+      "Deployed contract differs from src/rpc/openrpc.json; deploy the build under test before running deployed suites; content suppressed",
+    );
+}
+
+const issueKey = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
+const cloudIdPattern = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i;
+const sequenceFixtureFile = new URL(
+  "../exchange-sequence.local.json",
+  import.meta.url,
+);
+
+interface SequenceFixture {
+  key: string;
+  /** Absent in records written before site binding was recorded. */
+  cloudId?: string;
+  restoration: "pending" | "verified";
+  sequences?: [number, number, number];
+}
+
+export function parseSequenceFixture(text: string): SequenceFixture {
+  const invalid = new Error(
+    "Invalid test/exchange-sequence.local.json; delete it to create a new disposable Epic; content suppressed",
+  );
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    throw invalid;
+  }
+  if (typeof value !== "object" || value === null) throw invalid;
+  const record = value as Record<string, unknown>;
+  const { key, cloudId, restoration, sequences } = record;
+  if (typeof key !== "string" || !issueKey.test(key)) throw invalid;
+  if (
+    cloudId !== undefined &&
+    (typeof cloudId !== "string" || !cloudIdPattern.test(cloudId))
+  )
+    throw invalid;
+  if (restoration !== "pending" && restoration !== "verified") throw invalid;
+  if (
+    sequences !== undefined &&
+    !(
+      Array.isArray(sequences) &&
+      sequences.length === 3 &&
+      sequences.every((sequence) => Number.isSafeInteger(sequence))
+    )
+  )
+    throw invalid;
+  return record as unknown as SequenceFixture;
+}
+
+/** Reads the recorded disposable Epic, or `undefined` before the first run. */
+export function loadSequenceFixture(): SequenceFixture | undefined {
+  let text: string;
+  try {
+    text = readFileSync(sequenceFixtureFile, "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return undefined;
+    throw new Error("Cannot read test/exchange-sequence.local.json");
+  }
+  return parseSequenceFixture(text);
+}
+
+/** Keeps the identity locally for inspection and reuse, never in committed output. */
+export function saveSequenceFixture(fixture: SequenceFixture) {
+  writeFileSync(sequenceFixtureFile, `${JSON.stringify(fixture, null, 2)}\n`);
+}
 
 interface DeployedScenarios {
   issues: Record<

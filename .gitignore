@@ -252,6 +252,7 @@ tmp/
 # Private deployed-test issue identities and expectations
 /test/deployed.local.json
 /test/exchange-sequence.local.json
+/test/deployed-runs.local.jsonl
 /test/twg-deletion.local.json
 
 # CocoIndex Code (ccc)

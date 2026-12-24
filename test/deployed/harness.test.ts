@@ -1,8 +1,12 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import {
+  contractDigest,
   createDeployedRpc,
+  expectedDiscovery,
   parseDeployedScenarios,
+  parseSequenceFixture,
+  requireCurrentDeployment,
   requireDeployedEpic,
 } from "./harness";
 
@@ -259,5 +263,66 @@ describe("deployed RPC helper", () => {
         issue: "EXAMPLE-123",
       }),
     ).rejects.toThrow(message);
+  });
+});
+
+describe("stale deployment gate", () => {
+  const discovered = (status: number, result: unknown) =>
+    vi.fn(async () => ({ status, result }));
+
+  it("admits a deployment that publishes the local contract", async () => {
+    const call = discovered(200, structuredClone(expectedDiscovery()));
+    await expect(requireCurrentDeployment(call)).resolves.toBeUndefined();
+    expect(call).toHaveBeenCalledWith("rpc.discover", {});
+  });
+
+  it("rejects a different contract without exposing it", async () => {
+    const stale = { ...expectedDiscovery(), methods: [] };
+    await expect(
+      requireCurrentDeployment(discovered(200, stale)),
+    ).rejects.toThrow(/differs from src\/rpc\/openrpc\.json.*suppressed/);
+  });
+
+  it("reports a failed discovery by status only", async () => {
+    await expect(
+      requireCurrentDeployment(discovered(401, undefined)),
+    ).rejects.toThrow("Deployed discovery returned HTTP 401");
+  });
+
+  it("identifies the contract with a stable SHA-256 digest", () => {
+    expect(contractDigest()).toMatch(/^[a-f0-9]{64}$/);
+    expect(contractDigest()).toBe(contractDigest());
+  });
+});
+
+describe("sequence fixture record", () => {
+  const cloudId = "00000000-0000-4000-8000-000000000001";
+
+  it("accepts legacy and site-bound records", () => {
+    for (const record of [
+      { key: "EXAMPLE-19", restoration: "verified", sequences: [1, 2, 3] },
+      { key: "EXAMPLE-19", cloudId, restoration: "pending" },
+    ])
+      expect(parseSequenceFixture(JSON.stringify(record))).toEqual(record);
+  });
+
+  it.each([
+    "private malformed input",
+    JSON.stringify({ key: "private/invalid", restoration: "verified" }),
+    JSON.stringify({ key: "EXAMPLE-19", restoration: "unknown" }),
+    JSON.stringify({
+      key: "EXAMPLE-19",
+      cloudId: "private",
+      restoration: "pending",
+    }),
+    JSON.stringify({
+      key: "EXAMPLE-19",
+      restoration: "verified",
+      sequences: [1, 2],
+    }),
+  ])("rejects an invalid record without its contents (case %#)", (text) => {
+    expect(() => parseSequenceFixture(text)).toThrow(
+      /delete it to create a new disposable Epic; content suppressed/,
+    );
   });
 });

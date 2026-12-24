@@ -1,6 +1,8 @@
 {
   "$schema": "https://raw.githubusercontent.com/fallow-rs/fallow/main/schema.json",
   // Forge runtime entry points are declared in fallow-plugin-forge.jsonc.
+  // Loaded through setupFiles in vitest.deployed.config.ts, which fallow doesn't trace.
+  "entry": ["test/deployed/setup.ts"],
   // These devDependencies are used indirectly by package.json scripts.
   "ignoreDependencies": ["@forge-ahead/prelint", "git-cliff", "skill-wrangler"],
   // Workstation prerequisites documented in DEVELOPMENT.md.
