@@ -78,6 +78,8 @@ async function runEndpointDiagnostic(
 
 for (const method of [
   ...peerCommands,
+  "webhooks.get",
+  "webhooks.set",
   "connections.siteDetails",
   "diagnostics.peerEndpoint.inspect",
   "diagnostics.peerEndpoint.repair",

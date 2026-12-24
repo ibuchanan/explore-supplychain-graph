@@ -1,5 +1,69 @@
 import { expect, it, vi } from "vitest";
 
+const webhook = vi.hoisted(() => ({
+  direction: "incoming",
+  secrets: new Map<string, unknown>(),
+}));
+vi.mock("@forge/kvs", async (original) => ({
+  ...(await original<object>()),
+  kvs: {
+    entity: () => ({
+      get: async (connectionId: string) => ({
+        payload: {
+          record: {
+            connectionId,
+            state: "active",
+            direction: webhook.direction,
+          },
+        },
+      }),
+    }),
+    getSecret: async (key: string) => webhook.secrets.get(key),
+    setSecret: async (key: string, value: unknown) =>
+      webhook.secrets.set(key, value),
+    deleteSecret: async (key: string) => webhook.secrets.delete(key),
+  },
+}));
+
+it("does not configure an incoming webhook when its critical audit attempt fails", async () => {
+  read.mockImplementation(async (path: string) =>
+    Response.json(
+      path.endsWith("myself")
+        ? {
+            accountId: context.accountId,
+            active: true,
+            accountType: "atlassian",
+          }
+        : { permissions: { ADMINISTER: { havePermission: true } } },
+    ),
+  );
+  publish.mockRejectedValue(new Error("unavailable"));
+  const connection = "00000000-0000-4000-8000-000000000003";
+  const configuration = {
+    url: "https://api-private.atlassian.com/automation/webhooks/jira/a/example/rule",
+    webhookSecret: "synthetic-token",
+  };
+  await expect(
+    invoke("webhooks.set", { connection, configuration }),
+  ).resolves.toMatchObject({ ok: false });
+  expect(publish).toHaveBeenCalledWith(
+    "audit",
+    expect.objectContaining({
+      type: "com.forge-ahead.rpc.attempt",
+      data: expect.objectContaining({ method: "webhooks.set" }),
+    }),
+  );
+  expect(JSON.stringify(publish.mock.calls)).not.toContain(
+    configuration.webhookSecret,
+  );
+  expect(JSON.stringify(publish.mock.calls)).not.toContain(configuration.url);
+  publish.mockReset();
+  await expect(invoke("webhooks.get", { connection })).resolves.toEqual({
+    ok: true,
+    result: { connection, configured: false },
+  });
+});
+
 const read = vi.hoisted(() => vi.fn());
 const publish = vi.hoisted(() => vi.fn());
 const invite = vi.hoisted(() => vi.fn());
@@ -37,6 +101,71 @@ const invoke = (functionKey: string, payload: unknown) =>
       principal: { accountId: context.accountId },
     },
   );
+
+it("keeps webhook credentials write-only and denies non-admin or outgoing access", async () => {
+  const connection = "00000000-0000-4000-8000-000000000003";
+  const write = {
+    connection,
+    configuration: {
+      url: "https://api-private.atlassian.com/automation/webhooks/jira/a/example/rule",
+      webhookSecret: "another-test-token",
+    },
+  };
+  let isAdmin = false;
+  read.mockImplementation(async (path: string) =>
+    Response.json(
+      path.endsWith("myself")
+        ? {
+            accountId: context.accountId,
+            active: true,
+            accountType: "atlassian",
+          }
+        : { permissions: { ADMINISTER: { havePermission: isAdmin } } },
+    ),
+  );
+  publish.mockReset();
+  for (const [method, payload] of [
+    ["webhooks.get", { connection }],
+    ["webhooks.set", write],
+  ] as const) {
+    await expect(invoke(method, payload)).resolves.toEqual({
+      ok: false,
+      code: -32001,
+    });
+  }
+  isAdmin = true;
+  webhook.direction = "outgoing";
+  try {
+    for (const [method, payload] of [
+      ["webhooks.get", { connection }],
+      ["webhooks.set", write],
+    ] as const) {
+      await expect(invoke(method, payload)).resolves.toEqual({
+        ok: false,
+        code: -32010,
+      });
+    }
+  } finally {
+    webhook.direction = "incoming";
+  }
+  const status = (configured: boolean) => ({
+    ok: true,
+    result: { connection, configured },
+  });
+  await expect(invoke("webhooks.get", { connection })).resolves.toEqual(
+    status(false),
+  );
+  await expect(invoke("webhooks.set", write)).resolves.toEqual(status(true));
+  await expect(invoke("webhooks.get", { connection })).resolves.toEqual(
+    status(true),
+  );
+  await expect(
+    invoke("webhooks.set", { connection, configuration: null }),
+  ).resolves.toEqual(status(false));
+  await expect(invoke("webhooks.get", { connection })).resolves.toEqual(
+    status(false),
+  );
+});
 
 it("does not run an invitation Command for a caller without current Site Admin permission", async () => {
   read.mockImplementation(async (path: string) =>

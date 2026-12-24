@@ -4,25 +4,29 @@
 
 Use these steps as a Destination Site Admin after the incoming Peer Connection
 is active and webhook configuration and rule side effects are approved.
-Use the incoming webhook trigger, not a Forge app event. Development loopback
-never sends Automation notifications. The webhook configuration steps below use
-Development-only HTTP Commands. The native read action is separate and can
-also be used with another Jira Automation trigger.
+Use the **Incoming webhook** trigger, not a Forge app event. Development
+loopback never sends Automation notifications. The native read action is
+separate and also works with other Jira Automation triggers.
 
-1. On the Destination site, configure and enable a Jira Automation rule with
-   the **Incoming webhook** trigger. Keep the generated HTTPS URL and webhook
-   token private. Choose the rule's local action and agree on how it handles
+1. On the Destination site, configure a Jira Automation rule with the
+   **Incoming webhook** trigger. Copy the generated **Webhook URL** and secret
+   privately. Choose the rule's local action and agree on how it handles
    duplicate and stale notifications before enabling side effects.
-2. Using the authenticated Destination JSON-RPC endpoint, call `webhooks.set`
-   with a response ID, the incoming `connection` ID, and `configuration`
-   containing the generated `url` and its token as `webhookSecret`. The
-   Destination Site Admin must choose a rule on the Destination site; URL
-   validation does not establish rule ownership.
-3. Call `webhooks.get` with the same `connection` and verify `configured` is
-   `true`. Neither command returns the URL or token. Configuration alone does
-   not prove receipt or run the rule; replacing it does not replay past
-   Publications. To remove it after approval, call `webhooks.set` with
-   `configuration: null`.
+2. On the same site, open **Workdown admin → Connectors → Peer Connections**.
+   Select **View details** on the active **Receive** connection. Under
+   **Automation webhook**, paste the URL and secret from that rule and select
+   **Save webhook**. Workdown validates the URL format, not rule ownership.
+3. Check that the section shows **Configured**. That means the settings were
+   saved, not that the rule ran. Enable the rule when approved, share a new
+   test Workdown, and check the Jira Automation audit log for the expected run
+   and local effect.
+4. To change the rule or rotate its secret, select **Replace** and enter both
+   values again. To stop notifications from this connection, select **Remove**
+   and confirm. Neither action displays saved credentials or replays past
+   Publications. Removing the webhook does not disable the rule.
+
+For developers, `webhooks.get` and `webhooks.set` remain available through the
+Development-only authenticated JSON-RPC endpoint. The UI does not need it.
 
 After graph acknowledgment, the webhook sends `connection`, `document`, and
 `updateSequenceNumber`. Use those fields to identify repeated notifications.

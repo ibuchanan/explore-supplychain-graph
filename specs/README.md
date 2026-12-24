@@ -15,6 +15,10 @@ packages. No extraction, upstream change, or dependency swap is approved here.
 | Logs and admin UI | [`src/logging/`][logging-src], [`src/frontend/`][frontend-src] | [Logging][logging], [Forge entry points][forge] |
 | Runtime and API composition | [`src/index.ts`][index-src], [`src/rpc/`][rpc-src], [manifest][manifest] | [Forge entry points][forge] |
 
+## UI specifications
+
+- [Automation webhook settings](automation-webhook/UI_SPEC.md)
+
 ## How to evaluate a move
 
 Compare keeping the code in the app, extracting a library, and contributing an

@@ -14,6 +14,7 @@ import {
   Textfield,
 } from "@forge/react";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { ConnectionAutomationWebhook } from "./automation-webhook-settings";
 import { callPeer, openScoutForInvitationFailure } from "./bridge";
 import {
   type Connection,
@@ -543,6 +544,7 @@ function ConnectionDetails({
           </>
         )}
         {incomplete && diagnostics}
+        <ConnectionAutomationWebhook details={details} />
         <Button onClick={onClose}>Close details</Button>
       </Stack>
     </SectionMessage>

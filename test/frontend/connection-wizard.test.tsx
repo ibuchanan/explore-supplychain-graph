@@ -24,6 +24,8 @@ vi.mock("@forge/react", () => {
     Inline: Container,
     Text: Container,
     Lozenge: Container,
+    Link: Container,
+    ErrorMessage: Container,
     Heading: ({ children }: { children: ReactNode }) => <h2>{children}</h2>,
     EmptyState: ({
       header,
@@ -134,6 +136,124 @@ afterEach(() => {
   cleanup();
   vi.resetAllMocks();
   vi.unstubAllGlobals();
+});
+
+it("configures the Automation webhook from an active Receive connection", async () => {
+  let configured = false;
+  invoke.mockImplementation(async (method: string) => {
+    if (method === "connections.siteDetails")
+      return { ok: true, result: { cloudId, environmentId } };
+    if (method === "webhooks.set") configured = true;
+    if (method.startsWith("webhooks."))
+      return { ok: true, result: { connection: connectionId, configured } };
+    return {
+      ok: true,
+      result: {
+        connections: [
+          {
+            connectionId,
+            peer: { cloudId, environmentId },
+            direction: "incoming",
+            state: "active",
+            readiness: "confirmed",
+          },
+        ],
+      },
+    };
+  });
+  render(<ConnectionWizard />);
+  await screen.findByText("Ready");
+  click("View details");
+  await screen.findByText("Not configured");
+  const url =
+    "https://api-private.atlassian.com/automation/webhooks/jira/a/example/rule";
+  const secret = screen.getByLabelText("Webhook secret");
+  expect(secret.getAttribute("type")).toBe("password");
+  fireEvent.change(screen.getByLabelText("Webhook URL"), {
+    target: { value: url },
+  });
+  fireEvent.change(secret, { target: { value: "synthetic-token" } });
+  expect(invoke).not.toHaveBeenCalledWith("webhooks.set", expect.anything());
+  click("Save webhook");
+  await screen.findByText("Configured");
+  expect(invoke).toHaveBeenCalledWith("webhooks.set", {
+    connection: connectionId,
+    configuration: { url, webhookSecret: "synthetic-token" },
+  });
+  click("Close details");
+  click("View details");
+  await screen.findByText("Configured");
+  expect(screen.queryByDisplayValue(url)).toBeNull();
+  expect(screen.queryByDisplayValue("synthetic-token")).toBeNull();
+});
+
+it("can replace a saved webhook without revealing its credentials and removes it only after confirmation", async () => {
+  let configured = true;
+  invoke.mockImplementation(
+    async (method: string, payload: { configuration?: unknown }) => {
+      if (method === "connections.siteDetails")
+        return { ok: true, result: { cloudId, environmentId } };
+      if (method === "webhooks.set")
+        configured = payload.configuration !== null;
+      if (method.startsWith("webhooks."))
+        return { ok: true, result: { connection: connectionId, configured } };
+      return {
+        ok: true,
+        result: {
+          connections: [
+            {
+              connectionId,
+              peer: { cloudId, environmentId },
+              direction: "incoming",
+              state: "active",
+              readiness: "confirmed",
+            },
+          ],
+        },
+      };
+    },
+  );
+  render(<ConnectionWizard />);
+  await screen.findByText("Ready");
+  click("View details");
+  await screen.findByText("Configured");
+  click("Replace");
+  expect(screen.getByLabelText<HTMLInputElement>("Webhook secret").value).toBe(
+    "",
+  );
+  fireEvent.change(screen.getByLabelText("Webhook secret"), {
+    target: { value: "discard-this" },
+  });
+  click("Cancel");
+  click("Replace");
+  expect(screen.getByLabelText<HTMLInputElement>("Webhook secret").value).toBe(
+    "",
+  );
+  const url =
+    "https://api-private.atlassian.com/automation/webhooks/jira/a/example/replacement";
+  fireEvent.change(screen.getByLabelText("Webhook URL"), {
+    target: { value: url },
+  });
+  fireEvent.change(screen.getByLabelText("Webhook secret"), {
+    target: { value: "new-token" },
+  });
+  click("Save webhook");
+  await screen.findByRole("button", { name: "Remove" });
+  expect(invoke).toHaveBeenCalledWith("webhooks.set", {
+    connection: connectionId,
+    configuration: { url, webhookSecret: "new-token" },
+  });
+  click("Remove");
+  expect(invoke).not.toHaveBeenCalledWith("webhooks.set", {
+    connection: connectionId,
+    configuration: null,
+  });
+  click("Confirm removal");
+  await screen.findByText("Not configured");
+  expect(invoke).toHaveBeenCalledWith("webhooks.set", {
+    connection: connectionId,
+    configuration: null,
+  });
 });
 
 it("guides first-time setup and shows site IDs as selectable fields on request", async () => {

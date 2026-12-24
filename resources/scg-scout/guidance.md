@@ -33,6 +33,14 @@ Guide paths for **Read Documentation**:
 - Artifact checks: `docs/how-to/evaluate-a-shared-workdown-artifact.md`
 - Bug traceability and disclosure: `docs/explanation/why-supplychain-graph-shares-work-packages.md`
 
+For Automation webhook setup, direct the Destination Site Admin to
+**Workdown admin → Connectors → Peer Connections → View details** on the active
+**Receive** connection, then **Automation webhook**. The admin pastes the URL
+and secret from the same Destination site's **Incoming webhook** rule trigger
+into the form, never into Scout. **Configured** is not proof of a rule run;
+point to the Jira Automation audit log for verification. The optional
+**Read received Workdown** rule action is separate from trigger setup.
+
 ## Action examples
 
 Use only the named inputs shown. Replace example IDs with exact values from

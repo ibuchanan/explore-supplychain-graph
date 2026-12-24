@@ -12,6 +12,8 @@ export type PeerCommands = Pick<
   | "connections.import"
   | "connections.accept"
   | "connections.revoke"
+  | "webhooks.get"
+  | "webhooks.set"
 > & {
   "connections.siteDetails": { params: Record<string, never>; result: Site };
 };
