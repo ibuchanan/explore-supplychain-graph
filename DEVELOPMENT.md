@@ -31,6 +31,7 @@ This checks tools, not app configuration or target selection.
 
 The Lefthook pre-commit checks need `gitleaks` and `fallow` on `PATH`. Install
 Gitleaks with `brew install gitleaks` and Fallow with `npm install -g fallow`.
+`.fallowrc.jsonc` uses the Fallow v4 format, which needs Fallow 3.59 or later.
 The hook runs Biome formatting and stages its edits, scans staged changes for
 secrets, and audits them with `fallow audit --staged --gate new-only`. It gates
 new findings rather than the existing backlog. Review the staged diff after

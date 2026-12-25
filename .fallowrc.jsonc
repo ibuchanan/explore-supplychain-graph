@@ -12,15 +12,41 @@
     { "file": "src/rpc/generated/contract.ts", "exports": ["*"] },
     { "file": "src/rpc/generated/validators.js", "exports": ["*"] }
   ],
-  "duplicates": {
+  "duplication": {
     // Preserve the initial focus on clones with at least three occurrences.
     "minOccurrences": 3,
-    "ignore": ["src/generated/**", "src/rpc/generated/**"]
+    // The test globs keep v3's default of not reporting clones in tests.
+    "ignore": [
+      "src/generated/**",
+      "src/rpc/generated/**",
+      "**/*.test.*",
+      "**/*.spec.*",
+      "**/__tests__/**",
+      "**/__mocks__/**"
+    ]
   },
   "health": {
     "ignore": ["src/generated/**", "src/rpc/generated/**"]
   },
   "rules": {
-    "unused-dependencies": "warn"
+    "unused-dependency": "warn",
+    // v4 lowered these to warn; keep them as errors so the pre-commit gate
+    // still fails on them, as it did under v3.
+    "duplicate-export": "error",
+    "dynamic-segment-name-conflict": "error",
+    "high-cognitive-complexity": "error",
+    "high-crap-score": "error",
+    "high-cyclomatic-complexity": "error",
+    "long-file": "error",
+    "misconfigured-dependency-override": "error",
+    "route-collision": "error",
+    "unresolved-catalog-reference": "error",
+    "unresolved-import": "error",
+    "unused-class-member": "error",
+    "unused-enum-member": "error"
+  },
+  // Keep v3's security detection scope rather than v4's source-backed default.
+  "security": {
+    "candidates": ["security-sinks", "server-leaks"]
   }
 }
