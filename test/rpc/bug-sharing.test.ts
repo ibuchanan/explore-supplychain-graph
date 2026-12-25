@@ -139,6 +139,40 @@ const call = (method: string, params: object, allowed = true) =>
     },
   );
 
+it("offers at most ten Connectors, in storage order, and warns about the rest", async () => {
+  const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+  const ids = Array.from(
+    { length: 11 },
+    (_, index) =>
+      `00000000-0000-4000-8000-1000000000${String(index).padStart(2, "0")}`,
+  );
+  for (const id of ids)
+    storage.set(`peer-connection:v1:${id}`, {
+      connectionId: id,
+      direction: "outgoing",
+      state: "active",
+      readiness: "confirmed",
+      credentialGeneration: 1,
+      peer: { cloudId: destinationCloudId },
+    });
+  expect(await call("bugSharing.get", { projectId })).toMatchObject({
+    result: {
+      connections: ids.slice(0, 10).map((id) => ({
+        connectionId: id,
+        destinationCloudId,
+      })),
+    },
+  });
+  const warnings = warn.mock.calls.map(([line]) => JSON.parse(String(line)));
+  expect(warnings).toContainEqual(
+    expect.objectContaining({
+      msg: "workdown.bug-sharing",
+      reason: "connection-limit",
+    }),
+  );
+  warn.mockRestore();
+});
+
 it("reports Off and no available Connectors for an unconfigured project", async () => {
   await expect(call("bugSharing.get", { projectId })).resolves.toEqual({
     jsonrpc: "2.0",

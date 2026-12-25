@@ -321,6 +321,11 @@ it("authorizes an outgoing invitation, keeps it pending, and offers the bundle o
   expect(
     screen.getByRole("heading", { name: "Create an outgoing invitation" }),
   ).toBeTruthy();
+  expect(
+    screen.getByText(
+      "A site can have up to 10 outgoing Peer Connections, counting pending invitations.",
+    ),
+  ).toBeTruthy();
   expect(screen.queryByLabelText("Invitation bundle")).toBeNull();
   fireEvent.change(screen.getByLabelText("Destination Jira cloud ID"), {
     target: { value: cloudId },

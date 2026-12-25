@@ -33,6 +33,10 @@ sends the IDs and accepts.
 - Use only content approved for visibility to users in the Destination. The
   connector does not copy source Jira permissions. See the
   [disclosure warning](../../specs/adr/0002-workdown-disclosure-boundary.md).
+- A Source site can have up to 10 outgoing Peer Connections, counting pending
+  invitations that have not expired. If the Source is at the limit, revoke a
+  connection it no longer needs before you create the invitation. See
+  [ADR 0004](../../specs/adr/0004-outgoing-peer-connection-limit.md).
 
 ## Part 1: Connect the graph connector (each site)
 
@@ -158,6 +162,9 @@ authenticated.
 - `malformed`: Re-copy the full Invitation box through the approved private
   channel. Do not edit the text or paste it into Chat.
 - `already-recorded`: Check the existing row before creating another invitation.
+- `connection-limit`: This site already has 10 outgoing Peer Connections,
+  counting pending invitations that have not expired. Revoke one you no longer
+  need, or let a pending invitation expire, then create the invitation again.
 - `storage` or `audit`: Check the local row before repeating the step.
 - `secret-unavailable` or `request-changed`: Ask the maintainer to review the
   saved setup state before retrying.

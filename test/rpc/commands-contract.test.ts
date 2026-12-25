@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
+import { generateContract as generateLibraryContract } from "@forge-ahead/rpc/generator";
 import { describe, expect, it } from "vitest";
 import { generateContract } from "../../scripts/command-contract.mjs";
 import {
@@ -140,6 +141,21 @@ describe("application Command contract", () => {
         }),
       ).toBe(false);
   });
+
+  it("bounds patterned strings at their pattern's own maximum length", () => {
+    const invitation = commands.methods.find(
+      (method) => method.name === "connections.invite",
+    )?.examples[0]?.result.value as Record<string, unknown>;
+    const accepts = (change: Record<string, unknown>) =>
+      outputValidators["connections.invite"]({ ...invitation, ...change });
+    const secret = "A".repeat(43);
+    const uuid = "77777777-7777-4777-8777-777777777777";
+    expect(accepts({ bootstrapSecret: secret })).toBe(true);
+    expect(accepts({ bootstrapSecret: `${secret}A` })).toBe(false);
+    expect(accepts({ connectionId: uuid })).toBe(true);
+    expect(accepts({ connectionId: `${uuid}7` })).toBe(false);
+  });
+
   it("validates RetryStageStatus directly from the contract component", () => {
     const status = {
       state: "retrying",
@@ -211,6 +227,41 @@ describe("application Command contract", () => {
     expect(policy).toContain("workdown.export");
     expect(policy).toContain("asUser");
     expect(policy).toContain("standard");
+  });
+
+  // Schema annotations wait on the upstream profile request (ticket 31), so
+  // set them aside; every other profile rule, including bounds, must hold.
+  it("is accepted by the library generator's bounded profile apart from schema annotations", () => {
+    const annotations = new Set(["title", "description", "examples"]);
+    const strip = (schema: unknown): unknown =>
+      Array.isArray(schema)
+        ? schema.map(strip)
+        : schema && typeof schema === "object"
+          ? Object.fromEntries(
+              Object.entries(schema)
+                .filter(([key]) => !annotations.has(key))
+                .map(([key, value]) => [
+                  key,
+                  ["enum", "const", "required"].includes(key)
+                    ? value
+                    : strip(value),
+                ]),
+            )
+          : schema;
+    const catalog = structuredClone(commands);
+    catalog.components.schemas = strip(
+      catalog.components.schemas,
+    ) as typeof catalog.components.schemas;
+    for (const method of catalog.methods) {
+      for (const param of method.params)
+        param.schema = strip(param.schema) as typeof param.schema;
+      method.result.schema = strip(
+        method.result.schema,
+      ) as typeof method.result.schema;
+    }
+    expect(() =>
+      generateLibraryContract(catalog, "src/rpc/openrpc.json"),
+    ).not.toThrow();
   });
 
   it("emits each reviewed web policy as only its execution mode and audit level", () => {

@@ -376,6 +376,10 @@ function OutgoingInvitation({
             it, copy the invitation and give it to the Destination Site Admin,
             who imports it with "Import invitation to receive".
           </Text>
+          <Text>
+            A site can have up to 10 outgoing Peer Connections, counting pending
+            invitations.
+          </Text>
           <Label labelFor="peer-cloud-id">Destination Jira cloud ID</Label>
           <Textfield
             id="peer-cloud-id"

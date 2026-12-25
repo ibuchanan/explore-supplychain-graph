@@ -72,7 +72,9 @@ refusals a Site Admin can act on have their own reasons: `same-site` (the
 invitation names this site as both ends), `destination-mismatch` (made for
 another site or environment), `expired`, `malformed` (incomplete, altered, or
 from a different app or protocol version), and `already-recorded` (already
-imported here). `invitation` is still used by the peer handshake stages and for
+imported here). `connection-limit` refuses an invitation when the Source already
+holds 10 outgoing Peer Connections that are active or pending
+([ADR 0004](adr/0004-outgoing-peer-connection-limit.md)). `invitation` is still used by the peer handshake stages and for
 other invitation or Connection state problems. These reasons never include
 invitation content. An outbound `peer-unconfirmed` means inspect both
 installations and use the supported retry

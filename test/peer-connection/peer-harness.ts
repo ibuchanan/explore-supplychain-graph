@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { afterEach, expect, vi } from "vitest";
+import { afterEach, beforeEach, expect, vi } from "vitest";
 import { onJiraChange } from "../../src/adapters/jira/jira-trigger";
 import { onPeer, runSync } from "../../src/index";
 import type { Lifecycle } from "../../src/peer-connection/connection-storage";
@@ -148,6 +148,17 @@ vi.mock("@forge/kvs", async (original) => ({
         : { get: forge.readEntity },
   },
 }));
+
+// Storage holds no Connections unless a test seeds or scripts a query.
+beforeEach(() => {
+  const empty = {
+    where: () => empty,
+    limit: () => empty,
+    cursor: () => empty,
+    getMany: async () => ({ results: [] }),
+  };
+  forge.query.mockReturnValue(empty);
+});
 
 afterEach(() => {
   delete peerState.installationCloudOverride;

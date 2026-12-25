@@ -6,7 +6,7 @@ A Jira site participating in a Peer Connection. Being peers describes the connec
 
 ## Peer Connection
 
-A one-way site-to-site trust relationship established through mutual authorization by the Peer Sites' Site Admins. It permits sharing from its Source to its Destination, not in the reverse direction. Sharing in both directions requires a separate Peer Connection in each direction. An established Peer Connection permits source-side Project Admins to decide what and when to share without per-Exchange approval by the destination.
+A one-way site-to-site trust relationship established through mutual authorization by the Peer Sites' Site Admins. It permits sharing from its Source to its Destination, not in the reverse direction. Sharing in both directions requires a separate Peer Connection in each direction. An established Peer Connection permits source-side Project Admins to decide what and when to share without per-Exchange approval by the destination. A site holds at most 10 outgoing Peer Connections that are active or still pending within their invitation expiry ([ADR 0004](specs/adr/0004-outgoing-peer-connection-limit.md)).
 
 ## Exchange
 

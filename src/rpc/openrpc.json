@@ -1227,7 +1227,7 @@
     {
       "name": "connections.invite",
       "summary": "Create a pending outgoing Peer Connection and return its invitation bundle once.",
-      "description": "Derive the Source descriptor from trusted local Forge context and independently verified local endpoint metadata, not request data. Reject a destination with the same Jira cloud ID. Allocate a new UUID and a cryptographically random 256-bit bootstrap secret. Require durable critical audit attempt acknowledgement before mutation. Record a pending outgoing Connection with an absolute expiry 24 hours after creation; persist the secret only in encrypted installation-scoped storage. Return the bundle only in the successful response to this creation, with Cache-Control: no-store at the HTTP boundary; never return it again through readback. A repeat is a new invitation, not a resend. After uncertain completion, inspect local records before deciding whether to create another invitation; an error does not prove no write occurred.",
+      "description": "Derive the Source descriptor from trusted local Forge context and independently verified local endpoint metadata, not request data. Reject a destination with the same Jira cloud ID. Reject with invalid params when this site already holds 10 outgoing Peer Connections that are active or pending before their expiry; incoming, revoked, and expired ones do not count (ADR 0004). Allocate a new UUID and a cryptographically random 256-bit bootstrap secret. Require durable critical audit attempt acknowledgement before mutation. Record a pending outgoing Connection with an absolute expiry 24 hours after creation; persist the secret only in encrypted installation-scoped storage. Return the bundle only in the successful response to this creation, with Cache-Control: no-store at the HTTP boundary; never return it again through readback. A repeat is a new invitation, not a resend. After uncertain completion, inspect local records before deciding whether to create another invitation; an error does not prove no write occurred.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1950,7 +1950,7 @@
     {
       "name": "bugSharing.get",
       "summary": "Read project Bug sharing settings",
-      "description": "Requires Jira Administer Projects permission for the requested project in the executing installation. Returns the saved route and ready outgoing Peer Connections, without endpoints or credentials.",
+      "description": "Requires Jira Administer Projects permission for the requested project in the executing installation. Returns the saved route and ready outgoing Peer Connections, without endpoints or credentials. Offers at most 10 Connectors, the first in storage order, matching the outgoing Peer Connection limit (ADR 0004).",
       "paramStructure": "by-name",
       "params": [
         {
@@ -1996,6 +1996,7 @@
       "BugSharingProjectId": {
         "title": "Jira project ID",
         "type": "string",
+        "maxLength": 20,
         "pattern": "^[1-9][0-9]{0,19}(?![\\s\\S])",
         "description": "Stable numeric Jira project ID, represented as a string."
       },
@@ -2020,6 +2021,7 @@
           },
           "connections": {
             "type": "array",
+            "maxItems": 10,
             "items": {
               "type": "object",
               "additionalProperties": false,
@@ -2098,10 +2100,12 @@
         "title": "Peer Connection ID",
         "description": "Identifies an installation-local Peer Connection.",
         "type": "string",
+        "maxLength": 36,
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
       },
       "ConnectionTimestamp": {
         "type": "string",
+        "maxLength": 24,
         "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}\\.[0-9]{3}Z$",
         "description": "Canonical UTC instant with millisecond precision. Validate calendar validity and expiry in the Command."
       },
@@ -2192,6 +2196,7 @@
           },
           "bootstrapSecret": {
             "type": "string",
+            "maxLength": 43,
             "pattern": "^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$",
             "description": "32 random bytes encoded as canonical unpadded base64url. Secret input for import and one-time output for invite only."
           }
@@ -2433,6 +2438,7 @@
             "oneOf": [
               {
                 "type": "string",
+                "maxLength": 24,
                 "pattern": "^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}\\.\\d{3}Z$",
                 "description": "UTC ISO 8601 timestamp with milliseconds; must also be a real calendar instant."
               },
@@ -2464,7 +2470,11 @@
         "required": ["specversion", "id", "source", "type", "time", "data"],
         "properties": {
           "specversion": { "type": "string", "enum": ["1.0"] },
-          "id": { "type": "string", "pattern": "^[A-Za-z0-9-]{1,200}$" },
+          "id": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9-]{1,200}$"
+          },
           "source": { "type": "string", "enum": ["urn:workdown:audit"] },
           "type": {
             "type": "string",
@@ -2486,14 +2496,17 @@
             "properties": {
               "installationId": {
                 "type": "string",
+                "maxLength": 200,
                 "pattern": "^[A-Za-z0-9._:-]{1,200}$"
               },
               "environment": {
                 "type": "string",
+                "maxLength": 200,
                 "pattern": "^[A-Za-z0-9._:-]{1,200}$"
               },
               "connectionId": {
                 "type": "string",
+                "maxLength": 36,
                 "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
               },
               "direction": {
@@ -2605,6 +2618,7 @@
       },
       "SetupTraceId": {
         "type": "string",
+        "maxLength": 36,
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
       },
       "StoredOperationalEvent": {
@@ -2806,7 +2820,8 @@
                       "destination-mismatch",
                       "expired",
                       "malformed",
-                      "already-recorded"
+                      "already-recorded",
+                      "connection-limit"
                     ]
                   },
                   "detail": {
@@ -2900,6 +2915,7 @@
                   },
                   "correlationId": {
                     "type": "string",
+                    "maxLength": 36,
                     "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
                   }
                 }

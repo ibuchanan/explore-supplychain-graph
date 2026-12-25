@@ -268,7 +268,9 @@ export function connectionSetupLog(
     | "destination-mismatch"
     | "expired"
     | "malformed"
-    | "already-recorded",
+    | "already-recorded"
+    // The Source already holds its limit of outgoing Peer Connections.
+    | "connection-limit",
   detail?: SetupDetail,
   /** HTTP status of the other site's reply, when one arrived. */
   peerStatus?: number,

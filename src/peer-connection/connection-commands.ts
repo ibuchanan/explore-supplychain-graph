@@ -21,6 +21,7 @@ import {
   type ConnectionRecord,
   insertConnection,
   inspectConnection,
+  outgoingConnectionLimitReached,
   pageConnections,
   type Lifecycle,
   readLifecycle,
@@ -38,6 +39,18 @@ import { revokePeer } from "./revocation";
 const invitationLifetime = 86_400_000;
 
 type Invitation = Commands["connections.import"]["params"]["invitation"];
+
+/** Refuses a new invitation while the Source is at its outgoing limit. */
+async function outgoingLimitRefusal() {
+  try {
+    if (!(await outgoingConnectionLimitReached(Date.now()))) return undefined;
+  } catch {
+    connectionSetupLog("invite", "failed", undefined, "storage");
+    return err("storage-unavailable");
+  }
+  connectionSetupLog("invite", "refused", undefined, "connection-limit");
+  return err("invalid-params");
+}
 
 // First matching reason wins; order puts the most actionable cause first.
 function invitationRefusal(
@@ -387,6 +400,8 @@ export const connectionCommands = {
     const identity = binding(context, "invite");
     if ("error" in identity) return err(identity.error);
     const local = identity.value;
+    const limitRefusal = await outgoingLimitRefusal();
+    if (limitRefusal) return limitRefusal;
     let peerEndpoint: string;
     try {
       peerEndpoint = await webTrigger.getUrl("workdown-peer");

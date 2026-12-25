@@ -5,8 +5,10 @@ import {
   type CommandContext,
   hasProjectAdminPermission,
 } from "../adapters/jira/jira";
+import { logger } from "../logging/logging";
 import {
   activePeer,
+  outgoingConnectionLimit,
   pageConnections,
   readLifecycle,
 } from "../peer-connection/connection-storage";
@@ -87,6 +89,19 @@ export const bugSharing = {
         }
         cursor = page.nextCursor;
       } while (cursor);
+      // Invitation enforces the limit, but concurrent invitations can pass it
+      // together. Offer the first Connectors in storage order and say so.
+      if (connections.length > outgoingConnectionLimit) {
+        connections.length = outgoingConnectionLimit;
+        try {
+          logger.warn(
+            { reason: "connection-limit", limit: outgoingConnectionLimit },
+            "workdown.bug-sharing",
+          );
+        } catch {
+          // Operational logging must not affect Bug-sharing settings.
+        }
+      }
       return ok({
         projectId,
         connectionId: route?.connectionId ?? null,

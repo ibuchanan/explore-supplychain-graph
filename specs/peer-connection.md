@@ -9,6 +9,18 @@ routes inbound peer requests to the handshake, revocation, and
 is the authority for trust and audit. Each side administers its own lifecycle;
 reverse sharing requires a distinct Connection.
 
+## Outgoing Connection limit
+
+A site holds at most 10 outgoing Peer Connections that are active or can still
+become active: `active` ones, and `pending` ones whose invitation has not
+expired. Incoming, revoked, and expired Connections do not count.
+`connections.invite` refuses an eleventh with `invalid-params` and the setup
+reason `connection-limit`, and stores nothing. Concurrent invitations can pass
+the check together, so `bugSharing.get` also offers at most 10 Connectors and
+logs a `workdown.bug-sharing` warning when it drops any. To invite another
+Destination, revoke a Connection or let a pending invitation expire.
+[ADR 0004](adr/0004-outgoing-peer-connection-limit.md) records why.
+
 ## Delivery
 
 A real Exchange sends initial and updated Workdown from the Source to a ready

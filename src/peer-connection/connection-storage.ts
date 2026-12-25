@@ -148,6 +148,42 @@ export async function pageConnections(limit: number, cursor?: string) {
   return (cursor ? query.cursor(cursor) : query).getMany<ConnectionRecord>();
 }
 
+/**
+ * The most outgoing Peer Connections a site may hold at once. Bug sharing
+ * offers every active one as a Connector choice, and that list is bounded.
+ * See ADR 0004.
+ */
+export const outgoingConnectionLimit = 10;
+
+/**
+ * Whether the site already holds `outgoingConnectionLimit` outgoing Peer
+ * Connections that are active or can still become active: an expired pending
+ * invitation can no longer be accepted, so it does not count. Concurrent
+ * invitations can each pass this check, so it bounds rather than guarantees.
+ */
+export async function outgoingConnectionLimitReached(now: number) {
+  let held = 0;
+  let cursor: string | undefined;
+  do {
+    const page = await pageConnections(50, cursor);
+    const lifecycles = await Promise.all(
+      page.results.map(({ value }) => inspectConnection(value)),
+    );
+    for (const { payload } of lifecycles) {
+      const { direction, state, invitationExpiresAt } = payload.record;
+      if (
+        direction === "outgoing" &&
+        (state === "active" ||
+          (state === "pending" && Date.parse(invitationExpiresAt) > now))
+      )
+        held++;
+    }
+    if (held >= outgoingConnectionLimit) return true;
+    cursor = page.nextCursor;
+  } while (cursor);
+  return false;
+}
+
 export async function insertConnection(
   record: ConnectionRecord,
   secret: string,
