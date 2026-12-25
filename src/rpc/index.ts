@@ -172,10 +172,7 @@ export function completeDiscovery(response: unknown): unknown {
 
 export const dispatch = async (request: unknown, context: CommandContext) =>
   completeDiscovery(
-    await createWebDispatcher(options, { requireAudit: true }).dispatch(
-      request,
-      context,
-    ),
+    await createWebDispatcher(options).dispatch(request, context),
   ) as Awaited<
     ReturnType<
       ReturnType<typeof createWebDispatcher<CommandContext>>["dispatch"]

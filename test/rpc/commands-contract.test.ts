@@ -212,6 +212,21 @@ describe("application Command contract", () => {
     expect(policy).toContain("asUser");
     expect(policy).toContain("standard");
   });
+
+  it("emits each reviewed web policy as only its execution mode and audit level", () => {
+    const { policy } = generateContract(commands, "src/rpc/openrpc.json");
+    const emitted: Record<string, object> = JSON.parse(
+      policy.slice(policy.indexOf("{"), policy.lastIndexOf("}") + 1),
+    );
+    expect(emitted["workdown.export"]).toEqual({
+      execution: "asUser",
+      audit: "standard",
+    });
+    expect(emitted["connections.revoke"]).toEqual({
+      execution: "asApp",
+      audit: "critical",
+    });
+  });
 });
 
 describe("workdown.export golden fixtures", () => {

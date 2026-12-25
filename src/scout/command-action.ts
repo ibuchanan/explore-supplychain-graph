@@ -18,7 +18,7 @@ import type { Commands } from "../rpc/generated/contract";
 import { exportRemediation } from "../workdown/export-remediation";
 import { inferWorkdownProfile } from "../workdown/workdown";
 
-const dispatcher = createWebDispatcher(options, { requireAudit: true });
+const dispatcher = createWebDispatcher(options);
 
 type ActionContext = {
   installContext?: string;

@@ -25,7 +25,7 @@ const peerCommands = [
   "connections.accept",
   "connections.revoke",
 ] as const;
-const dispatcher = createWebDispatcher(options, { requireAudit: true });
+const dispatcher = createWebDispatcher(options);
 
 type DiagnosticMode = "inspection" | "repair";
 type DiagnosticLog = (fields: Record<string, unknown>) => void;

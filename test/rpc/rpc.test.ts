@@ -174,3 +174,45 @@ describe("discovery dispatcher", () => {
     ]);
   });
 });
+
+describe("critical Commands on direct dispatch", () => {
+  const asSiteAdmin = (method: string) =>
+    dispatchCommand(
+      { jsonrpc: "2.0", id: 1, method, params: { unexpected: true } },
+      {
+        installation: {
+          cloudId: "00000000-0000-4000-8000-000000000001",
+          apiBase:
+            "https://api.atlassian.com/ex/jira/00000000-0000-4000-8000-000000000001",
+        },
+        principal: {
+          accountId: "site-admin",
+          authorization: "Basic dGVzdDpmYWtl",
+          siteAdmin: true,
+        },
+      },
+    );
+
+  // Invalid params reach validation only after the critical attempt gate, so
+  // internal-error rather than invalid-params shows the gate refused to run.
+  it.each([
+    "connections.invite",
+    "connections.import",
+    "connections.accept",
+    "connections.revoke",
+    "webhooks.set",
+  ])(
+    "does not run %s without an acknowledged audit attempt",
+    async (method) => {
+      await expect(asSiteAdmin(method)).resolves.toMatchObject({
+        error: { code: -32603 },
+      });
+    },
+  );
+
+  it("still validates a standard Command for the same caller", async () => {
+    await expect(asSiteAdmin("connections.list")).resolves.toMatchObject({
+      error: { code: -32602 },
+    });
+  });
+});

@@ -158,6 +158,15 @@ npm run lint:check:contract
 The drift check is included in linting. Runtime validators are distinct from
 OpenRPC lint and the meta-schema checks in the local contract tests.
 
+The generated `webPolicy` holds only each web Command's `execution` and
+`audit`. The library rejects any other shape at dispatcher creation as reviewed
+policy drift, and reads criticality from `audit: "critical"`.
+
+The app imports the RPC library as `@forge-ahead/rpc`, an npm alias for the
+package that names itself `forge-ahead-rpc`. When following the library's
+README, translate its imports; for example, `forge-ahead-rpc/testing` becomes
+`@forge-ahead/rpc/testing`.
+
 During `forge deploy`, Babel may note that it disabled styling optimization for
 `src/rpc/generated/validators.js` because the generated file exceeds 500 KB.
 This is an informational code-generation note, not a deployment failure. The

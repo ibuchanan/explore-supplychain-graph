@@ -8,7 +8,7 @@ import { bridgeAudit } from "../logging/audit";
 import { options } from "../rpc";
 
 const resolver = new Resolver();
-const dispatcher = createWebDispatcher(options, { requireAudit: true });
+const dispatcher = createWebDispatcher(options);
 
 for (const method of ["bugSharing.get", "bugSharing.set"] as const) {
   resolver.define(method, ({ context, payload }) =>

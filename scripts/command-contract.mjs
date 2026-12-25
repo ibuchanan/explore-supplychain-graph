@@ -94,7 +94,12 @@ export function generateContract(document, source) {
       !["standard", "critical"].includes(policy.audit)
     )
       throw new Error(`Unsupported policy: ${method.name}`);
-    policies[method.name] = policy;
+    // Mirror the library's reviewed policy: web-exposed methods only, without `web`.
+    if (policy.web)
+      policies[method.name] = {
+        execution: policy.execution,
+        audit: policy.audit,
+      };
   });
   const exports = {};
   for (const [i, name] of Object.keys(inputs).entries()) {

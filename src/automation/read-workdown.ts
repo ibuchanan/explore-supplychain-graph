@@ -8,7 +8,7 @@ import { options } from "../rpc";
 import type { Commands } from "../rpc/generated/contract";
 import { inputValidators } from "../rpc/generated/validators.js";
 
-const dispatcher = createWebDispatcher(options, { requireAudit: true });
+const dispatcher = createWebDispatcher(options);
 const method = "document.get";
 
 const fail = (message: string) => ({ errors: [{ message }] });
