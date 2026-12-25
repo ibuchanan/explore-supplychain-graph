@@ -335,6 +335,27 @@ it("replays retained peer inventory, skipping stale entries and a repeated curso
   expect(forge.setObjects).not.toHaveBeenCalled();
 });
 
+it("still consumes replay jobs queued in the old shape", async () => {
+  forge.context.mockReturnValue(production);
+  forge.get.mockResolvedValue(connector);
+  const queued = { kind: "graph-replay", cloudId, connector };
+  await graphAdapter.consumeGraphReplay(queued, cloudId, 0);
+  await graphAdapter.consumeGraphReplay(
+    { ...queued, phase: "loopback", connection: "stray", document: "stray" },
+    cloudId,
+    0,
+  );
+  await graphAdapter.consumeGraphReplay(
+    { ...queued, phase: "retired-phase" },
+    cloudId,
+    0,
+  );
+  expect(forge.push.mock.calls.map(([job]) => job.body)).toEqual([
+    { ...queued, phase: "peers" },
+    { ...queued, phase: "peers" },
+  ]);
+});
+
 it("does not scan for replay after the queued connector has been replaced", async () => {
   forge.get.mockResolvedValue("active-connector");
   await graphAdapter.consumeGraphReplay(

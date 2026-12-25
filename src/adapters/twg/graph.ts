@@ -31,6 +31,12 @@ import {
 } from "../../publication/publication";
 import { installation } from "../jira/jira";
 import { receivedWorkdownUrl } from "../jira/received-workdown-url";
+import {
+  loopbackConnection,
+  parseReplayJob,
+  planReplay,
+  type ReplayJob,
+} from "./graph-replay-job";
 
 const logger = createForgeLogger({ name: "workdown", pretty: false });
 const connectionKey = (cloudId: string) =>
@@ -94,17 +100,9 @@ async function enqueueReplay(body: ReplayJob) {
   );
 }
 
-type ReplayJob = {
-  cloudId: string;
-  connector: string;
-  phase?: "loopback" | "peers" | "inventory" | "document";
-  cursor?: string;
-  connection?: string;
-  document?: string;
-};
-
 export const onGraphConnectionChange = createGraphConnectionHandler({
-  replay: (cloudId, connector) => enqueueReplay({ cloudId, connector }),
+  replay: (cloudId, connector) =>
+    enqueueReplay({ cloudId, connector, phase: "loopback" }),
   get: (key) => kvs.get<string>(key),
   set: (key, value) => kvs.set(key, value),
   remove: (key) => kvs.delete(key),
@@ -218,12 +216,11 @@ export async function ingestWorkdown(
           fence,
         );
       if (fence)
-        await recordGraphWrite(
-          key,
-          request.connectionId,
+        await recordGraphWrite(key, request.connectionId, {
+          operation: "begin",
           fence,
-          replayConnector ? record.revision : undefined,
-        );
+          ...(replayConnector && { retainedRevision: record.revision }),
+        });
       dispatchedConnector = request.connectionId;
       return graph.setObjects(request);
     },
@@ -236,7 +233,9 @@ export async function ingestWorkdown(
   if (fence) {
     // Keep an ambiguous journal entry conservative without retrying an upsert
     // the provider already acknowledged.
-    await recordGraphWrite(key, dispatchedConnector).catch(() => undefined);
+    await recordGraphWrite(key, dispatchedConnector, {
+      operation: "complete",
+    }).catch(() => undefined);
   }
   return ok({
     connector: dispatchedConnector,
@@ -249,122 +248,88 @@ export async function consumeGraphReplay(
   cloudId: string,
   retryCount: number,
 ) {
-  const { connector, phase, cursor, connection, document } = body;
-  if (
-    body["cloudId"] !== cloudId ||
-    typeof connector !== "string" ||
-    !connector ||
-    (cursor !== undefined && typeof cursor !== "string")
-  )
-    return;
+  const job = parseReplayJob(body);
+  if (job?.cloudId !== cloudId) return;
   const runtime = getAppContext();
   if (!runtime.installation?.contexts.some((site) => site.cloudId === cloudId))
     return;
-  if ((await kvs.get(connectionKey(cloudId))) !== connector) return;
-  const target = { cloudId, connector };
+  if ((await kvs.get(connectionKey(cloudId))) !== job.connector) return;
   const development = runtime.environmentType === "DEVELOPMENT";
-  switch (phase) {
-    case undefined:
-    case "loopback":
-      return scanLoopback(target, development, cursor);
-    case "peers":
-      return scanPeers(target, cursor);
-    case "inventory":
-    case "document":
-      if (typeof connection !== "string") return;
-      return replayCandidate(
-        target,
-        development,
-        connection,
-        phase,
-        cursor,
-        document,
-        retryCount,
-      );
-  }
+  if (job.phase === "document")
+    return replayCandidate(job, development, retryCount);
+  const next = await scan(job, development);
+  for (const followUp of next ?? []) await enqueueReplay(followUp);
+  return undefined;
 }
 
-type ReplayTarget = Pick<ReplayJob, "cloudId" | "connector">;
-
-async function scanLoopback(
-  target: ReplayTarget,
+// Each scanner reads one page and returns the jobs that follow it.
+async function scan(
+  job: Exclude<ReplayJob, { phase: "document" }>,
   development: boolean,
-  cursor?: string,
 ) {
-  if (development) {
-    const page = await pageLoopbackDocuments(target.cloudId, cursor);
-    for (const document of page.documents)
-      await enqueueReplay({
-        ...target,
-        phase: "document",
-        connection: "development-loopback",
-        document,
-      });
-    if (page.nextCursor && page.nextCursor !== cursor)
-      return enqueueReplay({
-        ...target,
-        phase: "loopback",
-        cursor: page.nextCursor,
-      });
+  switch (job.phase) {
+    case "loopback":
+      return planReplay(
+        job,
+        development
+          ? toPage(await pageLoopbackDocuments(job.cloudId, job.cursor))
+          : { items: [] },
+      );
+    case "peers":
+      return planReplay(job, await scanPeers(job.cursor));
+    case "inventory":
+      return scanInventory(job);
   }
-  return enqueueReplay({ ...target, phase: "peers" });
 }
 
-async function scanPeers(target: ReplayTarget, cursor?: string) {
+function toPage(page: {
+  documents: string[];
+  nextCursor?: string | undefined;
+}) {
+  return { items: page.documents, nextCursor: page.nextCursor };
+}
+
+async function scanPeers(cursor?: string) {
   const page = await pageConnections(10, cursor);
-  for (const { value } of page.results)
-    if (
-      value &&
-      uuid.test(value.connectionId) &&
-      activePeer(value, value.connectionId, "incoming")
-    )
-      await enqueueReplay({
-        ...target,
-        phase: "inventory",
-        connection: value.connectionId,
-      });
-  if (page.nextCursor && page.nextCursor !== cursor)
-    await enqueueReplay({ ...target, phase: "peers", cursor: page.nextCursor });
+  const items = page.results.flatMap(({ value }) =>
+    value &&
+    uuid.test(value.connectionId) &&
+    activePeer(value, value.connectionId, "incoming")
+      ? [value.connectionId]
+      : [],
+  );
+  return { items, nextCursor: page.nextCursor };
 }
 
-async function scanInventory(
-  target: ReplayTarget,
-  binding: Binding,
-  cursor?: string,
-) {
-  const item = await nextReplayDocument(binding, cursor);
-  const job = { ...target, connection: binding.connection };
-  if (item?.document)
-    await enqueueReplay({ ...job, phase: "document", document: item.document });
-  if (item?.next && item.next !== cursor)
-    await enqueueReplay({ ...job, phase: "inventory", cursor: item.next });
+async function scanInventory(job: Extract<ReplayJob, { phase: "inventory" }>) {
+  // Only an active incoming peer has an inventory to replay.
+  if (!(await replayPeerFence(job.connection))) return undefined;
+  const item = await nextReplayDocument(
+    { cloudId: job.cloudId, connection: job.connection },
+    job.cursor,
+  );
+  return planReplay(job, {
+    items: item?.document ? [item.document] : [],
+    nextCursor: item?.next ?? undefined,
+  });
 }
 
 async function replayCandidate(
-  target: ReplayTarget,
+  job: Extract<ReplayJob, { phase: "document" }>,
   development: boolean,
-  connection: string,
-  phase: "inventory" | "document",
-  cursor: string | undefined,
-  document: unknown,
   retryCount: number,
 ) {
-  const binding = { cloudId: target.cloudId, connection };
-  const loopback = connection === "development-loopback";
-  const fence = loopback ? undefined : await replayPeerFence(connection);
+  const binding = { cloudId: job.cloudId, connection: job.connection };
+  const loopback = job.connection === loopbackConnection;
+  const fence = loopback ? undefined : await replayPeerFence(job.connection);
   if (loopback ? !development : !fence) return;
-  if (phase === "inventory") {
-    if (fence) return scanInventory(target, binding, cursor);
-    return;
-  }
-  if (typeof document === "string")
-    return replayDocument(
-      binding,
-      target.connector,
-      document,
-      retryCount,
-      fence,
-    );
+  return replayDocument(
+    binding,
+    job.connector,
+    job.document,
+    retryCount,
+    fence,
+  );
 }
 
 async function replayPeerFence(connection: string) {

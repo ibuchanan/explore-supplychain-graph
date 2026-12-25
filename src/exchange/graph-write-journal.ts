@@ -35,16 +35,20 @@ function checkRetainedRevision(
     });
 }
 
-// Journal a write before dispatch. Only a positive acknowledgment resolves it.
-// Completion can run after revocation, but never changes the lifecycle or content.
+// A begin journals a write before dispatch and only while the delivery fence
+// holds. Only a positive acknowledgment completes it; completion can run after
+// revocation, so it never checks the fence or changes lifecycle or content.
+export type GraphWrite =
+  | { operation: "begin"; fence: DeliveryFence; retainedRevision?: string }
+  | { operation: "complete"; fence?: never };
+
 export async function recordGraphWrite(
   key: string,
   connector: string,
-  fence?: DeliveryFence,
-  retainedRevision?: string,
+  write: GraphWrite,
 ) {
   const inventoryKey = itemKey(baseKey(key));
-  const policy = graphWritePolicy[fence ? "begin" : "complete"];
+  const policy = graphWritePolicy[write.operation];
   for (let remaining = policy.attempts; remaining > 0; remaining--) {
     const stored = await entity().get(inventoryKey);
     if (!stored) throw { kind: "unknown" };
@@ -52,8 +56,10 @@ export async function recordGraphWrite(
     const graph = adjustGraphCount(item.graph, connector, policy.adjust);
     const revision = randomUUID();
     const tx = kvs.transact();
-    if (fence) fenceTransaction(tx, fence);
-    checkRetainedRevision(tx, key, retainedRevision);
+    if (write.operation === "begin") {
+      fenceTransaction(tx, write.fence);
+      checkRetainedRevision(tx, key, write.retainedRevision);
+    }
     try {
       await tx
         .set<Stored>(

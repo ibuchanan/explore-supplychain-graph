@@ -7,15 +7,20 @@ vi.mock("@forge/kvs", async (original) =>
   ),
 );
 
-import { recordGraphWrite } from "../../src/exchange/graph-write-journal";
+import {
+  type GraphWrite,
+  recordGraphWrite,
+} from "../../src/exchange/graph-write-journal";
 import { nextWithdrawalTarget } from "../../src/exchange/withdrawal-inventory";
-import { resetMockStorage, state } from "./exchange-kvs-fake";
 import { sha256 } from "../support/exchange-keys";
+import { resetMockStorage, state } from "./exchange-kvs-fake";
 
 beforeEach(resetMockStorage);
 
 const graphConnection = "graph-peer";
 const graphFence = { connection: graphConnection, revision: "active" };
+const beginWrite = { operation: "begin", fence: graphFence } as const;
+const completeWrite = { operation: "complete" } as const;
 const graphCursor = sha256("graph-record");
 const graphKey = `withdrawal-item:${graphCursor}`;
 const graphItem = (unresolved: number) => ({
@@ -32,9 +37,32 @@ function seedGraph(unresolved: number) {
   });
 }
 
+it("takes begin or complete as an explicit operation", async () => {
+  seedGraph(0);
+  await recordGraphWrite("graph-record", "connector", {
+    operation: "begin",
+    fence: graphFence,
+  });
+  expect(state.records.get(graphKey)?.payload).toEqual(graphItem(1));
+  await recordGraphWrite("graph-record", "connector", {
+    operation: "complete",
+  });
+  expect(state.records.get(graphKey)?.payload).toEqual(graphItem(0));
+});
+
+it("refuses an unfenced begin or a fenced complete at compile time", () => {
+  const invalid = [
+    // @ts-expect-error A begin must pass the delivery fence.
+    { operation: "begin" } satisfies GraphWrite,
+    // @ts-expect-error A complete never re-checks the fence.
+    { operation: "complete", fence: graphFence } satisfies GraphWrite,
+  ];
+  expect(invalid).toHaveLength(2);
+});
+
 it("does not start bookkeeping without a retained inventory item", async () => {
   await expect(
-    recordGraphWrite("graph-record", "connector", graphFence),
+    recordGraphWrite("graph-record", "connector", beginWrite),
   ).rejects.toEqual({ kind: "unknown" });
   expect(state.records.size).toBe(0);
 });
@@ -43,11 +71,11 @@ it("requires a current revision to journal an attempt, but can complete after re
   seedGraph(1);
   state.lifecycle.set(graphConnection, { revision: "withdrawn" });
   await expect(
-    recordGraphWrite("graph-record", "connector", graphFence),
+    recordGraphWrite("graph-record", "connector", beginWrite),
   ).rejects.toThrow("condition failed");
   expect(state.records.get(graphKey)?.payload).toEqual(graphItem(1));
-  await recordGraphWrite("graph-record", "connector");
-  await recordGraphWrite("graph-record", "connector");
+  await recordGraphWrite("graph-record", "connector", completeWrite);
+  await recordGraphWrite("graph-record", "connector", completeWrite);
   expect(state.records.get(graphKey)?.payload).toEqual(graphItem(0));
   expect(state.lifecycle.get(graphConnection)).toEqual({
     revision: "withdrawn",
@@ -63,7 +91,7 @@ it.each([true, false])(
       recordGraphWrite(
         "graph-record",
         "connector",
-        begin ? graphFence : undefined,
+        begin ? beginWrite : completeWrite,
       ),
     ).resolves.toBeUndefined();
     expect(state.records.get(graphKey)?.payload).toEqual(
@@ -87,7 +115,7 @@ it.each([true, false])(
     const write = recordGraphWrite(
       "graph-record",
       "connector",
-      begin ? graphFence : undefined,
+      begin ? beginWrite : completeWrite,
     );
     if (begin) await expect(write).resolves.toBeUndefined();
     else await expect(write).rejects.toThrow("condition failed");
@@ -111,7 +139,7 @@ it.each([true, false])(
       recordGraphWrite(
         "graph-record",
         "connector",
-        begin ? graphFence : undefined,
+        begin ? beginWrite : completeWrite,
       ),
     ).rejects.toThrow("storage offline");
     expect(attempts).toBe(1);
@@ -130,7 +158,7 @@ it("bounds retries while the inventory version keeps changing", async () => {
     });
   };
   await expect(
-    recordGraphWrite("graph-record", "connector", graphFence),
+    recordGraphWrite("graph-record", "connector", beginWrite),
   ).rejects.toThrow("condition failed");
   expect(attempts).toBe(3);
   expect(state.records.get(graphKey)?.payload).toEqual(graphItem(3));
@@ -138,7 +166,7 @@ it("bounds retries while the inventory version keeps changing", async () => {
 
 it("does not settle withdrawal while a graph write remains unresolved", async () => {
   seedGraph(0);
-  await recordGraphWrite("graph-record", "connector", graphFence);
+  await recordGraphWrite("graph-record", "connector", beginWrite);
   const remove = vi.fn(async () => ok(undefined));
   const checkpoint = { cursor: graphCursor };
   const pending = await nextWithdrawalTarget(
@@ -151,7 +179,7 @@ it("does not settle withdrawal while a graph write remains unresolved", async ()
     outcome: { error: { kind: "unknown" } },
     didWork: true,
   });
-  await recordGraphWrite("graph-record", "connector");
+  await recordGraphWrite("graph-record", "connector", completeWrite);
   const settled = await nextWithdrawalTarget(
     graphConnection,
     "twg",
