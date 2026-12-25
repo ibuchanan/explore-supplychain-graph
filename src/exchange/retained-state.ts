@@ -56,6 +56,26 @@ export type ExchangeStore = {
   ): Promise<boolean>;
 };
 
+/** Publication progress in which a pending notification always has a published sequence. */
+export type PublicationProgress = { latest: number } & (
+  | { published?: undefined; pending: false }
+  | { published: number; pending: boolean }
+);
+
+/** The one check of the pending-requires-published invariant; undefined when broken. */
+export function publicationProgress(
+  record: Pick<
+    RetainedProgress,
+    "updateSequenceNumber" | "publishedSequence" | "notificationPending"
+  >,
+): PublicationProgress | undefined {
+  const latest = record.updateSequenceNumber;
+  const published = record.publishedSequence;
+  if (published === undefined)
+    return record.notificationPending ? undefined : { latest, pending: false };
+  return { latest, published, pending: record.notificationPending === true };
+}
+
 export const workdownIdentity = (workdown: string): string =>
   (
     parse(workdown.slice(4, workdown.indexOf("\n---\n", 4))) as {
@@ -93,7 +113,7 @@ export function validRetainedProgress(record: RetainedProgress): boolean {
         record.publishedSequence <= record.updateSequenceNumber)) &&
     (record.notificationPending === undefined ||
       typeof record.notificationPending === "boolean") &&
-    (!record.notificationPending || record.publishedSequence !== undefined)
+    publicationProgress(record) !== undefined
   );
 }
 

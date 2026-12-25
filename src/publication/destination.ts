@@ -3,11 +3,12 @@ import type {
   PublicationNotification,
   StageStatus,
 } from "../exchange/exchange-commands";
-import type {
-  Binding,
-  ExchangeStore,
-  RetainedDocument,
-  RetainedProgress,
+import {
+  type Binding,
+  type ExchangeStore,
+  publicationProgress,
+  type RetainedDocument,
+  type RetainedProgress,
 } from "../exchange/retained-state";
 import {
   classifyFailure,
@@ -28,6 +29,7 @@ import {
 } from "../exchange/retry-stage";
 import { saveStage } from "../exchange/stage-storage";
 import type { NotificationResult } from "./publication";
+import { nextPublicationStep, type PublicationStep } from "./publication-step";
 
 type DestinationStage = "ingestion" | "notification";
 type PeerFence = { connection: string; revision: string };
@@ -248,32 +250,35 @@ async function runDestination(
       });
     return succeeded;
   }
-  if (
-    record.notificationPending &&
-    record.publishedSequence !== record.updateSequenceNumber
-  ) {
-    if (only === "ingestion") return;
-    if (!(await perform("notification", record.publishedSequence as number)))
-      return;
-  }
-  if (record.publishedSequence !== record.updateSequenceNumber) {
-    if (only === "notification") {
-      if (deps.schedule)
-        await deps.schedule(
+  async function take(step: Exclude<PublicationStep, { kind: "none" }>) {
+    switch (step.kind) {
+      case "notify-previous":
+      case "notify":
+        return perform("notification", step.sequence);
+      case "ingest":
+        return perform("ingestion", step.sequence);
+      case "schedule-ingestion":
+        await deps.schedule?.(
           {
             connection: binding.connection,
             document: record.document,
             stage: "ingestion",
-            sequence: record.updateSequenceNumber,
+            sequence: step.sequence,
           },
           0,
         );
-      return;
+        return true;
     }
-    if (!(await perform("ingestion", record.updateSequenceNumber))) return;
   }
-  if (record.notificationPending)
-    await perform("notification", record.publishedSequence as number);
+  let after: Exclude<PublicationStep["kind"], "none"> | undefined;
+  for (;;) {
+    const step = nextPublicationStep(publicationProgress(record), {
+      ...(only ? { only } : {}),
+      ...(after ? { after } : {}),
+    });
+    if (step.kind === "none" || !(await take(step))) return;
+    after = step.kind;
+  }
 }
 
 export function advanceDestination(
