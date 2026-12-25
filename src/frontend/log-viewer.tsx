@@ -15,31 +15,26 @@ import {
 // Accepted risk: keep UI Kit tabs for switching log views even though prelint's list omits them; Forge upgrades could break this UI.
 // ast-grep-ignore: prefer-documented-forge-react-exports-tsx
 import { Tab, TabList, TabPanel, Tabs } from "@forge/react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import type { Commands } from "../rpc/generated/contract";
 import { invoke } from "./bridge";
+import {
+  initialLogView,
+  type LogEvent,
+  type LogQuery,
+  type LogViewerError,
+  type LogViewerResponse,
+  logViewDisplay,
+  logViewReducer,
+} from "./log-viewer-state";
 
-type LogKind = Commands["logs.list"]["params"]["kind"];
-type LogEvent = Commands["logs.list"]["result"]["events"][number];
-type LogPage = Commands["logs.list"]["result"];
-
-type LogViewerError = "forbidden" | "invalid-params" | "logs-unavailable";
-
-type LogViewerResponse =
-  { ok: true; page: LogPage } | { ok: false; error: LogViewerError };
-
-type Query = {
-  kind: LogKind;
-  from: string;
-  to: string;
-  cursor?: string;
-};
+type LogKind = LogQuery["kind"];
 
 const limit = 20;
 const oneHourMs = 60 * 60 * 1000;
 const tabKinds: LogKind[] = ["operational", "audit"];
 
-function newQuery(kind: LogKind): Query {
+function newQuery(kind: LogKind): LogQuery {
   const to = new Date();
   return {
     kind,
@@ -48,7 +43,7 @@ function newQuery(kind: LogKind): Query {
   };
 }
 
-function params(query: Query): Commands["logs.list"]["params"] {
+function params(query: LogQuery): Commands["logs.list"]["params"] {
   return {
     kind: query.kind,
     limit,
@@ -84,88 +79,45 @@ function errorText(error: LogViewerError) {
 }
 
 export function LogViewer() {
-  const [query, setQuery] = useState<Query>(() => newQuery("operational"));
-  const [events, setEvents] = useState<LogEvent[]>([]);
-  const [nextCursor, setNextCursor] = useState<string | undefined>();
-  const [loading, setLoading] = useState(false);
-  const [loadingMore, setLoadingMore] = useState(false);
-  const [error, setError] = useState<LogViewerError | undefined>();
-  const [emptyBatch, setEmptyBatch] = useState(false);
-  const [selectedEvent, setSelectedEvent] = useState<LogEvent | undefined>();
-  const requestId = useRef(0);
-  const inFlightKey = useRef<string | undefined>();
-
-  const load = useCallback(async (nextQuery: Query, append: boolean) => {
-    const requestKey = JSON.stringify({ nextQuery, append });
-    if (inFlightKey.current === requestKey) return;
-    inFlightKey.current = requestKey;
-    const id = requestId.current + 1;
-    requestId.current = id;
-    setQuery(nextQuery);
-    setLoadingMore(append);
-    if (!append) {
-      setLoading(true);
-      setEvents([]);
-      setNextCursor(undefined);
-      setSelectedEvent(undefined);
-    }
-    setError(undefined);
-    setEmptyBatch(false);
-
-    let response: LogViewerResponse;
-    try {
-      const value = await invoke<LogViewerResponse>(
-        "logs.list",
-        params(nextQuery),
-      );
-      response = "body" in value ? value.body : value;
-    } catch {
-      response = { ok: false, error: "logs-unavailable" };
-    }
-    if (requestId.current !== id) return;
-    inFlightKey.current = undefined;
-
-    if (!response.ok) {
-      setQuery(nextQuery);
-      setError(response.error);
-      if (response.error === "forbidden") {
-        setEvents([]);
-        setNextCursor(undefined);
-        setSelectedEvent(undefined);
-      }
-      if (response.error === "invalid-params") setNextCursor(undefined);
-      setLoading(false);
-      setLoadingMore(false);
-      return;
-    }
-
-    setQuery(nextQuery);
-    setEvents((current: LogEvent[]) => {
-      const existing = new Set(
-        append ? current.map((event: LogEvent) => event.id) : [],
-      );
-      const fresh = response.page.events.filter(
-        (event: LogEvent) => !existing.has(event.id),
-      );
-      return append ? [...current, ...fresh] : fresh;
+  const [view, dispatch] = useReducer(logViewReducer, undefined, () => {
+    const query = newQuery("operational");
+    return logViewReducer(initialLogView(query), {
+      type: "start",
+      request: 1,
+      query,
     });
-    setNextCursor(response.page.nextCursor);
-    setEmptyBatch(response.page.events.length === 0);
-    setLoading(false);
-    setLoadingMore(false);
-  }, []);
+  });
+  const [selectedId, setSelectedId] = useState<string | undefined>();
+  const requestId = useRef(1);
+  const fetched = useRef(0);
+  const { query } = view;
+  const {
+    request: inFlight,
+    loading,
+    loadingMore,
+    error,
+    events,
+    nextCursor,
+    emptyBatch,
+  } = logViewDisplay(view);
 
-  const initialQuery = useRef(query);
   useEffect(() => {
-    void load(initialQuery.current, false);
-    return () => {
-      requestId.current += 1;
-      inFlightKey.current = undefined;
-    };
-  }, [load]);
+    if (inFlight === undefined || fetched.current === inFlight) return;
+    fetched.current = inFlight;
+    const respond = (response: LogViewerResponse) =>
+      dispatch({ type: "response", request: inFlight, response });
+    void invoke<LogViewerResponse>("logs.list", params(query)).then(
+      (value) => respond("body" in value ? value.body : value),
+      () => respond({ ok: false, error: "logs-unavailable" }),
+    );
+  }, [inFlight, query]);
+
+  const selectedEvent = events.find(({ id }) => id === selectedId);
+  const request = () => ++requestId.current;
 
   const restart = (kind = query.kind) => {
-    void load(newQuery(kind), false);
+    setSelectedId(undefined);
+    dispatch({ type: "start", request: request(), query: newQuery(kind) });
   };
 
   const selectedTab = tabKinds.indexOf(query.kind);
@@ -180,7 +132,7 @@ export function LogViewer() {
       {
         key: "actions",
         content: (
-          <Button onClick={() => setSelectedEvent(event)}>View details</Button>
+          <Button onClick={() => setSelectedId(event.id)}>View details</Button>
         ),
       },
     ],
@@ -246,7 +198,7 @@ export function LogViewer() {
       {nextCursor ? (
         <Button
           isDisabled={loading || loadingMore}
-          onClick={() => void load({ ...query, cursor: nextCursor }, true)}
+          onClick={() => dispatch({ type: "more", request: request() })}
         >
           {loadingMore ? "Loading more" : "Load more"}
         </Button>
@@ -255,13 +207,13 @@ export function LogViewer() {
         <Button onClick={() => restart()}>Restart search</Button>
       ) : null}
       {error === "logs-unavailable" ? (
-        <Button onClick={() => void load(query, events.length > 0)}>
+        <Button onClick={() => dispatch({ type: "retry", request: request() })}>
           Retry
         </Button>
       ) : null}
       <ModalTransition>
         {selectedEvent ? (
-          <Modal onClose={() => setSelectedEvent(undefined)} width="large">
+          <Modal onClose={() => setSelectedId(undefined)} width="large">
             <ModalHeader>
               <ModalTitle>Log event details</ModalTitle>
             </ModalHeader>
@@ -274,7 +226,7 @@ export function LogViewer() {
               />
             </ModalBody>
             <ModalFooter>
-              <Button onClick={() => setSelectedEvent(undefined)}>Close</Button>
+              <Button onClick={() => setSelectedId(undefined)}>Close</Button>
             </ModalFooter>
           </Modal>
         ) : null}

@@ -10,18 +10,25 @@ import {
   Text,
   Textfield,
 } from "@forge/react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useReducer, useState } from "react";
 import { callPeer } from "./bridge";
-import type { Connection, PeerCommands, Result } from "./connection-workflow";
+import type { Connection, PeerCommands } from "./connection-workflow";
+import {
+  rejectedInput,
+  type WebhookStatus,
+  webhookViewReducer,
+} from "./webhook-settings-state";
 
 const guide =
   "https://github.com/ibuchanan/explore-supplychain-graph/blob/main/docs/how-to/configure-a-destination-automation-webhook.md";
 
 type Configuration = PeerCommands["webhooks.set"]["params"]["configuration"];
-type Status = Result<PeerCommands["webhooks.get"]["result"]>;
 type Save = (configuration: Configuration) => Promise<boolean>;
 
-function checkedStatus(response: Status, connection: string): Status {
+function checkedStatus(
+  response: WebhookStatus,
+  connection: string,
+): WebhookStatus {
   if (!response.ok) return response;
   if (
     response.result?.connection === connection &&
@@ -51,14 +58,14 @@ export function ConnectionAutomationWebhook({
 }
 
 function AutomationWebhookSettings({ connection }: { connection: string }) {
-  const [status, setStatus] = useState<Status>();
-  const [mode, setMode] = useState<"replace" | "remove">();
-  const [saving, setSaving] = useState(false);
+  const [view, dispatch] = useReducer(webhookViewReducer, {
+    phase: "loading",
+  });
 
   const reload = useCallback(async () => {
-    setStatus(undefined);
+    dispatch({ type: "reload" });
     const response = await callPeer("webhooks.get", { connection });
-    setStatus(checkedStatus(response, connection));
+    dispatch({ type: "loaded", status: checkedStatus(response, connection) });
   }, [connection]);
 
   useEffect(() => {
@@ -66,24 +73,25 @@ function AutomationWebhookSettings({ connection }: { connection: string }) {
   }, [reload]);
 
   async function save(configuration: Configuration) {
-    if (saving) return false;
-    setSaving(true);
-    const response = checkedStatus(
+    if (view.phase === "saving") return false;
+    dispatch({ type: "save" });
+    const status = checkedStatus(
       await callPeer("webhooks.set", { connection, configuration }),
       connection,
     );
-    setSaving(false);
-    if (configuration && !response.ok && response.code === -32602) return true;
-    setMode(undefined);
-    setStatus(response);
-    return false;
+    dispatch({ type: "saved", status });
+    return configuration !== null && rejectedInput(status);
   }
 
   function content() {
-    if (!status) return <Spinner label="Loading webhook status" />;
-    if (!status.ok)
-      return <StatusError code={status.code} reload={() => void reload()} />;
-    const { configured } = status.result;
+    if (view.phase === "loading")
+      return <Spinner label="Loading webhook status" />;
+    if (view.phase === "failed")
+      return <StatusError code={view.code} reload={() => void reload()} />;
+    const saving = view.phase === "saving";
+    const mode = view.phase === "viewing" ? undefined : view.mode;
+    const configured =
+      view.phase === "viewing" ? view.configured : mode !== "configure";
     return (
       <>
         <Text>{configured ? "Configured" : "Not configured"}</Text>
@@ -91,15 +99,15 @@ function AutomationWebhookSettings({ connection }: { connection: string }) {
           <WebhookForm
             saving={saving}
             save={save}
-            cancel={configured ? () => setMode(undefined) : undefined}
+            cancel={configured ? () => dispatch({ type: "cancel" }) : undefined}
           />
         ) : (
           <SavedWebhook
             removing={mode === "remove"}
             saving={saving}
-            onReplace={() => setMode("replace")}
-            onRemove={() => setMode("remove")}
-            onCancel={() => setMode(undefined)}
+            onReplace={() => dispatch({ type: "edit", mode: "replace" })}
+            onRemove={() => dispatch({ type: "edit", mode: "remove" })}
+            onCancel={() => dispatch({ type: "cancel" })}
             onConfirm={() => void save(null)}
           />
         )}
