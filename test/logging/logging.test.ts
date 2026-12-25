@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import "./audit-runtime";
 import { runAsync, runSync } from "../../src/index";
+import { failure, harness } from "../support/installation";
 
 vi.mock("../../src/peer-connection/connection-storage", async (original) => ({
   ...(await original<
@@ -11,9 +12,6 @@ vi.mock("../../src/peer-connection/connection-storage", async (original) => ({
   },
 }));
 
-const context = {
-  installContext: "ari:cloud:jira::site/00000000-0000-4000-8000-000000000001",
-};
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -24,18 +22,14 @@ it("logs bounded failure metadata without request content and isolates invocatio
   const secret = "private-request-content";
   const responses = await Promise.all(
     [runSync, runAsync].map((handler) =>
-      handler(
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": ["application/json"],
-            Authorization: [`Basic ${secret}`],
-          },
-          body: secret,
-          queryParameters: { private: [secret] },
+      harness(handler).request({
+        headers: {
+          "Content-Type": ["application/json"],
+          Authorization: [`Basic ${secret}`],
         },
-        context,
-      ),
+        body: secret,
+        queryParameters: { private: [secret] },
+      }),
     ),
   );
   expect(responses.map((response) => response.statusCode)).toEqual([400, 400]);
@@ -92,24 +86,13 @@ it("distinguishes successful JSON-RPC responses from errors over HTTP 200", asyn
     ["private-unknown-method", {}, -32601],
     ["document.get", { connection: "not-active", document: "unknown" }, -32012],
   ] as const) {
-    const response = await runSync(
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": ["application/json"],
-          Authorization: ["Basic dGVzdDpmYWtl"],
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: "private-id",
-          method,
-          params,
-        }),
-      },
-      context,
-    );
-    expect(response.statusCode).toBe(200);
-    expect(JSON.parse(response.body).error?.code).toBe(expectedCode);
+    const call = harness().call(method, params, { id: "private-id" });
+    if (expectedCode === undefined) await call;
+    else
+      expect(await failure(call)).toMatchObject({
+        kind: "rpc",
+        code: expectedCode,
+      });
   }
   const records = [info, warn, error].map((sink) => {
     expect(sink).toHaveBeenCalledTimes(1);

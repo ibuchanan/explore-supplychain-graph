@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-import { call, epic } from "./workdown-export-harness";
+import { call, epic, failure } from "./workdown-export-harness";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -41,18 +41,16 @@ describe("workdown.export", () => {
       const downstream = vi.fn(() =>
         Response.json({ startAt: 0, total: 0, isLast: true, values: [] }),
       );
-      const response = await call({
-        issue: { ...epic, fields: { ...epic.fields, [field]: value } },
-        route: (url) =>
-          url.pathname.endsWith("/field/search") ? downstream() : undefined,
-      });
-      expect(response).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
-        error: expect.objectContaining({
-          code: -32004,
-          message: "Field unreadable",
+      const refused = await failure(
+        call({
+          issue: { ...epic, fields: { ...epic.fields, [field]: value } },
+          route: (url) =>
+            url.pathname.endsWith("/field/search") ? downstream() : undefined,
         }),
+      );
+      expect(refused).toMatchObject({
+        kind: "rpc",
+        error: { code: -32004, message: "Field unreadable" },
       });
       expect(downstream).not.toHaveBeenCalled();
     }
@@ -105,14 +103,14 @@ describe("workdown.export", () => {
 
     it("omits explicitly unset scalars without changing the document bytes", async () => {
       const baseline = await call();
-      expect(baseline.result).toBeTypeOf("string");
+      expect(baseline).toBeTypeOf("string");
       await fc.assert(
         fc.asyncProperty(
           blank,
           fc.boolean(),
           fc.boolean(),
           async (empty, clearLabels, clearDates) => {
-            const response = await call({
+            const exported = await call({
               issue: {
                 ...epic,
                 fields: {
@@ -126,7 +124,7 @@ describe("workdown.export", () => {
                 },
               } as typeof epic,
             });
-            expect(response).toEqual(baseline);
+            expect(exported).toBe(baseline);
           },
         ),
       );
@@ -152,7 +150,7 @@ describe("workdown.export", () => {
     ] as const)("rejects invalid %s value %j", expectUnreadableScalar);
 
     it("emits a real leap day as both a timestamp and a date-only value", async () => {
-      const response = await call({
+      const result = await call({
         issue: {
           ...epic,
           fields: {
@@ -162,15 +160,14 @@ describe("workdown.export", () => {
           },
         },
       });
-      expect(response.error).toBeUndefined();
-      const metadata = parse(response.result.split("---\n")[1]);
+      const metadata = parse(result.split("---\n")[1] ?? "");
       expect(metadata.created_at).toBe("2024-03-01T00:30:00.000Z");
       expect(metadata.due_date).toBe("2024-02-29");
     });
   });
   it("resolves Start date on later catalog pages by stable identity, not name or numeric ID", async () => {
     const id = "customfield_20017";
-    const response = await call({
+    const result = await call({
       issue: { ...epic, fields: { ...epic.fields, [id]: "2026-11-20" } },
       catalog: [
         {
@@ -191,11 +188,11 @@ describe("workdown.export", () => {
         },
       ],
     });
-    expect(response.result).toContain('start_date: "2026-11-20"\n');
-    expect(response.result).not.toContain(id);
+    expect(result).toContain('start_date: "2026-11-20"\n');
+    expect(result).not.toContain(id);
   });
   it("emits only the scalar disclosure allowlist with canonical values", async () => {
-    const response = await call({
+    const result = await call({
       issue: {
         ...epic,
         fields: {
@@ -215,35 +212,37 @@ describe("workdown.export", () => {
         },
       },
     });
-    expect(response.result).toContain(
+    expect(result).toContain(
       'work_status:\n  name: "Building"\n  category: "in_progress"\nresolution: "Fixed"\npriority: "High"\ntags:\n  - "alpha"\n  - "zebra"\ncreated_at: "2026-11-01T11:00:00.000Z"\n',
     );
-    expect(response.result).toContain('due_date: "2026-12-01"\n');
-    expect(response.result).not.toContain("PRIVATE");
+    expect(result).toContain('due_date: "2026-12-01"\n');
+    expect(result).not.toContain("PRIVATE");
   });
   it("includes the current issue key in the disclosed metadata", async () => {
-    expect((await call()).result).toContain('key: "DEMO-42"\n');
+    expect(await call()).toContain('key: "DEMO-42"\n');
   });
   it.each(["2026-02-30T10:30:00.000Z", "not-a-date"])(
     "rejects invalid source timestamp %s",
     async (updated) => {
       expect(
         (
-          await call({
-            issue: { ...epic, fields: { ...epic.fields, updated } },
-          })
-        ).error.code,
+          await failure(
+            call({
+              issue: { ...epic, fields: { ...epic.fields, updated } },
+            }),
+          )
+        ).code,
       ).toBe(-32603);
     },
   );
   it("normalizes Jira timestamp offsets to UTC", async () => {
-    const response = await call({
+    const result = await call({
       issue: {
         ...epic,
         fields: { ...epic.fields, updated: "2026-11-15T11:30:00.000+0100" },
       },
     });
-    expect(response.result).toContain('updated_at: "2026-11-15T10:30:00.000Z"');
+    expect(result).toContain('updated_at: "2026-11-15T10:30:00.000Z"');
   });
   it.each([
     ["native ID", inlineText.map((text) => ({ ...epic, id: `x${text}` }))],
@@ -280,15 +279,19 @@ describe("workdown.export", () => {
           const childSearch = vi.fn(() =>
             Response.json({ isLast: true, issues: [] }),
           );
-          const response = await call({
-            issue: value,
-            route: (url) =>
-              url.pathname.endsWith("/search/jql") ? childSearch() : undefined,
-          });
-          expect(response).toEqual({
-            jsonrpc: "2.0",
-            id: 1,
-            error: { code: -32603, message: "Internal error" },
+          const refused = await failure(
+            call({
+              issue: value,
+              route: (url) =>
+                url.pathname.endsWith("/search/jql")
+                  ? childSearch()
+                  : undefined,
+            }),
+          );
+          expect(refused.kind).toBe("rpc");
+          expect(refused.error).toEqual({
+            code: -32603,
+            message: "Internal error",
           });
           expect(childSearch).not.toHaveBeenCalled();
         }),
@@ -335,9 +338,8 @@ describe("workdown.export", () => {
                 fields: { ...epic.fields, updated },
               },
             });
-            expect(shifted.error).toBeUndefined();
-            expect(shifted.result).toBe(baseline.result);
-            const metadata = parse(shifted.result.split("---\n")[1]);
+            expect(shifted).toBe(baseline);
+            const metadata = parse(shifted.split("---\n")[1] ?? "");
             expect(metadata.updated_at).toBe(utc);
             expect(metadata.sources[0].last_modified).toBe(utc);
           },
@@ -378,18 +380,16 @@ describe("workdown.export", () => {
       const childSearch = vi.fn(() =>
         Response.json({ isLast: true, issues: [] }),
       );
-      const response = await call({
-        route: (url) => {
-          if (url.pathname.endsWith("/serverInfo")) return serverInfo();
-          if (url.pathname.endsWith("/search/jql")) return childSearch();
-          return undefined;
-        },
-      });
-      expect(response).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
-        error: expect.objectContaining(error),
-      });
+      const refused = await failure(
+        call({
+          route: (url) => {
+            if (url.pathname.endsWith("/serverInfo")) return serverInfo();
+            if (url.pathname.endsWith("/search/jql")) return childSearch();
+            return undefined;
+          },
+        }),
+      );
+      expect(refused).toMatchObject({ kind: "rpc", error });
       expect(childSearch).not.toHaveBeenCalled();
     },
   );

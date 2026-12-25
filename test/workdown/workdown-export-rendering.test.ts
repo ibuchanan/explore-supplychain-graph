@@ -11,7 +11,7 @@ afterEach(() => {
 
 describe("workdown.export", () => {
   it("demotes source headings of every level and escapes literal heading text", async () => {
-    const response = await call({
+    const result = await call({
       issue: {
         ...epic,
         fields: {
@@ -35,14 +35,13 @@ describe("workdown.export", () => {
         },
       },
     });
-    expect(response.error).toBeUndefined();
-    expect(response.result?.split("## Description\n\n")[1]).toBe(
+    expect(result.split("## Description\n\n")[1]).toBe(
       "**Level 1**\n\n**Level 2**\n\n**Level 3**\n\n**Level 4**\n\n**Level 5**\n\n**Level 6**\n\n\\#\\# Children\n",
     );
-    expect(validateWorkdown(response.result)).toBe(true);
+    expect(validateWorkdown(result)).toBe(true);
   });
   it("preserves formatting and code pipes in table cells without creating extra columns", async () => {
-    const response = await call({
+    const result = await call({
       issue: {
         ...epic,
         fields: {
@@ -88,11 +87,10 @@ describe("workdown.export", () => {
         },
       },
     });
-    expect(response.error).toBeUndefined();
-    expect(response.result?.split("## Description\n\n")[1]).toBe(
+    expect(result.split("## Description\n\n")[1]).toBe(
       "|  |\n| --- |\n| **bold**`a\\|b c` next |\n",
     );
-    expect(validateWorkdown(response.result)).toBe(true);
+    expect(validateWorkdown(result)).toBe(true);
   });
   it.each([
     ["javascript:alert(1)", "label"],
@@ -103,7 +101,7 @@ describe("workdown.export", () => {
     ["http://example.com/path", "[label](http://example.com/path)"],
     ["//other.example/path", "[label](https://other.example/path)"],
   ])("applies the safe destination policy to %s", async (href, expected) => {
-    const response = await call({
+    const result = await call({
       issue: {
         ...epic,
         fields: {
@@ -127,13 +125,11 @@ describe("workdown.export", () => {
         },
       },
     });
-    expect(response.result?.split("## Description\n\n")[1]).toBe(
-      `${expected}\n`,
-    );
-    expect(validateWorkdown(response.result)).toBe(true);
+    expect(result.split("## Description\n\n")[1]).toBe(`${expected}\n`);
+    expect(validateWorkdown(result)).toBe(true);
   });
   it("escapes entities in titles and child table cells while preserving their metadata", async () => {
-    const response = await call({
+    const result = await call({
       issue: { ...epic, fields: { ...epic.fields, summary: "A &copy; B" } },
       route: (url) =>
         url.pathname.endsWith("/search/jql")
@@ -148,13 +144,13 @@ describe("workdown.export", () => {
             })
           : undefined,
     });
-    expect(response.result).toContain("\n# A &amp;copy; B\n");
-    expect(response.result).toContain("C &amp;copy; D](");
-    expect(parse(response.result.split("---\n")[1]).title).toBe("A &copy; B");
-    expect(validateWorkdown(response.result)).toBe(true);
+    expect(result).toContain("\n# A &amp;copy; B\n");
+    expect(result).toContain("C &amp;copy; D](");
+    expect(parse(result.split("---\n")[1] ?? "").title).toBe("A &copy; B");
+    expect(validateWorkdown(result)).toBe(true);
   });
   it("drops headings with only whitespace and marks, and escapes pipes in table link destinations", async () => {
-    const response = await call({
+    const result = await call({
       issue: {
         ...epic,
         fields: {
@@ -205,13 +201,13 @@ describe("workdown.export", () => {
         },
       },
     });
-    expect(response.result?.split("## Description\n\n")[1]).toBe(
+    expect(result.split("## Description\n\n")[1]).toBe(
       "|  |\n| --- |\n| [guide](https://example.com/a%7Cb) |\n",
     );
-    expect(validateWorkdown(response.result)).toBe(true);
+    expect(validateWorkdown(result)).toBe(true);
   });
   it("uses inline code delimiters that preserve boundary backticks and spaces", async () => {
-    const response = await call({
+    const result = await call({
       issue: {
         ...epic,
         fields: {
@@ -235,10 +231,10 @@ describe("workdown.export", () => {
         },
       },
     });
-    expect(response.result?.split("## Description\n\n")[1]).toBe(
+    expect(result.split("## Description\n\n")[1]).toBe(
       "`` `code` `` / `  padded  ` / `   `\n",
     );
-    expect(validateWorkdown(response.result)).toBe(true);
+    expect(validateWorkdown(result)).toBe(true);
   });
   it.each(["rich-inline", "rich-blocks"])(
     "renders %s safely through the export Command and validates the document",
@@ -251,17 +247,14 @@ describe("workdown.export", () => {
           ),
           "utf8",
         );
-      const response = await call({
+      const result = await call({
         issue: {
           ...epic,
           fields: { ...epic.fields, description: JSON.parse(fixture("json")) },
         },
       });
-      expect(response.error).toBeUndefined();
-      expect(response.result?.split("## Description\n\n")[1]).toBe(
-        fixture("workdown"),
-      );
-      expect(validateWorkdown(response.result)).toBe(true);
+      expect(result.split("## Description\n\n")[1]).toBe(fixture("workdown"));
+      expect(validateWorkdown(result)).toBe(true);
     },
   );
   it("returns epic-plain-description.workdown for plain-text ADF", async () => {
@@ -280,13 +273,13 @@ describe("workdown.export", () => {
         },
       ],
     };
-    const response = await call({
+    const result = await call({
       issue: {
         ...epic,
         fields: { ...epic.fields, description },
       },
     });
-    expect(response.result).toBe(
+    expect(result).toBe(
       readFileSync(
         new URL(
           "../fixtures/workdown-export/epic-plain-description.workdown",
@@ -297,17 +290,14 @@ describe("workdown.export", () => {
     );
   });
   it("returns epic-empty-description.workdown for an Epic with no description", async () => {
-    const result = await call();
-    expect(result).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      result: readFileSync(
+    expect(await call()).toBe(
+      readFileSync(
         new URL(
           "../fixtures/workdown-export/epic-empty-description.workdown",
           import.meta.url,
         ),
         "utf8",
       ),
-    });
+    );
   });
 });

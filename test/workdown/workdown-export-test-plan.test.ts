@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { call, cloudId, epic } from "./workdown-export-harness";
+import { call, cloudId, epic, failure } from "./workdown-export-harness";
 
 const env = "WORKDOWN_XRAY_TEST_PLAN_TYPE_IDS";
 const typeId = "10440";
@@ -44,7 +44,7 @@ afterEach(() => {
 it("exports only approved Test Plan fields without a type pin or related reads", async () => {
   vi.stubEnv(env, undefined);
   const reads: string[] = [];
-  const response = await call({
+  const result = await call({
     issue: testPlan,
     params,
     route(url): undefined {
@@ -65,7 +65,7 @@ it("exports only approved Test Plan fields without a type pin or related reads",
       }
     },
   });
-  expect(response.result, JSON.stringify(response.error)).toBe(`---
+  expect(result).toBe(`---
 format: "workdown"
 format_version: 1
 type: "WorkItem"
@@ -116,12 +116,13 @@ it.each([
   "refuses %s without disclosure",
   async (_scenario, fields, code) => {
     vi.stubEnv(env, pin);
-    const response = await call({
-      issue: { ...testPlan, fields: { ...testPlan.fields, ...fields } },
-      params,
-    });
-    expect(response).toMatchObject({ error: { code } });
-    expect(response).not.toHaveProperty("result");
+    const refused = await failure(
+      call({
+        issue: { ...testPlan, fields: { ...testPlan.fields, ...fields } },
+        params,
+      }),
+    );
+    expect(refused).toMatchObject({ kind: "rpc", code });
   },
 );
 
@@ -129,19 +130,19 @@ it.each([403, 404])(
   "refuses unavailable work identically (%s)",
   async (status) => {
     vi.stubEnv(env, pin);
-    expect(await call({ status, params })).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      error: expect.objectContaining({ code: -32001, message: "Forbidden" }),
+    expect(await failure(call({ status, params }))).toMatchObject({
+      kind: "rpc",
+      error: { code: -32001, message: "Forbidden" },
     });
   },
 );
 
 it("does not extend Exchange eligibility to the Test Plan profile", async () => {
-  const response = await call({
-    method: "exchange.start",
-    params: { ...params, connection: "development-loopback" },
-  });
-  expect(response).toMatchObject({ error: { code: -32602 } });
-  expect(response).not.toHaveProperty("result");
+  const refused = await failure(
+    call({
+      method: "exchange.start",
+      params: { ...params, connection: "development-loopback" },
+    }),
+  );
+  expect(refused).toMatchObject({ kind: "rpc", code: -32602 });
 });

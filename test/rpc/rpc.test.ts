@@ -10,15 +10,12 @@ const document = {
 };
 
 import { dispatch as dispatchCommand } from "../../src/rpc";
+import { admittedInstallation, authorization } from "../support/installation";
 
 const dispatch = (request: unknown) =>
   dispatchCommand(request, {
-    installation: {
-      cloudId: "00000000-0000-4000-8000-000000000001",
-      apiBase:
-        "https://api.atlassian.com/ex/jira/00000000-0000-4000-8000-000000000001",
-    },
-    principal: { accountId: "reader", authorization: "Basic dGVzdDpmYWtl" },
+    installation: admittedInstallation,
+    principal: { accountId: "reader", authorization },
   });
 
 import { validateOpenRpc } from "./openrpc";
@@ -180,14 +177,10 @@ describe("critical Commands on direct dispatch", () => {
     dispatchCommand(
       { jsonrpc: "2.0", id: 1, method, params: { unexpected: true } },
       {
-        installation: {
-          cloudId: "00000000-0000-4000-8000-000000000001",
-          apiBase:
-            "https://api.atlassian.com/ex/jira/00000000-0000-4000-8000-000000000001",
-        },
+        installation: admittedInstallation,
         principal: {
           accountId: "site-admin",
-          authorization: "Basic dGVzdDpmYWtl",
+          authorization,
           siteAdmin: true,
         },
       },

@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { call, epic } from "./workdown-export-harness";
+import { call, epic, failure } from "./workdown-export-harness";
 
 const params = { profile: "jira-bug", issue: "10042" };
 const bug = {
@@ -34,7 +34,7 @@ afterEach(() => vi.unstubAllGlobals());
 
 it("exports only the approved Bug fields without reading related items or Start date", async () => {
   const reads: string[] = [];
-  const response = await call({
+  const result = await call({
     issue: bug,
     params,
     route(url): undefined {
@@ -57,7 +57,7 @@ it("exports only the approved Bug fields without reading related items or Start 
       return undefined;
     },
   });
-  expect(response.result).toBe(`---
+  expect(result).toBe(`---
 format: "workdown"
 format_version: 1
 type: "WorkItem"
@@ -118,17 +118,19 @@ it.each([
 ] as const)(
   "refuses %s without returning a partial document",
   async (_case, fields, code) => {
-    const response = await call({
-      issue: { ...bug, fields: { ...bug.fields, ...fields } } as typeof epic,
-      params,
-    });
-    expect(response).toMatchObject({ error: { code } });
-    expect(response).not.toHaveProperty("result");
+    const refused = await failure(
+      call({
+        issue: { ...bug, fields: { ...bug.fields, ...fields } } as typeof epic,
+        params,
+      }),
+    );
+    expect(refused).toMatchObject({ kind: "rpc", code });
   },
 );
 
 it("rejects Bug even when the caller uses the Epic export profile", async () => {
-  expect(await call({ issue: bug })).toMatchObject({
+  expect(await failure(call({ issue: bug }))).toMatchObject({
+    kind: "rpc",
     error: { code: -32002, message: "Profile mismatch" },
   });
 });
@@ -139,38 +141,35 @@ it.each([
 ] as const)(
   "keeps Bug out of Exchange when requested with %s",
   async (profile, code) => {
-    const response = await call({
-      method: "exchange.start",
-      issue: bug,
-      params: { ...params, profile, connection: "development-loopback" },
-      route(url) {
-        if (url.pathname.endsWith("/mypermissions"))
-          return Response.json({
-            permissions: { ADMINISTER_PROJECTS: { havePermission: true } },
-          });
-        return undefined;
-      },
-    });
-    expect(response).toMatchObject({ error: { code } });
-    expect(response).not.toHaveProperty("result");
+    const refused = await failure(
+      call({
+        method: "exchange.start",
+        issue: bug,
+        params: { ...params, profile, connection: "development-loopback" },
+        route(url) {
+          if (url.pathname.endsWith("/mypermissions"))
+            return Response.json({
+              permissions: { ADMINISTER_PROJECTS: { havePermission: true } },
+            });
+          return undefined;
+        },
+      }),
+    );
+    expect(refused).toMatchObject({ kind: "rpc", code });
   },
 );
 
 it.each([401, 403, 404])(
   "does not distinguish unreadable from missing Jira work (%s)",
   async (status) => {
-    expect(await call({ status, params })).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      error: {
-        code: -32001,
-        message: "Forbidden",
-        data: {
-          remediation: {
-            action: "check_reference_and_access",
-            message:
-              "Check the local Jira issue reference and your access to it.",
-          },
+    expect((await failure(call({ status, params }))).error).toEqual({
+      code: -32001,
+      message: "Forbidden",
+      data: {
+        remediation: {
+          action: "check_reference_and_access",
+          message:
+            "Check the local Jira issue reference and your access to it.",
         },
       },
     });

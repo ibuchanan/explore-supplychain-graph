@@ -6,7 +6,8 @@ import { createWebDispatcher } from "@forge-ahead/rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { options } from "../../src/rpc";
 import { descriptionText } from "../../src/workdown/workdown-description";
-import { call, cloudId, epic } from "./workdown-export-harness";
+import { authorization } from "../support/installation";
+import { call, cloudId, epic, failure } from "./workdown-export-harness";
 
 const checkReference = {
   remediation: {
@@ -22,51 +23,47 @@ afterEach(() => {
 
 describe("workdown.export", () => {
   it("returns corrective guidance without changing the invalid params envelope", async () => {
-    const response = await call({ params: { issue: "DEMO-42" } });
-    expect(response).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      error: {
-        code: -32602,
-        message: "Invalid params",
-        data: {
-          remediation: {
-            action: "correct_input",
-            message:
-              "Pass a Jira issue key or ID as `issue` and a supported Workdown profile as `profile`.",
-          },
+    const refused = await failure(call({ params: { issue: "DEMO-42" } }));
+    expect(refused.kind).toBe("rpc");
+    expect(refused.error).toEqual({
+      code: -32602,
+      message: "Invalid params",
+      data: {
+        remediation: {
+          action: "correct_input",
+          message:
+            "Pass a Jira issue key or ID as `issue` and a supported Workdown profile as `profile`.",
         },
       },
     });
   });
   it("distinguishes profile mismatch from invalid params without asserting a cause", async () => {
-    const response = await call({
-      params: { issue: "DEMO-42", profile: "jira-bug" },
-    });
-    expect(response).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      error: {
-        code: -32002,
-        message: "Profile mismatch",
-        data: {
-          remediation: {
-            action: "review_profile",
-            message:
-              "The work item did not meet the requested profile's rules. Review the supported Workdown profiles before trying again.",
-          },
+    const refused = await failure(
+      call({
+        params: { issue: "DEMO-42", profile: "jira-bug" },
+      }),
+    );
+    expect(refused.kind).toBe("rpc");
+    expect(refused.error).toEqual({
+      code: -32002,
+      message: "Profile mismatch",
+      data: {
+        remediation: {
+          action: "review_profile",
+          message:
+            "The work item did not meet the requested profile's rules. Review the supported Workdown profiles before trying again.",
         },
       },
     });
   });
   it("escapes literal Markdown in titles", async () => {
-    const response = await call({
+    const exported = await call({
       issue: {
         ...epic,
         fields: { ...epic.fields, summary: "*Literal* <tag>" },
       },
     });
-    expect(response.result).toContain("\n# \\*Literal\\* \\<tag\\>\n");
+    expect(exported).toContain("\n# \\*Literal\\* \\<tag\\>\n");
   });
   it.each([
     ["root content", "unreadable"],
@@ -78,20 +75,19 @@ describe("workdown.export", () => {
     expect(
       descriptionText(description, "https://example.atlassian.net"),
     ).toEqual(err("invalid-description"));
-    const response = await call({
-      issue: {
-        ...epic,
-        fields: {
-          ...epic.fields,
-          description,
+    const refused = await failure(
+      call({
+        issue: {
+          ...epic,
+          fields: {
+            ...epic.fields,
+            description,
+          },
         },
-      },
-    });
-    expect(response).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      error: { code: -32603, message: "Internal error" },
-    });
+      }),
+    );
+    expect(refused.kind).toBe("rpc");
+    expect(refused.error).toEqual({ code: -32603, message: "Internal error" });
   });
   it("returns identical bytes with reordered fields and labels", async () => {
     const a = { ...epic, fields: { ...epic.fields, labels: ["b", "a"] } };
@@ -144,7 +140,7 @@ describe("workdown.export", () => {
       },
       {
         installation: { cloudId, apiBase: "https://api.atlassian.com" },
-        principal: { accountId: "reader", authorization: "Basic dGVzdDpmYWtl" },
+        principal: { accountId: "reader", authorization },
       },
     );
     expect(response).toEqual({
@@ -155,25 +151,30 @@ describe("workdown.export", () => {
   });
   it.each(["", "   "])("rejects a blank issue %j", async (issue) => {
     expect(
-      (await call({ params: { profile: "jira-epic", issue } })).error.code,
+      (await failure(call({ params: { profile: "jira-epic", issue } }))).code,
     ).toBe(-32602);
   });
   it("rejects an unknown profile", async () => {
     expect(
-      (await call({ params: { profile: "unknown", issue: "DEMO-42" } })).error
-        .code,
+      (
+        await failure(
+          call({ params: { profile: "unknown", issue: "DEMO-42" } }),
+        )
+      ).code,
     ).toBe(-32602);
   });
   it.each([403, 404])(
     "does not reveal an unreadable or missing issue (%s)",
     async (status) => {
-      const response = await call({
-        route: (url) =>
-          url.pathname.includes("/issue/")
-            ? new Response("private Jira diagnostics", { status })
-            : undefined,
-      });
-      expect(response.error).toEqual({
+      const refused = await failure(
+        call({
+          route: (url) =>
+            url.pathname.includes("/issue/")
+              ? new Response("private Jira diagnostics", { status })
+              : undefined,
+        }),
+      );
+      expect(refused.error).toEqual({
         code: -32001,
         message: "Forbidden",
         data: {
@@ -184,30 +185,28 @@ describe("workdown.export", () => {
           },
         },
       });
-      expect(response).not.toHaveProperty("result");
     },
   );
   it("rejects a readable issue-secured Epic without disclosing its content", async () => {
     const output = vi.spyOn(console, "info").mockImplementation(() => {});
     try {
-      const response = await call({
-        issue: {
-          ...epic,
-          fields: {
-            ...epic.fields,
-            summary: "private-secured-summary",
-            security: { id: "10001", name: "private-security-level" },
+      const refused = await failure(
+        call({
+          issue: {
+            ...epic,
+            fields: {
+              ...epic.fields,
+              summary: "private-secured-summary",
+              security: { id: "10001", name: "private-security-level" },
+            },
           },
-        },
-      });
-      expect(response).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
-        error: {
-          code: -32005,
-          message: "Issue ineligible",
-          data: checkReference,
-        },
+        }),
+      );
+      expect(refused.kind).toBe("rpc");
+      expect(refused.error).toEqual({
+        code: -32005,
+        message: "Issue ineligible",
+        data: checkReference,
       });
       expect(JSON.stringify(output.mock.calls)).not.toContain("private-");
     } finally {
@@ -217,20 +216,19 @@ describe("workdown.export", () => {
   it.each([undefined, {}, [], "", { id: 12 }, { id: "" }])(
     "fails closed when security is absent or ambiguous (case %#)",
     async (security) => {
-      const response = await call({
-        issue: {
-          ...epic,
-          fields: { ...epic.fields, security },
-        },
-      });
-      expect(response).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
-        error: {
-          code: -32006,
-          message: "Eligibility undetermined",
-          data: checkReference,
-        },
+      const refused = await failure(
+        call({
+          issue: {
+            ...epic,
+            fields: { ...epic.fields, security },
+          },
+        }),
+      );
+      expect(refused.kind).toBe("rpc");
+      expect(refused.error).toEqual({
+        code: -32006,
+        message: "Eligibility undetermined",
+        data: checkReference,
       });
     },
   );
@@ -253,32 +251,35 @@ describe("workdown.export", () => {
   it.each([{}, { simplified: true }, { simplified: "false" }])(
     "does not authorize an unverified project type (case %#)",
     async (project) => {
-      const response = await call({
-        issue: {
-          ...epic,
-          fields: { ...epic.fields, project: { id: "10000", ...project } },
-        },
-      });
-      expect(response.error).toEqual({
+      const refused = await failure(
+        call({
+          issue: {
+            ...epic,
+            fields: { ...epic.fields, project: { id: "10000", ...project } },
+          },
+        }),
+      );
+      expect(refused.error).toEqual({
         code: -32006,
         message: "Eligibility undetermined",
         data: checkReference,
       });
-      expect(response).not.toHaveProperty("result");
     },
   );
   it.each([429, 503, 400])(
     "only suggests retry for a classified transient eligibility read (%s)",
     async (status) => {
       let reads = 0;
-      const response = await call({
-        route: (url) => {
-          if (!url.pathname.includes("/issue/")) return undefined;
-          reads++;
-          return new Response("private-upstream-error", { status });
-        },
-      });
-      expect(response.error).toEqual({
+      const refused = await failure(
+        call({
+          route: (url) => {
+            if (!url.pathname.includes("/issue/")) return undefined;
+            reads++;
+            return new Response("private-upstream-error", { status });
+          },
+        }),
+      );
+      expect(refused.error).toEqual({
         code: -32006,
         message: "Eligibility undetermined",
         data: {
@@ -300,18 +301,20 @@ describe("workdown.export", () => {
   );
   it.each(["transport", "json", "fields"])(
     "fails closed on an invalid eligibility response (%s)",
-    async (failure) => {
-      const response = await call({
-        route: (url) => {
-          if (!url.pathname.includes("/issue/")) return undefined;
-          if (failure === "transport")
-            throw new Error("private-transport-detail");
-          return failure === "json"
-            ? new Response("private-invalid-json")
-            : Response.json({ fields: null });
-        },
-      });
-      expect(response.error).toEqual({
+    async (broken) => {
+      const refused = await failure(
+        call({
+          route: (url) => {
+            if (!url.pathname.includes("/issue/")) return undefined;
+            if (broken === "transport")
+              throw new Error("private-transport-detail");
+            return broken === "json"
+              ? new Response("private-invalid-json")
+              : Response.json({ fields: null });
+          },
+        }),
+      );
+      expect(refused.error).toEqual({
         code: -32006,
         message: "Eligibility undetermined",
         data: checkReference,
@@ -321,26 +324,29 @@ describe("workdown.export", () => {
   it("rejects a readable non-Epic", async () => {
     expect(
       (
-        await call({
-          issue: {
-            ...epic,
-            fields: {
-              ...epic.fields,
-              issuetype: { name: "Task", hierarchyLevel: 0 },
+        await failure(
+          call({
+            issue: {
+              ...epic,
+              fields: {
+                ...epic.fields,
+                issuetype: { name: "Task", hierarchyLevel: 0 },
+              },
             },
-          },
-        })
-      ).error.code,
+          }),
+        )
+      ).code,
     ).toBe(-32002);
   });
   it("rejects missing required source data without returning a document", async () => {
-    const response = await call({
-      issue: {
-        ...epic,
-        fields: { ...epic.fields, summary: "" },
-      },
-    });
-    expect(response.error.code).toBe(-32603);
-    expect(response).not.toHaveProperty("result");
+    const refused = await failure(
+      call({
+        issue: {
+          ...epic,
+          fields: { ...epic.fields, summary: "" },
+        },
+      }),
+    );
+    expect(refused).toMatchObject({ kind: "rpc", code: -32603 });
   });
 });

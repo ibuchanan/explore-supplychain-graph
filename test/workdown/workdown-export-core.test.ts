@@ -4,7 +4,7 @@ import MarkdownIt from "markdown-it";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
 import { validateWorkdown } from "../../src/workdown/workdown-validation";
-import { call, child, epic } from "./workdown-export-harness";
+import { call, child, epic, failure } from "./workdown-export-harness";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -49,56 +49,62 @@ describe("workdown.export", () => {
   });
   it("shares the 60-request invocation budget across metadata and secured-child pages", async () => {
     let pages = 0;
-    const result = await call({
-      route: (url) => {
-        if (url.pathname.endsWith("/field/search")) {
-          const startAt = Number(url.searchParams.get("startAt"));
-          return Response.json({
-            startAt,
-            total: 20,
-            isLast: startAt === 19,
-            values: [{ id: `field_${startAt}`, stableId: `field:${startAt}` }],
-          });
-        }
-        if (url.pathname.endsWith("/search/jql")) {
-          pages++;
-          return Response.json({
-            isLast: pages === 100,
-            ...(pages < 100 ? { nextPageToken: `page-${pages}` } : {}),
-            issues: [{ fields: { security: { id: "7" } } }],
-          });
-        }
-        return undefined;
-      },
-    });
-    expect(result).toMatchObject({ error: { code: -32007 } });
-    expect(result).not.toHaveProperty("result");
+    const refused = await failure(
+      call({
+        route: (url) => {
+          if (url.pathname.endsWith("/field/search")) {
+            const startAt = Number(url.searchParams.get("startAt"));
+            return Response.json({
+              startAt,
+              total: 20,
+              isLast: startAt === 19,
+              values: [
+                { id: `field_${startAt}`, stableId: `field:${startAt}` },
+              ],
+            });
+          }
+          if (url.pathname.endsWith("/search/jql")) {
+            pages++;
+            return Response.json({
+              isLast: pages === 100,
+              ...(pages < 100 ? { nextPageToken: `page-${pages}` } : {}),
+              issues: [{ fields: { security: { id: "7" } } }],
+            });
+          }
+          return undefined;
+        },
+      }),
+    );
+    expect(refused).toMatchObject({ kind: "rpc", code: -32007 });
     // 2 admission + 1 Subject + 20 catalog + 1 server + 36 child requests.
     expect(pages).toBe(36);
-    expect(await call()).toHaveProperty("result");
+    expect(typeof (await call())).toBe("string");
   });
 
   it("stops metadata pagination at 35 seconds including admission time", async () => {
     vi.useFakeTimers();
     let pages = 0;
-    const result = await call({
-      route: (url) => {
-        if (url.pathname.endsWith("/myself")) vi.advanceTimersByTime(7_000);
-        if (url.pathname.endsWith("/field/search")) {
-          const startAt = pages++;
-          vi.advanceTimersByTime(7_000);
-          return Response.json({
-            startAt,
-            total: 10,
-            isLast: startAt === 9,
-            values: [{ id: `field_${startAt}`, stableId: `field:${startAt}` }],
-          });
-        }
-        return undefined;
-      },
-    });
-    expect(result).toMatchObject({ error: { code: -32004 } });
-    expect(result).not.toHaveProperty("result");
+    const refused = await failure(
+      call({
+        route: (url) => {
+          if (url.pathname.endsWith("/myself")) vi.advanceTimersByTime(7_000);
+          if (url.pathname.endsWith("/field/search")) {
+            const startAt = pages++;
+            vi.advanceTimersByTime(7_000);
+            return Response.json({
+              startAt,
+              total: 10,
+              isLast: startAt === 9,
+              values: [
+                { id: `field_${startAt}`, stableId: `field:${startAt}` },
+              ],
+            });
+          }
+          return undefined;
+        },
+      }),
+    );
+    expect(refused).toMatchObject({ kind: "rpc", code: -32004 });
     expect(pages).toBe(4);
   });
 
@@ -126,49 +132,50 @@ describe("workdown.export", () => {
       },
     });
     await reading;
-    const observed = pending.then((result) => ({ result }));
+    const observed = failure(pending);
     await vi.advanceTimersByTimeAsync(2_000);
     expect(signal?.aborted).toBe(true);
-    expect(await observed).toMatchObject({
-      result: { error: { code: -32007 } },
-    });
+    expect(await observed).toMatchObject({ kind: "rpc", code: -32007 });
   });
 
   it("rejects a document whose rendering crosses the invocation deadline", async () => {
     vi.useFakeTimers();
-    const result = await call({
-      route: (url) => {
-        if (!url.pathname.endsWith("/search/jql")) return;
-        const response = Response.json({ isLast: true, issues: [] });
-        const json = response.json.bind(response);
-        Object.defineProperty(response, "json", {
-          value: async () => {
-            const page = await json();
-            Object.defineProperty(page, "issues", {
-              get() {
-                vi.advanceTimersByTime(20_000);
-                return [];
-              },
-            });
-            return page;
-          },
-        });
-        return response;
-      },
-    });
-    expect(result).toMatchObject({ error: { code: -32007 } });
-    expect(result).not.toHaveProperty("result");
+    const refused = await failure(
+      call({
+        route: (url) => {
+          if (!url.pathname.endsWith("/search/jql")) return;
+          const response = Response.json({ isLast: true, issues: [] });
+          const json = response.json.bind(response);
+          Object.defineProperty(response, "json", {
+            value: async () => {
+              const page = await json();
+              Object.defineProperty(page, "issues", {
+                get() {
+                  vi.advanceTimersByTime(20_000);
+                  return [];
+                },
+              });
+              return page;
+            },
+          });
+          return response;
+        },
+      }),
+    );
+    expect(refused).toMatchObject({ kind: "rpc", code: -32007 });
   });
 
   it("reports unreadable site metadata without returning a partial document", async () => {
-    const result = await call({
-      route: (url) => {
-        if (url.pathname.endsWith("/serverInfo"))
-          throw new Error("Jira deadline exhausted");
-        return undefined;
-      },
-    });
-    expect(result).toMatchObject({ error: { code: -32004 } });
+    const refused = await failure(
+      call({
+        route: (url) => {
+          if (url.pathname.endsWith("/serverInfo"))
+            throw new Error("Jira deadline exhausted");
+          return undefined;
+        },
+      }),
+    );
+    expect(refused).toMatchObject({ kind: "rpc", code: -32004 });
   });
   it("enforces the canonical UTF-8 byte boundary without returning a partial document", async () => {
     const description = (text: string) => ({
@@ -176,14 +183,12 @@ describe("workdown.export", () => {
       version: 1,
       content: [{ type: "paragraph", content: [{ type: "text", text }] }],
     });
-    const baseline = (
-      await call({
-        issue: {
-          ...epic,
-          fields: { ...epic.fields, description: description("é") },
-        },
-      })
-    ).result as string;
+    const baseline = await call({
+      issue: {
+        ...epic,
+        fields: { ...epic.fields, description: description("é") },
+      },
+    });
     const padding = 262144 - Buffer.byteLength(baseline, "utf8");
     const atLimit = await call({
       issue: {
@@ -194,19 +199,19 @@ describe("workdown.export", () => {
         },
       },
     });
-    expect(atLimit.error).toBeUndefined();
-    expect(Buffer.byteLength(atLimit.result, "utf8")).toBe(262144);
-    expect(validateWorkdown(atLimit.result)).toBe(true);
-    const overLimit = await call({
-      issue: {
-        ...epic,
-        fields: {
-          ...epic.fields,
-          description: description(`é${"a".repeat(padding)}b`),
+    expect(Buffer.byteLength(atLimit, "utf8")).toBe(262144);
+    expect(validateWorkdown(atLimit)).toBe(true);
+    const overLimit = await failure(
+      call({
+        issue: {
+          ...epic,
+          fields: {
+            ...epic.fields,
+            description: description(`é${"a".repeat(padding)}b`),
+          },
         },
-      },
-    });
-    expect(overLimit).not.toHaveProperty("result");
+      }),
+    );
     expect(overLimit.error).toEqual({
       code: -32008,
       message: "Document too large",
@@ -219,14 +224,15 @@ describe("workdown.export", () => {
   ])(
     "never returns a successful invalid candidate for required values %j",
     async (fields) => {
-      const response = await call({
-        issue: {
-          ...epic,
-          fields: { ...epic.fields, ...fields },
-        },
-      });
-      expect(response).not.toHaveProperty("result");
-      expect(response.error).toEqual({
+      const refused = await failure(
+        call({
+          issue: {
+            ...epic,
+            fields: { ...epic.fields, ...fields },
+          },
+        }),
+      );
+      expect(refused.error).toEqual({
         code: -32603,
         message: "Internal error",
       });
@@ -263,7 +269,7 @@ describe("workdown.export", () => {
         description,
         fakeChildren,
         async (title, text, issues) => {
-          const response = await call({
+          const document = await call({
             issue: {
               ...epic,
               fields: {
@@ -283,8 +289,6 @@ describe("workdown.export", () => {
                 ? Response.json({ issues, isLast: true })
                 : undefined,
           });
-          expect(response.error).toBeUndefined();
-          const document: string = response.result;
           expect(validateWorkdown(document)).toBe(true);
           const end = document.indexOf("\n---\n", 4);
           const metadata = parse(document.slice(4, end));
@@ -355,16 +359,14 @@ describe("workdown.export", () => {
     );
   });
   it("validates standalone parent records and rejects identity or Children table mismatches", async () => {
-    const response = await call({
+    const exported = await call({
       route: (url) =>
         url.pathname.endsWith("/search/jql")
           ? Response.json({ isLast: true, issues: [child] })
           : undefined,
     });
-    const metadata = parse(response.result.split("---\n")[1]);
-    const body = response.result.slice(
-      response.result.indexOf("\n---\n", 4) + 5,
-    );
+    const metadata = parse(exported.split("---\n")[1] ?? "");
+    const body = exported.slice(exported.indexOf("\n---\n", 4) + 5);
     const document = (data: unknown, content = body) =>
       `---\n${stringify(data, { defaultStringType: "QUOTE_DOUBLE", defaultKeyType: "PLAIN" })}---\n${content}`;
     expect(validateWorkdown(document(metadata))).toBe(true);

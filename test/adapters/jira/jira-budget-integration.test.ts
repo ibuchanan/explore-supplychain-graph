@@ -173,35 +173,27 @@ vi.mock("../../../src/adapters/twg/graph", () => ({
 }));
 
 import type { AsyncEvent } from "@forge/events";
-import { runSync } from "../../../src/index";
 import { onJiraChange } from "../../../src/adapters/jira/jira-trigger";
 import { handler as logsHandler } from "../../../src/logging/log-resolver";
 import { onRetry } from "../../../src/retry-trigger";
 import { outputValidators } from "../../../src/rpc/generated/validators.js";
+import {
+  cloudId,
+  failure,
+  forgeContext,
+  harness,
+} from "../../support/installation";
 
-const cloudId = "00000000-0000-4000-8000-000000000001";
-const context = { installContext: `ari:cloud:jira::site/${cloudId}` };
+const context = forgeContext();
 const document = `ari:cloud:jira:${cloudId}:issue/10042`;
 const params = {
   connection: "development-loopback",
   profile: "jira-epic",
   issue: "10042",
 };
-async function rpc(method: string, input: object = params) {
-  const response = await runSync(
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": ["application/json"],
-        Authorization: ["Basic ZmFrZQ=="],
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: input }),
-    },
-    context,
-  );
-  expect(response.statusCode).toBe(200);
-  return JSON.parse(response.body);
-}
+const webtrigger = harness();
+const rpc = (method: string, input: Record<string, unknown> = params) =>
+  webtrigger.call(method, input);
 beforeEach(() => {
   vi.useFakeTimers();
   state.records.clear();
@@ -280,17 +272,9 @@ it("returns HTTP 503 after a stalled authentication request reaches 10 seconds",
     signal = init.signal ?? undefined;
     return new Promise<Response>(() => {});
   });
-  const response = runSync(
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": ["application/json"],
-        Authorization: ["Basic ZmFrZQ=="],
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "rpc.discover" }),
-    },
-    context,
-  );
+  const response = webtrigger.request({
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "rpc.discover" }),
+  });
   await vi.advanceTimersByTimeAsync(10_000);
   expect((await response).statusCode).toBe(503);
   expect(signal?.aborted).toBe(true);
@@ -314,10 +298,7 @@ it("does not issue Jira reads after retry registration lookup consumes 35 second
 });
 
 it("preserves source and destination state when an authenticated refresh exhausts its deadline", async () => {
-  expect(await rpc("exchange.start")).toHaveProperty(
-    "result.updateSequenceNumber",
-    1,
-  );
+  expect(await rpc("exchange.start")).toHaveProperty("updateSequenceNumber", 1);
   const read = { connection: params.connection, document };
   const previous = await Promise.all([
     rpc("document.get", read),
@@ -325,8 +306,9 @@ it("preserves source and destination state when an authenticated refresh exhaust
     rpc("exchange.status", read),
   ]);
   state.elapsed = 7_000;
-  expect(await rpc("exchange.start")).toMatchObject({
-    error: { code: -32004 },
+  expect(await failure(rpc("exchange.start"))).toMatchObject({
+    kind: "rpc",
+    code: -32004,
   });
   state.elapsed = 0;
   expect(
@@ -342,12 +324,9 @@ it("preserves source and destination state when an authenticated refresh exhaust
 it("delivers an Exchange retry from the RPC queue to the Forge consumer", async () => {
   state.failNextIngestion = true;
   const read = { connection: params.connection, document };
-  expect(await rpc("exchange.start")).toHaveProperty(
-    "result.updateSequenceNumber",
-    1,
-  );
+  expect(await rpc("exchange.start")).toHaveProperty("updateSequenceNumber", 1);
   expect(await rpc("publication.status", read)).toMatchObject({
-    result: { ingestion: { state: "retrying", attempts: 1 } },
+    ingestion: { state: "retrying", attempts: 1 },
   });
   expect(state.enqueue).toHaveBeenCalledOnce();
   const queued = state.enqueue.mock.calls[0]?.[0];
@@ -365,12 +344,10 @@ it("delivers an Exchange retry from the RPC queue to the Forge consumer", async 
   );
 
   expect(await rpc("publication.status", read)).toMatchObject({
-    result: {
-      ingestion: {
-        state: "succeeded",
-        attempts: 2,
-        lastSuccessfulSequence: 1,
-      },
+    ingestion: {
+      state: "succeeded",
+      attempts: 2,
+      lastSuccessfulSequence: 1,
     },
   });
   expect(state.ingestions).toBe(2);
@@ -378,10 +355,7 @@ it("delivers an Exchange retry from the RPC queue to the Forge consumer", async 
 });
 
 it("uses the 15-second product-event deadline and preserves the last Publication", async () => {
-  expect(await rpc("exchange.start")).toHaveProperty(
-    "result.updateSequenceNumber",
-    1,
-  );
+  expect(await rpc("exchange.start")).toHaveProperty("updateSequenceNumber", 1);
   const read = { connection: params.connection, document };
   const previousDocument = await rpc("document.get", read);
   const previousPublication = await rpc("publication.status", read);
@@ -643,10 +617,7 @@ it("recovers queued work when Operational storage is unavailable", async () => {
 });
 
 it("publishes a changed Subject after the queued recovery of a temporary Jira read failure", async () => {
-  expect(await rpc("exchange.start")).toHaveProperty(
-    "result.updateSequenceNumber",
-    1,
-  );
+  expect(await rpc("exchange.start")).toHaveProperty("updateSequenceNumber", 1);
   state.summary = "Edited subject";
   state.subjectStatus = 503;
   await onJiraChange(changeEvent, context);
@@ -656,7 +627,7 @@ it("publishes a changed Subject after the queued recovery of a temporary Jira re
   await onRetry(queuedRefresh(), context);
   expect(
     await rpc("document.get", { connection: params.connection, document }),
-  ).toHaveProperty("result.updateSequenceNumber", 2);
+  ).toHaveProperty("updateSequenceNumber", 2);
   expect(state.ingestions).toBe(2);
   expect(state.enqueue).toHaveBeenCalledOnce();
 });

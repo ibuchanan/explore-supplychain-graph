@@ -45,18 +45,7 @@ vi.mock("@forge/kvs", () => ({
 
 import { runAsync, runSync } from "../../src/index";
 import { audit } from "../../src/logging/audit";
-
-const forgeContext = {
-  installContext: "ari:cloud:jira::site/00000000-0000-4000-8000-000000000001",
-};
-const request = (method = "rpc.discover") => ({
-  method: "POST",
-  headers: {
-    "Content-Type": ["application/json"],
-    Authorization: ["Basic dGVzdDpmYWtl"],
-  },
-  body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params: {} }),
-});
+import { authorization, failure, harness } from "../support/installation";
 
 it.each([runSync, runAsync])(
   "persists verified authentication through the production webtrigger",
@@ -72,9 +61,9 @@ it.each([runSync, runAsync])(
           : { permissions: { ADMINISTER: { havePermission: true } } },
       ),
     );
-    const response = await handler(request(), forgeContext);
-    expect(response.statusCode).toBe(200);
-    expect(JSON.parse(response.body).result.openrpc).toBeDefined();
+    expect(await harness(handler).call("rpc.discover", {})).toHaveProperty(
+      "openrpc",
+    );
     expect(
       [...state.records.values()].map(
         ({ value }) => (value as { event: unknown }).event,
@@ -163,14 +152,14 @@ it("fails closed before a critical handler when durable audit is unavailable or 
       kind: "authenticated" as const,
       principal: {
         accountId: "verified-human",
-        authorization: "Basic dGVzdDpmYWtl",
+        authorization,
       },
     }),
     context: (installation, principal) => ({ installation, principal }),
     audit,
   });
-  const success = await critical(request("document.get"), forgeContext);
-  expect(JSON.parse(success.body).result).toEqual({});
+  const rpc = harness(critical);
+  expect(await rpc.call("document.get", {})).toEqual({});
   expect(handler).toHaveBeenCalledOnce();
   expect(
     [...state.records.values()].map(
@@ -184,16 +173,17 @@ it("fails closed before a critical handler when durable audit is unavailable or 
   ]);
   handler.mockClear();
   state.fail = true;
-  const unavailable = await critical(request("document.get"), forgeContext);
-  expect(JSON.parse(unavailable.body).error.code).toBe(-32603);
+  expect(await failure(rpc.call("document.get", {}))).toMatchObject({
+    kind: "rpc",
+    code: -32603,
+  });
   expect(handler).not.toHaveBeenCalled();
   state.fail = false;
   vi.useFakeTimers();
   state.pending = new Promise(() => {});
-  const stalled = critical(request("document.get"), forgeContext);
+  const stalled = failure(rpc.call("document.get", {}));
   await vi.runAllTimersAsync();
-  const timedOut = await stalled;
-  expect(JSON.parse(timedOut.body).error.code).toBe(-32603);
+  expect(await stalled).toMatchObject({ kind: "rpc", code: -32603 });
   expect(handler).not.toHaveBeenCalled();
 });
 
@@ -210,8 +200,7 @@ it("keeps standard methods available when the store is unavailable", async () =>
         : { permissions: { ADMINISTER: { havePermission: true } } },
     ),
   );
-  const response = await runSync(request(), forgeContext);
-  expect(JSON.parse(response.body).result.openrpc).toBeDefined();
+  expect(await harness().call("rpc.discover", {})).toHaveProperty("openrpc");
   await expect(audit.publish(event)).rejects.toThrow();
 });
 
@@ -237,7 +226,7 @@ it("supplies runtime installation/environment identity and only verified human I
   expect(
     audit.accountId?.({
       accountId: "verified-human",
-      authorization: "Basic dGVzdDpmYWtl",
+      authorization,
     }),
   ).toBe("verified-human");
   expect(
@@ -259,9 +248,11 @@ it("confirms a committed write after lost acknowledgment but refuses unavailable
 });
 
 it("stores bounded rejection reasons without a fabricated human or unknown method", async () => {
-  const missing = request();
-  delete (missing.headers as Record<string, string[]>)["Authorization"];
-  expect((await runSync(missing, forgeContext)).statusCode).toBe(401);
+  const missing = await harness().request({
+    headers: { "Content-Type": ["application/json"] },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "rpc.discover" }),
+  });
+  expect(missing.statusCode).toBe(401);
   expect(
     [...state.records.values()].map(
       ({ value }) => (value as { event: unknown }).event,
@@ -286,11 +277,9 @@ it("stores bounded rejection reasons without a fabricated human or unknown metho
         : { permissions: { ADMINISTER: { havePermission: true } } },
     ),
   );
-  const response = await runSync(
-    request("private-unknown-method"),
-    forgeContext,
-  );
-  expect(JSON.parse(response.body).error.code).toBe(-32601);
+  expect(
+    await failure(harness().call("private-unknown-method", {})),
+  ).toMatchObject({ kind: "rpc", code: -32601 });
   expect(state.records.size).toBe(2);
   expect(JSON.stringify([...state.records.values()])).not.toContain(
     "private-unknown-method",
@@ -309,9 +298,10 @@ it("audits a non-admin request for an admin-only Command as an authorization den
         : { permissions: { ADMINISTER: { havePermission: false } } },
     ),
   );
-  const response = await runSync(request("webhooks.get"), forgeContext);
-  expect(response.statusCode).toBe(200);
-  expect(JSON.parse(response.body).error.code).toBe(-32001);
+  expect(await failure(harness().call("webhooks.get", {}))).toMatchObject({
+    kind: "rpc",
+    code: -32001,
+  });
   expect(
     [...state.records.values()].map(
       ({ value }) =>

@@ -9,13 +9,9 @@ const list = vi.hoisted(() => vi.fn());
 vi.mock("../../src/logging/logs", () => ({ listLogs: list }));
 
 import { handler } from "../../src/logging/log-resolver";
+import { cloudId, forgeContext } from "../support/installation";
 
-const cloudId = "00000000-0000-4000-8000-000000000001";
-const context = {
-  accountId: "admin",
-  cloudId,
-  installContext: `ari:cloud:jira::site/${cloudId}`,
-};
+const context = { accountId: "admin", cloudId, ...forgeContext() };
 const invoke = (payload: unknown, trusted = context) =>
   handler(
     { call: { functionKey: "logs.list", payload }, context: trusted },

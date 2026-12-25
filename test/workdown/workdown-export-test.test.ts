@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { call, cloudId, epic } from "./workdown-export-harness";
+import { call, cloudId, epic, failure } from "./workdown-export-harness";
 
 const env = "WORKDOWN_XRAY_TEST_TYPE_IDS";
 const typeId = "10420";
@@ -36,7 +36,7 @@ afterEach(() => {
 it("exports only approved Test fields without a type pin or related reads", async () => {
   vi.stubEnv(env, undefined);
   const reads: string[] = [];
-  const response = await call({
+  const result = await call({
     issue: testIssue,
     params,
     route(url): undefined {
@@ -57,7 +57,7 @@ it("exports only approved Test fields without a type pin or related reads", asyn
       }
     },
   });
-  expect(response.result).toBe(`---
+  expect(result).toBe(`---
 format: "workdown"
 format_version: 1
 type: "WorkItem"
@@ -91,12 +91,13 @@ Check guest checkout.
 
 it("refuses an indeterminate source identity without a partial document", async () => {
   vi.stubEnv(env, JSON.stringify({ [cloudId]: typeId }));
-  const response = await call({
-    issue: { ...testIssue, id: 10042 } as unknown as typeof epic,
-    params,
-  });
-  expect(response).toHaveProperty("error");
-  expect(response).not.toHaveProperty("result");
+  const refused = await failure(
+    call({
+      issue: { ...testIssue, id: 10042 } as unknown as typeof epic,
+      params,
+    }),
+  );
+  expect(refused.kind).toBe("rpc");
 });
 
 it("exports a same-named type with a different ID even if a legacy pin remains", async () => {
@@ -108,8 +109,7 @@ it("exports a same-named type with a different ID even if a legacy pin remains",
       issuetype: { ...testIssue.fields.issuetype, id: "10421" },
     },
   };
-  const response = await call({ issue, params });
-  expect(response.result).toContain('work_type: "Test"');
+  expect(await call({ issue, params })).toContain('work_type: "Test"');
 });
 
 it.each([
@@ -139,31 +139,32 @@ it.each([
   ["an incomplete field read", { description: undefined }, -32004],
 ] as const)("refuses %s without disclosure", async (_case, fields, code) => {
   vi.stubEnv(env, JSON.stringify({ [cloudId]: typeId }));
-  const response = await call({
-    issue: { ...testIssue, fields: { ...testIssue.fields, ...fields } },
-    params,
-  });
-  expect(response).toMatchObject({ error: { code } });
-  expect(response).not.toHaveProperty("result");
+  const refused = await failure(
+    call({
+      issue: { ...testIssue, fields: { ...testIssue.fields, ...fields } },
+      params,
+    }),
+  );
+  expect(refused).toMatchObject({ kind: "rpc", code });
 });
 
 it.each([401, 403, 404])(
   "refuses unavailable work identically (%s)",
   async (status) => {
     vi.stubEnv(env, JSON.stringify({ [cloudId]: typeId }));
-    expect(await call({ status, params })).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      error: expect.objectContaining({ code: -32001, message: "Forbidden" }),
+    expect(await failure(call({ status, params }))).toMatchObject({
+      kind: "rpc",
+      error: { code: -32001, message: "Forbidden" },
     });
   },
 );
 
 it("does not extend Exchange eligibility to the Test profile", async () => {
-  const response = await call({
-    method: "exchange.start",
-    params: { ...params, connection: "development-loopback" },
-  });
-  expect(response).toMatchObject({ error: { code: -32602 } });
-  expect(response).not.toHaveProperty("result");
+  const refused = await failure(
+    call({
+      method: "exchange.start",
+      params: { ...params, connection: "development-loopback" },
+    }),
+  );
+  expect(refused).toMatchObject({ kind: "rpc", code: -32602 });
 });

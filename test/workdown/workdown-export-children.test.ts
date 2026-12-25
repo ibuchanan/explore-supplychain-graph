@@ -3,7 +3,7 @@ import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import { validateWorkdown } from "../../src/workdown/workdown-validation";
-import { call, child, cloudId, epic } from "./workdown-export-harness";
+import { call, child, cloudId, epic, failure } from "./workdown-export-harness";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -69,10 +69,9 @@ describe("workdown.export", () => {
       ),
   );
 
-  async function requestExportPages(pages: unknown[][]) {
-    const tokens: (string | null)[] = [];
-    const response = await call({
-      route: (url) => {
+  function routePages(pages: unknown[][], tokens: (string | null)[]) {
+    return {
+      route: (url: URL) => {
         if (!url.pathname.endsWith("/search/jql")) return undefined;
         expect(url.searchParams.get("jql")).toBe("parent = 10042");
         expect(url.searchParams.get("failFast")).toBe("true");
@@ -92,14 +91,19 @@ describe("workdown.export", () => {
             : {}),
         });
       },
-    });
-    return { response, tokens };
+    };
   }
 
   async function exportPages(pages: unknown[][]) {
-    const { response, tokens } = await requestExportPages(pages);
-    expect(response.error).toBeUndefined();
-    return { ...response, tokens };
+    const tokens: (string | null)[] = [];
+    const workdown = await call(routePages(pages, tokens));
+    return { workdown, tokens };
+  }
+
+  async function refusePages(pages: unknown[][]) {
+    const tokens: (string | null)[] = [];
+    const refused = await failure(call(routePages(pages, tokens)));
+    return { refused, tokens };
   }
 
   it("caps eligible children across pages without counting excluded children or leaking content", async () => {
@@ -117,24 +121,28 @@ describe("workdown.export", () => {
       children.slice(0, 50),
       [secured, ...children.slice(50, 100)],
     ]);
-    expect(atLimit.result).toBe(baseline.result);
-    expect(validateWorkdown(atLimit.result)).toBe(true);
+    expect(atLimit.workdown).toBe(baseline.workdown);
+    expect(validateWorkdown(atLimit.workdown)).toBe(true);
     const logs = vi.spyOn(console, "info").mockImplementation(() => {});
     try {
-      const response = await call({
-        route: (url) => {
-          if (!url.pathname.endsWith("/search/jql")) return undefined;
-          return url.searchParams.has("nextPageToken")
-            ? Response.json({ issues: [secured, children[100]], isLast: true })
-            : Response.json({
-                issues: children.slice(0, 100),
-                isLast: false,
-                nextPageToken: "next",
-              });
-        },
-      });
-      expect(response).not.toHaveProperty("result");
-      expect(response.error).toEqual({
+      const refused = await failure(
+        call({
+          route: (url) => {
+            if (!url.pathname.endsWith("/search/jql")) return undefined;
+            return url.searchParams.has("nextPageToken")
+              ? Response.json({
+                  issues: [secured, children[100]],
+                  isLast: true,
+                })
+              : Response.json({
+                  issues: children.slice(0, 100),
+                  isLast: false,
+                  nextPageToken: "next",
+                });
+          },
+        }),
+      );
+      expect(refused.error).toEqual({
         code: -32009,
         message: "Too many children",
       });
@@ -174,8 +182,8 @@ describe("workdown.export", () => {
                 },
               });
             }
-            const result = await exportPages(mixed);
-            expect(result.result).toBe(baseline.result);
+            const filtered = await exportPages(mixed);
+            expect(filtered.workdown).toBe(baseline.workdown);
             expect(JSON.stringify(logs.mock.calls)).not.toContain("PRIVATE-");
           } finally {
             logs.mockRestore();
@@ -189,12 +197,12 @@ describe("workdown.export", () => {
       fc.asyncProperty(childPages, async ({ issues, pages }) => {
         const baseline = await exportPages([issues]);
         const paged = await exportPages(pages);
-        expect(paged.result).toBe(baseline.result);
+        expect(paged.workdown).toBe(baseline.workdown);
         expect(paged.tokens).toEqual([
           null,
           ...pages.slice(1).map((_, index) => `page-${index + 1}`),
         ]);
-        const metadata = parse(paged.result.split("---\n")[1]);
+        const metadata = parse(paged.workdown.split("---\n")[1] ?? "");
         const ids = issues.map((issue) => issue.id).sort();
         expect(
           (metadata.children ?? []).map(
@@ -210,19 +218,18 @@ describe("workdown.export", () => {
             }),
           ),
         );
-        expect(validateWorkdown(paged.result)).toBe(true);
+        expect(validateWorkdown(paged.workdown)).toBe(true);
       }),
     );
   });
   it("exports one direct child with matching sources and an escaped Children table", async () => {
-    const response = await call({
+    const result = await call({
       route: (url) =>
         url.pathname.endsWith("/search/jql")
           ? Response.json({ isLast: true, issues: [child] })
           : undefined,
     });
-    expect(response.error).toBeUndefined();
-    const metadata = parse(response.result.split("---\n")[1]);
+    const metadata = parse(result.split("---\n")[1] ?? "");
     expect(metadata.children).toEqual([
       {
         source_id: `ari:cloud:jira:${cloudId}:issue/10043`,
@@ -238,10 +245,10 @@ describe("workdown.export", () => {
       resource: "https://source.example.com/browse/DEMO-43",
       title: "Define availability response",
     });
-    expect(response.result).toContain(
+    expect(result).toContain(
       "\n## Children\n\n| Work item | Type | Status | Resolution |\n| --- | --- | --- | --- |\n| [DEMO\\-43: Define availability response](https://source.example.com/browse/DEMO-43) | Story | — | — |\n",
     );
-    expect(validateWorkdown(response.result)).toBe(true);
+    expect(validateWorkdown(result)).toBe(true);
   });
   it("reads every page as the caller and sorts completed children by lexical native ID", async () => {
     const first = {
@@ -270,8 +277,8 @@ describe("workdown.export", () => {
       ],
     ]);
     expect(paged.tokens).toEqual([null, "page-1"]);
-    expect(paged.result).toBe(unpaged.result);
-    const metadata = parse(paged.result.split("---\n")[1]);
+    expect(paged.workdown).toBe(unpaged.workdown);
+    const metadata = parse(paged.workdown.split("---\n")[1] ?? "");
     expect(metadata.children.map((item: { key: string }) => item.key)).toEqual([
       "DEMO-10",
       "DEMO-9",
@@ -281,9 +288,9 @@ describe("workdown.export", () => {
       category: "done",
     });
     expect(metadata.children[1].resolution).toBe("Fixed");
-    expect(paged.result).not.toContain("private-");
-    expect(paged.result).toContain("Pipe \\| \\<text\\>");
-    expect(validateWorkdown(paged.result)).toBe(true);
+    expect(paged.workdown).not.toContain("private-");
+    expect(paged.workdown).toContain("Pipe \\| \\<text\\>");
+    expect(validateWorkdown(paged.workdown)).toBe(true);
   });
   const unreadableChildren = expect.objectContaining({
     code: -32007,
@@ -295,21 +302,23 @@ describe("workdown.export", () => {
 
     async function expectFailedPage(validPages: number, fail: () => Response) {
       const tokens: (string | null)[] = [];
-      const response = await call({
-        route: (url) => {
-          if (!url.pathname.endsWith("/search/jql")) return undefined;
-          const index = tokens.length;
-          tokens.push(url.searchParams.get("nextPageToken"));
-          if (index === validPages) return fail();
-          if (index > validPages)
-            throw new Error("Unexpected request after failed child page");
-          return Response.json({
-            issues: index === 0 ? [child] : [],
-            isLast: false,
-            nextPageToken: `page-${index + 1}`,
-          });
-        },
-      });
+      const refused = await failure(
+        call({
+          route: (url) => {
+            if (!url.pathname.endsWith("/search/jql")) return undefined;
+            const index = tokens.length;
+            tokens.push(url.searchParams.get("nextPageToken"));
+            if (index === validPages) return fail();
+            if (index > validPages)
+              throw new Error("Unexpected request after failed child page");
+            return Response.json({
+              issues: index === 0 ? [child] : [],
+              isLast: false,
+              nextPageToken: `page-${index + 1}`,
+            });
+          },
+        }),
+      );
       expect(tokens).toEqual([
         null,
         ...Array.from(
@@ -317,12 +326,8 @@ describe("workdown.export", () => {
           (_, index) => `page-${index + 1}`,
         ),
       ]);
-      expect(response).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
-        error: unreadableChildren,
-      });
-      expect(JSON.stringify(response)).not.toContain("private-");
+      expect(refused).toMatchObject({ kind: "rpc", error: unreadableChildren });
+      expect(JSON.stringify(refused)).not.toContain("private-");
     }
 
     it.each([
@@ -421,7 +426,7 @@ describe("workdown.export", () => {
   it("silently excludes secured children without exposing their data or counts", async () => {
     const logs = vi.spyOn(console, "info").mockImplementation(() => {});
     try {
-      const response = await call({
+      const result = await call({
         route: (url) =>
           url.pathname.endsWith("/search/jql")
             ? Response.json({
@@ -440,8 +445,7 @@ describe("workdown.export", () => {
               })
             : undefined,
       });
-      expect(response.error).toBeUndefined();
-      expect(response.result).toBe(
+      expect(result).toBe(
         readFileSync(
           new URL(
             "../fixtures/workdown-export/epic-empty-description.workdown",
@@ -471,20 +475,20 @@ describe("workdown.export", () => {
   ])(
     "fails closed on an indeterminate or invalid child (case %#)",
     async (fields) => {
-      const response = await call({
-        route: (url) =>
-          url.pathname.endsWith("/search/jql")
-            ? Response.json({
-                isLast: true,
-                issues: [{ ...child, fields: { ...child.fields, ...fields } }],
-              })
-            : undefined,
-      });
-      expect(response).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
-        error: unreadableChildren,
-      });
+      const refused = await failure(
+        call({
+          route: (url) =>
+            url.pathname.endsWith("/search/jql")
+              ? Response.json({
+                  isLast: true,
+                  issues: [
+                    { ...child, fields: { ...child.fields, ...fields } },
+                  ],
+                })
+              : undefined,
+        }),
+      );
+      expect(refused).toMatchObject({ kind: "rpc", error: unreadableChildren });
     },
   );
   it.each([
@@ -494,17 +498,15 @@ describe("workdown.export", () => {
   ])(
     "rejects duplicate, primary-equal or invalid child identities (case %#)",
     async (...issues) => {
-      const response = await call({
-        route: (url) =>
-          url.pathname.endsWith("/search/jql")
-            ? Response.json({ isLast: true, issues })
-            : undefined,
-      });
-      expect(response).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
-        error: unreadableChildren,
-      });
+      const refused = await failure(
+        call({
+          route: (url) =>
+            url.pathname.endsWith("/search/jql")
+              ? Response.json({ isLast: true, issues })
+              : undefined,
+        }),
+      );
+      expect(refused).toMatchObject({ kind: "rpc", error: unreadableChildren });
     },
   );
   it("rejects eligible identity conflicts across pages but ignores secured rows with the same IDs", async () => {
@@ -516,14 +518,13 @@ describe("workdown.export", () => {
         const firstPage = [selected, ...(prefix[0] ?? [])];
         const beforeConflict = [firstPage, ...prefix.slice(1)];
         const conflict = { ...selected, key: `OTHER-${selected.id}` };
-        const { response, tokens } = await requestExportPages([
+        const { refused, tokens } = await refusePages([
           ...beforeConflict,
           [conflict],
           [],
         ]);
-        expect(response).toEqual({
-          jsonrpc: "2.0",
-          id: 1,
+        expect(refused).toMatchObject({
+          kind: "rpc",
           error: unreadableChildren,
         });
         expect(tokens).toHaveLength(beforeConflict.length + 1);
@@ -531,7 +532,7 @@ describe("workdown.export", () => {
         const secured = { ...conflict, fields: { security: { id: "1" } } };
         const baseline = await exportPages(beforeConflict);
         const filtered = await exportPages([...beforeConflict, [secured], []]);
-        expect(filtered.result).toBe(baseline.result);
+        expect(filtered.workdown).toBe(baseline.workdown);
         expect(filtered.tokens).toHaveLength(beforeConflict.length + 2);
       }),
     );
@@ -546,36 +547,36 @@ describe("workdown.export", () => {
     const singlePage = await exportPages([atChildLimit]);
     const paged = await exportPages([[], atChildLimit, [secured], []]);
     expect(paged.tokens).toEqual([null, "page-1", "page-2", "page-3"]);
-    expect(paged.result).toBe(singlePage.result);
-    expect(parse(paged.result.split("---\n")[1]).children).toHaveLength(100);
+    expect(paged.workdown).toBe(singlePage.workdown);
+    expect(parse(paged.workdown.split("---\n")[1] ?? "").children).toHaveLength(
+      100,
+    );
   });
 
   it("rejects an invalid page envelope before processing an overflowing row", async () => {
     const tokens: (string | null)[] = [];
-    const result = await call({
-      route: (url) => {
-        if (!url.pathname.endsWith("/search/jql")) return undefined;
-        tokens.push(url.searchParams.get("nextPageToken"));
-        return tokens.length === 1
-          ? Response.json({
-              issues: atChildLimit,
-              isLast: false,
-              nextPageToken: "page +/=&1",
-              warnings: [],
-            })
-          : Response.json({
-              issues: [{ ...child, id: "20100" }],
-              isLast: true,
-              nextPageToken: "unexpected",
-            });
-      },
-    });
+    const refused = await failure(
+      call({
+        route: (url) => {
+          if (!url.pathname.endsWith("/search/jql")) return undefined;
+          tokens.push(url.searchParams.get("nextPageToken"));
+          return tokens.length === 1
+            ? Response.json({
+                issues: atChildLimit,
+                isLast: false,
+                nextPageToken: "page +/=&1",
+                warnings: [],
+              })
+            : Response.json({
+                issues: [{ ...child, id: "20100" }],
+                isLast: true,
+                nextPageToken: "unexpected",
+              });
+        },
+      }),
+    );
     expect(tokens).toEqual([null, "page +/=&1"]);
-    expect(result).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      error: unreadableChildren,
-    });
+    expect(refused).toMatchObject({ kind: "rpc", error: unreadableChildren });
   });
 
   const beyondChildLimit = { ...child, id: "20100" };
@@ -598,14 +599,9 @@ describe("workdown.export", () => {
   ] as const)(
     "reports the %s row correctly after 100 eligible children",
     async (_label, row, error) => {
-      const { response, tokens } = await requestExportPages([
-        atChildLimit,
-        [row],
-        [],
-      ]);
-      expect(response).toEqual({
-        jsonrpc: "2.0",
-        id: 1,
+      const { refused, tokens } = await refusePages([atChildLimit, [row], []]);
+      expect(refused).toMatchObject({
+        kind: "rpc",
         error: expect.objectContaining(error),
       });
       expect(tokens).toEqual([null, "page-1"]);

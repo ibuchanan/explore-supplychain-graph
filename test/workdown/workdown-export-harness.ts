@@ -1,8 +1,10 @@
 import "../logging/audit-runtime";
 import { expect, vi } from "vitest";
 import { runSync } from "../../src/index";
+import { authorization, cloudId, harness } from "../support/installation";
 
-export const cloudId = "00000000-0000-4000-8000-000000000001";
+export { failure } from "../support/installation";
+export { cloudId };
 export const epic = {
   id: "10042",
   key: "DEMO-42",
@@ -58,7 +60,8 @@ type ExportCallOptions = {
   route?: RouteOverride;
 };
 
-export async function call({
+/** Export through the real webtrigger against faked Jira; resolves to the decoded result. */
+export function call({
   issue = epic,
   params = { profile: "jira-epic", issue: "DEMO-42" },
   method = "workdown.export",
@@ -66,11 +69,9 @@ export async function call({
   catalog = [],
   site = cloudId,
   route,
-}: ExportCallOptions = {}) {
+}: ExportCallOptions = {}): Promise<string> {
   vi.stubGlobal("fetch", async (url: string, request: RequestInit) => {
-    expect(request.headers).toMatchObject({
-      Authorization: "Basic dGVzdDpmYWtl",
-    });
+    expect(request.headers).toMatchObject({ Authorization: authorization });
     expect(
       url.startsWith(`https://api.atlassian.com/ex/jira/${site}/rest/api/3/`),
     ).toBe(true);
@@ -110,22 +111,8 @@ export async function call({
       return Response.json({ baseUrl: "https://source.example.com" });
     throw new Error("Unexpected Jira request");
   });
-  const response = await runSync(
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": ["application/json"],
-        Authorization: ["Basic dGVzdDpmYWtl"],
-      },
-      body: JSON.stringify({
-        jsonrpc: "2.0",
-        id: 1,
-        method,
-        params,
-      }),
-    },
-    { installContext: `ari:cloud:jira::site/${site}` },
-  );
-  expect(response.statusCode).toBe(200);
-  return JSON.parse(response.body);
+  return harness(runSync, site).call(
+    method,
+    params as Parameters<ReturnType<typeof harness>["call"]>[1],
+  ) as Promise<string>;
 }

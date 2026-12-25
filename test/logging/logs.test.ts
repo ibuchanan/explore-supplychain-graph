@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Principal } from "../../src/adapters/jira/jira";
+import { admittedInstallation } from "../support/installation";
 
 type Stored = {
   key: string;
@@ -104,11 +105,7 @@ vi.mock("@forge/kvs", async (original) => {
 const adminAuth = "Basic YWRtaW46ZmFrZQ==";
 const nonAdminAuth = "Basic dXNlcjpmYWtl";
 const context = (authorization: Principal["authorization"] = adminAuth) => ({
-  installation: {
-    cloudId: "00000000-0000-4000-8000-000000000001",
-    apiBase:
-      "https://api.atlassian.com/ex/jira/00000000-0000-4000-8000-000000000001",
-  },
+  installation: admittedInstallation,
   principal: { accountId: "admin", authorization },
 });
 const jsonResponse = (data: unknown) => ({

@@ -16,23 +16,14 @@ vi.mock("../../src/peer-connection/connection-storage", async (original) => ({
 import { runAsync, runSync } from "../../src/index";
 import { logger } from "../../src/logging/logging";
 import { siteAdminCommands } from "../../src/rpc";
+import { failure, type forgeContext, harness } from "../support/installation";
 
-const context = {
-  installContext: "ari:cloud:jira::site/00000000-0000-4000-8000-000000000001",
-};
-
-const rpc = (method: string, params?: unknown) => ({
-  method: "POST",
-  headers: {
-    "Content-Type": ["application/json"],
-    Authorization: ["Basic dGVzdDpmYWtl"],
-  },
-  body: JSON.stringify({
-    jsonrpc: "2.0",
-    id: 1,
-    method,
-    ...(params !== undefined && { params }),
-  }),
+/** A well-formed discovery body for cases that exercise the transport itself. */
+const discover = JSON.stringify({
+  jsonrpc: "2.0",
+  id: 1,
+  method: "rpc.discover",
+  params: {},
 });
 
 /**
@@ -58,6 +49,7 @@ function stubJira(permissions: unknown) {
 }
 
 describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
+  const rpc = harness(handler);
   it.each(["STAGING", "PRODUCTION", undefined] as const)(
     "rejects Basic auth without contacting Jira in %s",
     async (environmentType) => {
@@ -70,21 +62,7 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
       const fetch = vi.fn();
       vi.stubGlobal("fetch", fetch);
       try {
-        const response = await handler(
-          {
-            method: "POST",
-            headers: {
-              "Content-Type": ["application/json"],
-              Authorization: ["Basic dGVzdDpmYWtl"],
-            },
-            body: JSON.stringify({
-              jsonrpc: "2.0",
-              id: 1,
-              method: "rpc.discover",
-            }),
-          },
-          context,
-        );
+        const response = await rpc.request({ body: discover });
         expect(response.statusCode).toBe(403);
         expect(fetch).not.toHaveBeenCalled();
       } finally {
@@ -114,24 +92,11 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
         }
         throw new Error("A destination read must not request source data");
       });
-      const response = await handler(
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": ["application/json"],
-            Authorization: ["Basic dGVzdDpmYWtl"],
-          },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method,
-            params: { connection: "not-active", document: "unknown" },
-          }),
-        },
-        context,
+      const refused = await failure(
+        rpc.call(method, { connection: "not-active", document: "unknown" }),
       );
-      expect(response.statusCode).toBe(200);
-      expect(JSON.parse(response.body).error).toEqual({
+      expect(refused.kind).toBe("rpc");
+      expect(refused.error).toEqual({
         code: -32010,
         message: "Connection unavailable",
       });
@@ -167,36 +132,23 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
         }
         throw new Error("Unauthorized start must not export or persist");
       });
-      const response = await handler(
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": ["application/json"],
-            Authorization: ["Basic dGVzdDpmYWtl"],
-          },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "exchange.start",
-            params: {
-              connection: "development-loopback",
-              profile: "jira-epic",
-              issue,
-            },
-          }),
-        },
-        context,
+      const refused = await failure(
+        rpc.call("exchange.start", {
+          connection: "development-loopback",
+          profile: "jira-epic",
+          issue,
+        }),
       );
       expect(checked).toBe(true);
-      expect(response.statusCode).toBe(200);
-      expect(JSON.parse(response.body).error).toEqual({
+      expect(refused.kind).toBe("rpc");
+      expect(refused.error).toEqual({
         code: -32001,
         message: "Forbidden",
       });
     },
   );
   it("rejects non-POST transport requests", async () => {
-    const response = await handler({ method: "GET" }, context);
+    const response = await rpc.request({ method: "GET" });
     expect(response.statusCode).toBe(405);
   });
 
@@ -204,9 +156,7 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
     "admits discovery for any active Jira user (Site Admin: %s)",
     async (admin) => {
       stubJira({ ADMINISTER: { havePermission: admin } });
-      const response = await handler(rpc("rpc.discover", {}), context);
-      expect(response.statusCode).toBe(200);
-      expect(JSON.parse(response.body).result).toEqual({
+      expect(await rpc.call("rpc.discover", {})).toEqual({
         ...document,
         methods: document.methods.map(
           ({ "x-forge-ahead": _policy, examples: _examples, ...method }) =>
@@ -220,10 +170,10 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
     "denies %s to a non-admin through authorization, not transport",
     async (method) => {
       const unexpected = stubJira({ ADMINISTER: { havePermission: false } });
-      const response = await handler(rpc(method, {}), context);
-      expect(response.statusCode).toBe(200);
+      const refused = await failure(rpc.call(method, {}));
+      expect(refused.kind).toBe("rpc");
       // Export keeps its access remediation in `data`.
-      expect(JSON.parse(response.body).error).toMatchObject({
+      expect(refused.error).toMatchObject({
         code: -32001,
         message: "Not permitted",
       });
@@ -235,9 +185,10 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
     stubJira(undefined);
     const warn = vi.spyOn(logger, "warn");
     try {
-      const response = await handler(rpc("webhooks.get", {}), context);
-      expect(response.statusCode).toBe(200);
-      expect(JSON.parse(response.body).error.code).toBe(-32001);
+      expect(await failure(rpc.call("webhooks.get", {}))).toMatchObject({
+        kind: "rpc",
+        code: -32001,
+      });
       expect(warn).toHaveBeenCalledWith(
         {
           stage: "authorization",
@@ -253,32 +204,28 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
 
   it("keeps non-admin Commands available when Site Admin status is unknown", async () => {
     stubJira(undefined);
-    const response = await handler(
-      rpc("document.get", { connection: "not-active", document: "unknown" }),
-      context,
-    );
-    expect(JSON.parse(response.body).error.code).toBe(-32010);
+    expect(
+      await failure(
+        rpc.call("document.get", {
+          connection: "not-active",
+          document: "unknown",
+        }),
+      ),
+    ).toMatchObject({ kind: "rpc", code: -32010 });
   });
 
   it("answers a malformed request after authentication as a JSON-RPC error", async () => {
     stubJira({ ADMINISTER: { havePermission: false } });
-    const response = await handler(
-      { ...rpc("rpc.discover", {}), body: "{not json" },
-      context,
-    );
+    const response = await rpc.request({ body: "{not json" });
     expect(response.statusCode).toBe(200);
     expect(JSON.parse(response.body).error.code).toBe(-32700);
   });
 
   it("rejects a malformed request without credentials before parsing it", async () => {
-    const response = await handler(
-      {
-        method: "POST",
-        headers: { "Content-Type": ["application/json"] },
-        body: "{not json",
-      },
-      context,
-    );
+    const response = await rpc.request({
+      headers: { "Content-Type": ["application/json"] },
+      body: "{not json",
+    });
     expect(response.statusCode).toBe(401);
   });
 
@@ -286,22 +233,7 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
     "fails closed when Jira identity returns %s",
     async (status) => {
       vi.stubGlobal("fetch", async () => Response.json({}, { status }));
-      const response = await handler(
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": ["application/json"],
-            Authorization: ["Basic dGVzdDpmYWtl"],
-          },
-          body: JSON.stringify({
-            jsonrpc: "2.0",
-            id: 1,
-            method: "rpc.discover",
-            params: {},
-          }),
-        },
-        context,
-      );
+      const response = await rpc.request({ body: discover });
       expect(response.statusCode).toBe(
         status === 401 ? 401 : status === 403 ? 403 : 503,
       );
@@ -311,39 +243,18 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
   it("does not accept installation identity from the HTTP request", async () => {
     const fetch = vi.fn();
     vi.stubGlobal("fetch", fetch);
-    const response = await handler(
-      {
-        method: "POST",
-        headers: {
-          "Content-Type": ["application/json"],
-          Authorization: ["Basic dGVzdDpmYWtl"],
-        },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "rpc.discover",
-          params: {},
-        }),
-      },
-      {},
+    const response = await rpc.request(
+      { body: discover },
+      { context: {} as ReturnType<typeof forgeContext> },
     );
     expect(response.statusCode).toBe(503);
     expect(fetch).not.toHaveBeenCalled();
   });
   it("rejects discovery without credentials", async () => {
-    const response = await handler(
-      {
-        method: "POST",
-        headers: { "Content-Type": ["application/json"] },
-        body: JSON.stringify({
-          jsonrpc: "2.0",
-          id: 1,
-          method: "rpc.discover",
-          params: {},
-        }),
-      },
-      context,
-    );
+    const response = await rpc.request({
+      headers: { "Content-Type": ["application/json"] },
+      body: discover,
+    });
     expect(response.statusCode).toBe(401);
     expect(response.body).not.toContain("workdown.export");
   });
