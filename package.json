@@ -31,6 +31,7 @@
     "format:check": "biome format",
     "lint": "run-p --npm-path npm --print-label \"lint:check:*\"",
     "lint:check:biome": "biome lint",
+    "lint:check:fallow": "FALLOW_TELEMETRY=off fallow --summary",
     "lint:check:forge": "forge lint --approve MAJOR_VERSION_RULE",
     "lint:check:format": "npm run format:check",
     "lint:check:openrpc": "openrpc-linter lint src/rpc/openrpc.json --rules .openrpc-linter.yml",
