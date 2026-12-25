@@ -484,12 +484,32 @@ inventory and checks that ordinary lookup returns a registered, valid URL.
 This verifies registration and selection, not end-to-end peer delivery.
 
 Search Development Forge logs for `workdown.connection.peer-endpoint-repair`
-and correlate steps by `requestId`. If the result is partial or times out,
-inspect the inventory before taking further action. A durable claim prevents
-replaying an attempted repair; a partial result may mean a URL was created
-or deleted before Forge returned an error. Do not clear the claim or blindly
-retry. After the run, remove the temporary caller, unset the variable, and
-redeploy.
+and correlate steps by `requestId`. Each step logs `started` when it begins,
+and a failure names the step it stopped at. In run order, the steps are
+`check-claim`, `connection-inventory`, `list-before`, `claim-once`,
+`force-create`, `verify-replacement`, `recheck-connection-inventory`,
+`retire-mismatched`, `verify-retirement`, and `ordinary-lookup`.
+
+Repair runs at most once per installation. Just before the force-create, it
+records a durable claim, and the claim is never cleared. A failure after the
+claim may already have created or deleted a URL. Repeating a force-create could
+leave extra endpoints that peers may have stored, so inspect the inventory
+instead of retrying. Only a reviewed code change to the claim key version
+resets it.
+
+- **Denied `repair-already-claimed`:** a previous or concurrent run holds the
+  claim. Nothing was listed or changed. Do not run again.
+- **Other denials** (`target-not-confirmed`, `connection-inventory-not-clear`,
+  `no-mismatched-endpoint-to-retire`): refused before the claim, so nothing
+  changed. Run again once the cause is fixed.
+- **Failed at `check-claim`, `connection-inventory`, or `list-before`:** a
+  storage or listing error before the claim. Nothing changed; run again.
+- **Failed `claim-not-recorded` at `claim-once`:** the claim write failed and no
+  claim exists. Nothing changed; run again.
+- **Partial, or a timeout:** the claim is held, and a URL may have been created
+  or deleted. Do not run again; inspect the inventory.
+
+After the run, remove the temporary caller, unset the variable, and redeploy.
 
 ## Troubleshoot retained but unpublished documents
 

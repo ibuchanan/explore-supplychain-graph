@@ -109,10 +109,82 @@ it("requires an armed and confirmed Development installation and Jira admin", as
   expect(forge.getUrl).not.toHaveBeenCalled();
 });
 
-it("does not force-create when the one-shot claim fails", async () => {
+const claimKey = `peer-endpoint-repair:v1:${installationId}`;
+
+it("refuses a repeat run once the installation's claim exists", async () => {
   fixture();
+  forge.get.mockImplementation(async (key) => key === claimKey || undefined);
+  expect(await run()).toEqual({
+    ok: false,
+    code: -32001,
+    reason: "repair-already-claimed",
+  });
+  expect(forge.queryUrls).not.toHaveBeenCalled();
+  expect(forge.getUrl).not.toHaveBeenCalled();
+  expect(forge.set).not.toHaveBeenCalled();
+});
+
+it("refuses without force-creating when a concurrent run claims first", async () => {
+  fixture();
+  forge.get.mockResolvedValueOnce(undefined).mockResolvedValue(true);
   forge.set.mockRejectedValue(new Error("claim already exists"));
-  expect(await run()).toMatchObject({ ok: false, code: -32603 });
+  expect(await run()).toEqual({
+    ok: false,
+    code: -32001,
+    reason: "repair-already-claimed",
+  });
+  expect(forge.getUrl).not.toHaveBeenCalled();
+});
+
+it("reports the claim check step when the claim cannot be read", async () => {
+  fixture();
+  forge.get.mockRejectedValue(new Error("storage unavailable"));
+  expect(await run()).toMatchObject({
+    ok: false,
+    outcome: "failed",
+    step: "check-claim",
+    reason: "operation-failed",
+  });
+  expect(forge.queryUrls).not.toHaveBeenCalled();
+});
+
+it("traces a successful repair through its declared steps in order", async () => {
+  fixture();
+  const info = vi.spyOn(console, "info").mockImplementation(() => {});
+  try {
+    await run();
+    const steps = info.mock.calls
+      .map(([line]) => JSON.parse(String(line)))
+      .filter((event) => event.event.endsWith("peer-endpoint-repair"))
+      .flatMap((event) => (event.step ? [event.step] : []));
+    expect([...new Set(steps)]).toEqual([
+      "check-claim",
+      "connection-inventory",
+      "list-before",
+      "claim-once",
+      "force-create",
+      "verify-replacement",
+      "recheck-connection-inventory",
+      "retire-mismatched",
+      "verify-retirement",
+      "ordinary-lookup",
+    ]);
+  } finally {
+    info.mockRestore();
+  }
+});
+
+it("fails safely to rerun when the claim write records nothing", async () => {
+  fixture();
+  forge.set.mockRejectedValue(new Error("storage unavailable"));
+  expect(await run()).toEqual({
+    ok: false,
+    code: -32603,
+    outcome: "failed",
+    step: "claim-once",
+    reason: "claim-not-recorded",
+    retiredCount: 0,
+  });
   expect(forge.getUrl).not.toHaveBeenCalled();
 });
 
