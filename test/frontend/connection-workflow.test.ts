@@ -1,8 +1,12 @@
 import { expect, it, vi } from "vitest";
 import {
+  canAccept,
   createConnectionWorkflow,
+  type DisplayPhase,
+  displayPhase,
   nextStep,
   type PeerCall,
+  presentConnection,
 } from "../../src/frontend/connection-workflow";
 
 const site = {
@@ -179,4 +183,234 @@ it.each([
   [{ direction: "incoming", state: "revoked" }, /^$/],
 ])("tells the admin what happens next for %j", (partial, expected) => {
   expect(nextStep({ ...row, ...partial } as never)).toMatch(expected);
+});
+
+it.each([
+  [{ direction: "outgoing", state: "pending" }, "awaitingAcceptance"],
+  [
+    { direction: "incoming", state: "pending", invitationExpired: false },
+    "awaitingAcceptance",
+  ],
+  [
+    {
+      direction: "incoming",
+      state: "pending",
+      acceptanceProgress: "unconfirmed",
+    },
+    "acceptanceUnconfirmed",
+  ],
+  [
+    {
+      direction: "outgoing",
+      state: "pending",
+      acceptanceProgress: "unconfirmed",
+    },
+    "acceptanceUnconfirmed",
+  ],
+  [
+    {
+      direction: "incoming",
+      state: "pending",
+      invitationExpired: true,
+      acceptanceProgress: "unconfirmed",
+    },
+    "invitationExpired",
+  ],
+  [
+    { direction: "outgoing", state: "pending", invitationExpired: true },
+    "invitationExpired",
+  ],
+  [{ direction: "incoming", state: "active" }, "readinessUnconfirmed"],
+  [
+    { direction: "outgoing", state: "active", readiness: "unconfirmed" },
+    "readinessUnconfirmed",
+  ],
+  [
+    {
+      direction: "incoming",
+      state: "active",
+      readiness: "confirmed",
+      invitationExpired: true,
+    },
+    "ready",
+  ],
+  [
+    { direction: "outgoing", state: "revoked", readiness: "confirmed" },
+    "revoked",
+  ],
+  [
+    { direction: "incoming", state: "revoked", invitationExpired: true },
+    "revoked",
+  ],
+])("decodes %j as the %s display phase", (partial, expected) => {
+  expect(displayPhase({ ...row, ...partial } as never)).toBe(expected);
+});
+
+// One example summary per display phase; the Record type makes a new phase
+// fail to compile here until it is given an example.
+const examples: Record<DisplayPhase, object> = {
+  awaitingAcceptance: { state: "pending" },
+  acceptanceUnconfirmed: {
+    state: "pending",
+    acceptanceProgress: "unconfirmed",
+  },
+  invitationExpired: { state: "pending", invitationExpired: true },
+  readinessUnconfirmed: { state: "active", readiness: "unconfirmed" },
+  ready: { state: "active", readiness: "confirmed" },
+  revoked: { state: "revoked" },
+};
+const everyPhase = Object.entries(examples).flatMap(([phase, partial]) =>
+  ["incoming", "outgoing"].map(
+    (direction) =>
+      [phase, direction, { ...row, ...partial, direction }] as const,
+  ),
+);
+
+it.each([
+  ["awaitingAcceptance", "incoming", "Pending", "Accept"],
+  ["awaitingAcceptance", "outgoing", "Pending", undefined],
+  [
+    "acceptanceUnconfirmed",
+    "incoming",
+    "Acceptance unconfirmed",
+    "Retry acceptance",
+  ],
+  ["acceptanceUnconfirmed", "outgoing", "Acceptance unconfirmed", undefined],
+  ["invitationExpired", "incoming", "Invitation expired", undefined],
+  ["invitationExpired", "outgoing", "Invitation expired", undefined],
+  [
+    "readinessUnconfirmed",
+    "incoming",
+    "Readiness unconfirmed",
+    "Retry readiness",
+  ],
+  ["readinessUnconfirmed", "outgoing", "Readiness unconfirmed", undefined],
+  ["ready", "incoming", "Ready", undefined],
+  ["ready", "outgoing", "Ready", undefined],
+  ["revoked", "incoming", "Revoked", undefined],
+  ["revoked", "outgoing", "Revoked", undefined],
+])(
+  "presents %s %s as %s with accept action %s",
+  (phase, direction, label, accept) => {
+    const connection = everyPhase.find(
+      ([p, d]) => p === phase && d === direction,
+    )?.[2];
+    const { label: shown, accept: action } = presentConnection(
+      connection as never,
+      false,
+    );
+    expect({ shown, action }).toEqual({ shown: label, action: accept });
+  },
+);
+
+it.each(everyPhase)(
+  "agrees on status, next step, and accept for %s %s",
+  (phase, _direction, connection) => {
+    const presented = presentConnection(connection as never, false);
+    expect(displayPhase(connection as never)).toBe(phase);
+    expect(canAccept(connection as never)).toBe(!!presented.accept);
+    if (presented.accept)
+      expect(presented.nextStep).toMatch(
+        new RegExp(`select ${presented.accept}\\b`, "i"),
+      );
+    else expect(presented.nextStep).not.toMatch(/select (Accept|Retry)/i);
+    expect(!!presented.nextStep).toBe(phase !== "ready" && phase !== "revoked");
+    expect(presented.appearance).toBe(
+      phase === "ready"
+        ? "success"
+        : phase === "revoked"
+          ? "neutral"
+          : "warning",
+    );
+  },
+);
+
+it.each([
+  ["awaitingAcceptance", "Accepting"],
+  ["acceptanceUnconfirmed", "Accepting"],
+  ["readinessUnconfirmed", "Checking readiness"],
+])("shows %s in flight as %s without a next step", (phase, label) => {
+  const connection = everyPhase.find(
+    ([p, d]) => p === phase && d === "incoming",
+  )?.[2];
+  expect(presentConnection(connection as never, true)).toEqual({
+    label,
+    appearance: "warning",
+    nextStep: "",
+  });
+});
+
+it("holds one accepting mode that blocks every other action until it settles", async () => {
+  let settle = () => {};
+  const call = vi.fn(async (method: string) => {
+    if (method === "connections.accept")
+      await new Promise<void>((resolve) => {
+        settle = resolve;
+      });
+    return success({ connections: [row] });
+  });
+  const workflow = createConnectionWorkflow({ call: call as PeerCall });
+  await workflow.refresh();
+  expect(workflow.getSnapshot().mode).toEqual({ kind: "idle" });
+
+  const accepting = workflow.accept(row.connectionId);
+  workflow.add();
+  workflow.requestRevoke(row.connectionId);
+  expect(workflow.accept(row.connectionId)).toBeUndefined();
+  expect(workflow.getSnapshot()).toMatchObject({
+    mode: { kind: "accepting", connectionId: row.connectionId },
+    canAdd: false,
+    canActOnRow: false,
+    canConfirm: false,
+  });
+
+  settle();
+  await accepting;
+  expect(workflow.getSnapshot()).toMatchObject({
+    mode: { kind: "idle" },
+    canAdd: true,
+    canActOnRow: true,
+  });
+});
+
+it("returns to the open wizard step after a refresh and leaves it only by its own actions", async () => {
+  let release = () => {};
+  const call = vi.fn(async (method: string) => {
+    if (method === "connections.siteDetails")
+      await new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    return method === "connections.siteDetails"
+      ? success(site)
+      : success({ connections: [row] });
+  });
+  const workflow = createConnectionWorkflow({ call: call as PeerCall });
+  const first = workflow.refresh();
+  release();
+  await first;
+  workflow.add();
+  expect(workflow.getSnapshot().mode).toEqual({ kind: "choosing" });
+  workflow.choose("receive");
+
+  const refreshing = workflow.refresh();
+  workflow.close();
+  workflow.requestRevoke(row.connectionId);
+  expect(workflow.getSnapshot()).toMatchObject({
+    mode: { kind: "busy", resume: { kind: "receiving" } },
+    step: "receive",
+    canImport: false,
+  });
+  release();
+  await refreshing;
+  expect(workflow.getSnapshot().mode).toEqual({ kind: "receiving" });
+
+  workflow.close();
+  workflow.requestRevoke(row.connectionId);
+  expect(workflow.getSnapshot().mode).toEqual({
+    kind: "confirming",
+    connectionId: row.connectionId,
+  });
+  workflow.add();
+  workflow.cancelRevoke();
+  expect(workflow.getSnapshot().mode).toEqual({ kind: "idle" });
 });

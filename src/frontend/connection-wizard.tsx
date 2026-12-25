@@ -18,9 +18,9 @@ import { ConnectionAutomationWebhook } from "./automation-webhook-settings";
 import { callPeer, openScoutForInvitationFailure } from "./bridge";
 import {
   type Connection,
-  canAccept,
   createConnectionWorkflow,
-  nextStep,
+  displayPhase,
+  presentConnection,
 } from "./connection-workflow";
 
 const setupHeading = {
@@ -481,16 +481,13 @@ function ConnectionActions({
   onAccept: () => void;
   onRevoke: () => void;
 }) {
+  const { accept } = presentConnection(connection, false);
   return (
     <Inline space="space.050" shouldWrap>
       <Button onClick={onDetails}>View details</Button>
-      {canAccept(connection) && (
+      {accept && (
         <Button isDisabled={disabled} onClick={onAccept}>
-          {connection.state === "active"
-            ? "Retry readiness"
-            : connection.acceptanceProgress === "unconfirmed"
-              ? "Retry acceptance"
-              : "Accept"}
+          {accept}
         </Button>
       )}
       {connection.state !== "revoked" && (
@@ -512,9 +509,8 @@ function ConnectionDetails({
   onClose: () => void;
 }) {
   const pending = details.state === "pending";
-  const incomplete =
-    pending ||
-    (details.state === "active" && details.readiness !== "confirmed");
+  const phase = displayPhase(details);
+  const incomplete = phase !== "ready" && phase !== "revoked";
   return (
     <SectionMessage title="Peer Connection details">
       <Stack space="space.050">
@@ -551,35 +547,17 @@ function ConnectionDetails({
   );
 }
 
-function connectionStatus(connection: Connection, accepting: boolean) {
-  const { state, readiness, invitationExpired, acceptanceProgress } =
-    connection;
-  if (accepting)
-    return {
-      label: state === "active" ? "Checking readiness" : "Accepting",
-      appearance: "warning",
-    } as const;
-  if (state === "revoked")
-    return { label: "Revoked", appearance: "neutral" } as const;
-  if (state === "active")
-    return readiness === "confirmed"
-      ? ({ label: "Ready", appearance: "success" } as const)
-      : ({ label: "Readiness unconfirmed", appearance: "warning" } as const);
-  if (invitationExpired)
-    return { label: "Invitation expired", appearance: "warning" } as const;
-  if (acceptanceProgress === "unconfirmed")
-    return { label: "Acceptance unconfirmed", appearance: "warning" } as const;
-  return { label: "Pending", appearance: "warning" } as const;
-}
-
 function row(
   connection: Connection,
   accepting: boolean,
   actions: React.ReactNode,
 ) {
   const { connectionId, peer, direction } = connection;
-  const { label, appearance } = connectionStatus(connection, accepting);
-  const hint = accepting ? "" : nextStep(connection);
+  const {
+    label,
+    appearance,
+    nextStep: hint,
+  } = presentConnection(connection, accepting);
   return {
     key: connectionId,
     cells: [

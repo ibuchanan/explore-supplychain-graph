@@ -35,31 +35,61 @@ const errors: Record<number, string> = {
 };
 
 type Direction = "send" | "receive";
+
+/** What the admin is doing when no request is in flight. */
+type Settled =
+  | { kind: "idle" }
+  | { kind: "choosing" }
+  | { kind: "sending" }
+  | { kind: "receiving" }
+  | { kind: "sharing" }
+  | { kind: "confirming"; connectionId: string };
+
+/**
+ * The wizard's one interaction mode. Accepting a row is its own in-flight
+ * mode; other requests are busy and resume the settled mode they started from.
+ */
+type Mode =
+  | Settled
+  | { kind: "accepting"; connectionId: string }
+  | { kind: "busy"; resume: Settled };
+
+const steps = {
+  choosing: "choose",
+  sending: "send",
+  receiving: "receive",
+  sharing: "share",
+} as const;
+
 type State = {
   site?: Site | undefined;
   page?: Page | undefined;
   listError: string;
   actionError: string;
-  busy: boolean;
-  step?: "choose" | Direction | "share" | undefined;
+  mode: Mode;
   cloudId: string;
   environmentId: string;
   invitation?: Invitation | undefined;
   bundle: string;
   rowError: string;
-  acceptingId?: string | undefined;
-  confirmId?: string | undefined;
 };
 
-const initial = {
+const initial: State = {
   listError: "",
   actionError: "",
-  busy: false,
+  mode: { kind: "idle" },
   cloudId: "",
   environmentId: "",
   bundle: "",
   rowError: "",
-} satisfies State;
+};
+
+const settledOf = (mode: Mode) =>
+  mode.kind === "busy"
+    ? mode.resume
+    : mode.kind === "accepting"
+      ? undefined
+      : mode;
 
 const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -76,54 +106,142 @@ function eligibility(state: State) {
     "Forge environment ID",
     state.environmentId,
   );
-  const canMutateRows = !state.busy && !state.step && !state.listError;
+  const { mode, listError } = state;
+  const canActOnRow = mode.kind === "idle" && !listError;
   return {
     cloudIdError,
     environmentIdError,
-    canAdd: canMutateRows && !state.confirmId && !!state.page,
-    canActOnRow: canMutateRows && !state.confirmId,
-    canConfirm: canMutateRows && !!state.confirmId,
+    canAdd: canActOnRow && !!state.page,
+    canActOnRow,
+    canConfirm: mode.kind === "confirming" && !listError,
     canAuthorize:
-      !state.busy &&
-      !state.listError &&
-      state.step === "send" &&
+      mode.kind === "sending" &&
+      !listError &&
       !!state.cloudId.trim() &&
       !!state.environmentId.trim() &&
       !cloudIdError &&
       !environmentIdError,
-    canImport:
-      !state.busy &&
-      !state.listError &&
-      state.step === "receive" &&
-      !!state.bundle.trim(),
+    canImport: mode.kind === "receiving" && !listError && !!state.bundle.trim(),
   };
 }
 
-export function canAccept(connection: Connection) {
-  return (
-    connection.direction === "incoming" &&
-    ((connection.state === "pending" && !connection.invitationExpired) ||
-      (connection.state === "active" && connection.readiness === "unconfirmed"))
-  );
+/** Where a Peer Connection stands from the admin's point of view. */
+export type DisplayPhase =
+  | "awaitingAcceptance"
+  | "acceptanceUnconfirmed"
+  | "invitationExpired"
+  | "readinessUnconfirmed"
+  | "ready"
+  | "revoked";
+
+/** The one place the connection summary fields are decoded for display. */
+export function displayPhase(connection: Connection): DisplayPhase {
+  const { state, readiness, invitationExpired, acceptanceProgress } =
+    connection;
+  if (state === "revoked") return "revoked";
+  if (state === "active")
+    return readiness === "confirmed" ? "ready" : "readinessUnconfirmed";
+  if (invitationExpired) return "invitationExpired";
+  return acceptanceProgress === "unconfirmed"
+    ? "acceptanceUnconfirmed"
+    : "awaitingAcceptance";
 }
 
-/** One sentence on who acts next to finish connecting, or "" when nothing is needed. */
+type Presentation = {
+  label: string;
+  appearance: "success" | "neutral" | "warning";
+  /** One sentence on who acts next to finish connecting, or "" when nothing is needed. */
+  nextStep: string;
+  /** The label of the accept action, when this row offers one. */
+  accept?: "Accept" | "Retry acceptance" | "Retry readiness";
+};
+
+const presentations: Record<
+  DisplayPhase,
+  (direction: Connection["direction"]) => Presentation
+> = {
+  awaitingAcceptance: (direction) =>
+    direction === "incoming"
+      ? {
+          label: "Pending",
+          appearance: "warning",
+          nextStep:
+            "Review the Source, then select Accept to finish connecting.",
+          accept: "Accept",
+        }
+      : {
+          label: "Pending",
+          appearance: "warning",
+          nextStep:
+            "Waiting for the Destination Site Admin to import and accept the invitation you gave them. Select Refresh to check.",
+        },
+  acceptanceUnconfirmed: (direction) =>
+    direction === "incoming"
+      ? {
+          label: "Acceptance unconfirmed",
+          appearance: "warning",
+          nextStep:
+            "Select Retry acceptance. If it stays unconfirmed, check Operational logs.",
+          accept: "Retry acceptance",
+        }
+      : {
+          label: "Acceptance unconfirmed",
+          appearance: "warning",
+          nextStep:
+            "Waiting for the Destination Site Admin to import and accept the invitation you gave them. Select Refresh to check.",
+        },
+  invitationExpired: (direction) => ({
+    label: "Invitation expired",
+    appearance: "warning",
+    nextStep:
+      direction === "incoming"
+        ? "The invitation expired. Ask the Source Site Admin for a new invitation."
+        : "The invitation expired. Revoke this row and create a new invitation.",
+  }),
+  readinessUnconfirmed: (direction) =>
+    direction === "incoming"
+      ? {
+          label: "Readiness unconfirmed",
+          appearance: "warning",
+          nextStep:
+            "Select Retry readiness. If it stays unconfirmed, check Operational logs.",
+          accept: "Retry readiness",
+        }
+      : {
+          label: "Readiness unconfirmed",
+          appearance: "warning",
+          nextStep:
+            "Select Refresh to check readiness. If it stays unconfirmed, check Operational logs.",
+        },
+  ready: () => ({ label: "Ready", appearance: "success", nextStep: "" }),
+  revoked: () => ({ label: "Revoked", appearance: "neutral", nextStep: "" }),
+};
+
+/**
+ * The status label, next step, and accept action for a row, all from its
+ * display phase. While its acceptance is in flight the row shows only progress.
+ */
+export function presentConnection(
+  connection: Connection,
+  accepting: boolean,
+): Presentation {
+  const phase = displayPhase(connection);
+  if (accepting)
+    return {
+      label:
+        phase === "readinessUnconfirmed" ? "Checking readiness" : "Accepting",
+      appearance: "warning",
+      nextStep: "",
+    };
+  return presentations[phase](connection.direction);
+}
+
+export function canAccept(connection: Connection) {
+  return !!presentConnection(connection, false).accept;
+}
+
 export function nextStep(connection: Connection) {
-  const { direction, state, invitationExpired, readiness } = connection;
-  if (state === "revoked") return "";
-  if (state === "active")
-    return readiness === "confirmed"
-      ? ""
-      : direction === "incoming"
-        ? "Select Retry readiness. If it stays unconfirmed, check Operational logs."
-        : "Select Refresh to check readiness. If it stays unconfirmed, check Operational logs.";
-  if (direction === "outgoing")
-    return invitationExpired
-      ? "The invitation expired. Revoke this row and create a new invitation."
-      : "Waiting for the Destination Site Admin to import and accept the invitation you gave them. Select Refresh to check.";
-  return invitationExpired
-    ? "The invitation expired. Ask the Source Site Admin for a new invitation."
-    : "Review the Source, then select Accept to finish connecting.";
+  return presentConnection(connection, false).nextStep;
 }
 
 export function createConnectionWorkflow({ call }: { call: PeerCall }) {
@@ -131,12 +249,25 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
   // Forge UI Kit cannot write to the clipboard, so the admin copies the
   // invitation by hand from a read-only field. It is exposed only while the
   // share step is open and is cleared with the wizard.
-  const view = ({ invitation, ...visible }: State) => ({
-    ...visible,
-    ...eligibility(visible),
-    invitationText:
-      visible.step === "share" && invitation ? JSON.stringify(invitation) : "",
-  });
+  const view = ({ invitation, ...visible }: State) => {
+    const { mode } = visible;
+    const settled = settledOf(mode);
+    const step =
+      settled && settled.kind in steps
+        ? steps[settled.kind as keyof typeof steps]
+        : undefined;
+    return {
+      ...visible,
+      ...eligibility(visible),
+      busy: mode.kind === "busy" || mode.kind === "accepting",
+      step,
+      acceptingId: mode.kind === "accepting" ? mode.connectionId : undefined,
+      confirmId:
+        settled?.kind === "confirming" ? settled.connectionId : undefined,
+      invitationText:
+        step === "share" && invitation ? JSON.stringify(invitation) : "",
+    };
+  };
   let snapshot = view(state);
   const listeners = new Set<() => void>();
   const update = (patch: Partial<State>) => {
@@ -144,13 +275,22 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
     snapshot = view(state);
     for (const listener of listeners) listener();
   };
-  const run = async (action: () => Promise<void>) => {
-    if (state.busy) return;
-    update({ busy: true });
+  /** Changes the settled mode, keeping any request in flight. */
+  const settle = (next: Settled) =>
+    update({
+      mode: state.mode.kind === "busy" ? { kind: "busy", resume: next } : next,
+    });
+  /** Runs one request, then resumes the settled mode it leaves behind. */
+  const run = async (
+    action: () => Promise<void>,
+    from = settledOf(state.mode),
+  ) => {
+    if (state.mode.kind === "busy" || !from) return;
+    update({ mode: { kind: "busy", resume: from } });
     try {
       await action();
     } finally {
-      update({ busy: false });
+      update({ mode: settledOf(state.mode) ?? from });
     }
   };
   const load = async (cursor?: string) => {
@@ -175,9 +315,8 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
           : page,
     });
   };
-  const reset = () =>
+  const clearSetup = () =>
     update({
-      step: undefined,
       cloudId: "",
       environmentId: "",
       invitation: undefined,
@@ -208,22 +347,29 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
         if (state.page?.nextCursor) await load(state.page.nextCursor);
       }),
     add() {
-      if (snapshot.canAdd) update({ step: "choose" });
+      if (snapshot.canAdd) update({ mode: { kind: "choosing" } });
     },
     choose(direction: Direction) {
-      if (state.step === "choose") update({ step: direction });
+      if (state.mode.kind === "choosing")
+        update({
+          mode: { kind: direction === "send" ? "sending" : "receiving" },
+        });
     },
     setCloudId(cloudId: string) {
-      if (state.step === "send") update({ cloudId });
+      if (snapshot.step === "send") update({ cloudId });
     },
     setEnvironmentId(environmentId: string) {
-      if (state.step === "send") update({ environmentId });
+      if (snapshot.step === "send") update({ environmentId });
     },
     setBundle(bundle: string) {
-      if (state.step === "receive") update({ bundle });
+      if (snapshot.step === "receive") update({ bundle });
     },
     close() {
-      if (!state.busy) reset();
+      const { kind } = state.mode;
+      if (kind in steps) {
+        clearSetup();
+        update({ mode: { kind: "idle" } });
+      }
     },
     authorize() {
       if (!snapshot.canAuthorize) return;
@@ -235,8 +381,10 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
             environmentId: state.environmentId.trim(),
           },
         });
-        if (response.ok) update({ invitation: response.result, step: "share" });
-        else
+        if (response.ok) {
+          update({ invitation: response.result });
+          settle({ kind: "sharing" });
+        } else
           update({
             actionError:
               response.code === -32015
@@ -259,8 +407,10 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
           return;
         }
         const response = await call("connections.import", { invitation });
-        if (response.ok) reset();
-        else
+        if (response.ok) {
+          clearSetup();
+          settle({ kind: "idle" });
+        } else
           update({
             actionError:
               errors[response.code] ??
@@ -272,8 +422,8 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
     accept(connectionId: string) {
       const row = find(connectionId);
       if (!snapshot.canActOnRow || !row || !canAccept(row)) return;
-      return run(async () => {
-        update({ rowError: "", acceptingId: connectionId });
+      return (async () => {
+        update({ rowError: "", mode: { kind: "accepting", connectionId } });
         try {
           const response = await call("connections.accept", { connectionId });
           if (!response.ok)
@@ -284,32 +434,37 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
             });
           await load();
         } finally {
-          update({ acceptingId: undefined });
+          update({ mode: { kind: "idle" } });
         }
-      });
+      })();
     },
     requestRevoke(connectionId: string) {
       const row = find(connectionId);
       if (snapshot.canActOnRow && row && row.state !== "revoked")
-        update({ confirmId: connectionId });
+        update({ mode: { kind: "confirming", connectionId } });
     },
     cancelRevoke() {
-      update({ confirmId: undefined });
+      if (settledOf(state.mode)?.kind === "confirming")
+        settle({ kind: "idle" });
     },
     confirmRevoke() {
-      const connectionId = state.confirmId;
-      if (!snapshot.canConfirm || !connectionId) return;
-      return run(async () => {
-        update({ confirmId: undefined, rowError: "" });
-        const response = await call("connections.revoke", { connectionId });
-        if (!response.ok)
-          update({
-            rowError:
-              errors[response.code] ??
-              "Could not confirm revocation. Check the list before trying again.",
-          });
-        await load();
-      });
+      const { mode } = state;
+      if (!snapshot.canConfirm || mode.kind !== "confirming") return;
+      const { connectionId } = mode;
+      return run(
+        async () => {
+          update({ rowError: "" });
+          const response = await call("connections.revoke", { connectionId });
+          if (!response.ok)
+            update({
+              rowError:
+                errors[response.code] ??
+                "Could not confirm revocation. Check the list before trying again.",
+            });
+          await load();
+        },
+        { kind: "idle" },
+      );
     },
   };
 }
