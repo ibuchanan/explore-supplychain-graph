@@ -1,9 +1,9 @@
 import { readFileSync } from "node:fs";
+import { publishedDocument } from "@forge-ahead/rpc";
 import { describe, expect, it, vi } from "vitest";
+import catalog from "../../src/rpc/openrpc.json";
 import {
-  contractDigest,
   createDeployedRpc,
-  expectedDiscovery,
   parseDeployedScenarios,
   parseSequenceFixture,
   requireCurrentDeployment,
@@ -212,6 +212,20 @@ describe("deployed RPC helper", () => {
     expect(request).not.toHaveBeenCalled();
   });
 
+  it("rejects an incomplete JSON-RPC error instead of accepting its code", async () => {
+    const call = createDeployedRpc(
+      env,
+      vi
+        .fn<typeof fetch>()
+        .mockResolvedValue(
+          response({ jsonrpc: "2.0", id: "cloud", error: { code: -32006 } }),
+        ),
+    );
+    await expect(call("workdown.export", {}, true, -32006)).rejects.toThrow(
+      /response content suppressed/,
+    );
+  });
+
   it("returns HTTP status without exposing error bodies", async () => {
     const call = createDeployedRpc(
       env,
@@ -241,7 +255,8 @@ describe("deployed RPC helper", () => {
       () =>
         Promise.resolve(
           response({
-            ...envelope,
+            jsonrpc: "2.0",
+            id: "cloud",
             error: { code: -32004, message: "private" },
           }),
         ),
@@ -270,14 +285,19 @@ describe("stale deployment gate", () => {
   const discovered = (status: number, result: unknown) =>
     vi.fn(async () => ({ status, result }));
 
-  it("admits a deployment that publishes the local contract", async () => {
-    const call = discovered(200, structuredClone(expectedDiscovery()));
-    await expect(requireCurrentDeployment(call)).resolves.toBeUndefined();
+  it("returns the verified digest for a deployment serving the library's published view", async () => {
+    const call = discovered(200, publishedDocument(catalog));
+    await expect(requireCurrentDeployment(call)).resolves.toEqual({
+      digest: expect.stringMatching(/^sha256:[a-f0-9]{64}$/),
+    });
     expect(call).toHaveBeenCalledWith("rpc.discover", {});
   });
 
   it("rejects a different contract without exposing it", async () => {
-    const stale = { ...expectedDiscovery(), methods: [] };
+    const stale = {
+      ...publishedDocument(catalog),
+      methods: [{ name: "private" }],
+    };
     await expect(
       requireCurrentDeployment(discovered(200, stale)),
     ).rejects.toThrow(/differs from src\/rpc\/openrpc\.json.*suppressed/);
@@ -287,11 +307,6 @@ describe("stale deployment gate", () => {
     await expect(
       requireCurrentDeployment(discovered(401, undefined)),
     ).rejects.toThrow("Deployed discovery returned HTTP 401");
-  });
-
-  it("identifies the contract with a stable SHA-256 digest", () => {
-    expect(contractDigest()).toMatch(/^[a-f0-9]{64}$/);
-    expect(contractDigest()).toBe(contractDigest());
   });
 });
 

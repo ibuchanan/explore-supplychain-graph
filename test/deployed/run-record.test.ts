@@ -9,6 +9,7 @@ const module = (
   state: () =>
     states.some(([, state]) => state === "failed") ? "failed" : "passed",
   errors: () => errors,
+  meta: () => ({}),
   children: {
     allTests: () =>
       states.map(([fullName, state]) => ({
@@ -29,7 +30,6 @@ const context = {
   },
   commit: "0123456789abcdef",
   workingTreeClean: true,
-  contractSha256: "a".repeat(64),
 };
 
 it("records the target, version, and per-suite outcome of a deployed run", () => {
@@ -54,7 +54,7 @@ it("records the target, version, and per-suite outcome of a deployed run", () =>
     environment: "development",
     commit: "0123456789abcdef",
     workingTreeClean: true,
-    contractSha256: context.contractSha256,
+    contractSha256: null,
     unhandledErrors: 0,
     suites: [
       {
@@ -83,6 +83,17 @@ it("never records credentials, endpoints, or error content", () => {
   for (const secret of ["synthetic-secret", "example.invalid", "private"])
     expect(record).not.toContain(secret);
   expect(JSON.parse(record).suites[0].suiteErrors).toBe(1);
+});
+
+it("records the verified discovery digest from suite metadata, not the local catalog", () => {
+  const contractSha256 = `sha256:${"b".repeat(64)}`;
+  const verified = { ...module([]), meta: () => ({ contractSha256 }) };
+  expect(buildRunRecord([verified], "passed", 0, context).contractSha256).toBe(
+    contractSha256,
+  );
+  expect(
+    buildRunRecord([module([])], "failed", 0, context).contractSha256,
+  ).toBeNull();
 });
 
 it("records an undeclared target as unknown rather than assuming defaults", () => {

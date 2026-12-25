@@ -1,13 +1,13 @@
 import { execFileSync } from "node:child_process";
 import { appendFileSync } from "node:fs";
 import type { Reporter } from "vitest/node";
-import { contractDigest } from "./harness";
 
 /** The subset of a Vitest test module a run record needs. */
 export interface ReportedModule {
   readonly relativeModuleId: string;
   state(): string;
   errors(): ReadonlyArray<unknown>;
+  meta(): { contractSha256?: string };
   readonly children: {
     allTests(): Iterable<{ fullName: string; result(): { state: string } }>;
   };
@@ -18,7 +18,6 @@ interface RunContext {
   env: NodeJS.ProcessEnv;
   commit: string | null;
   workingTreeClean: boolean | null;
-  contractSha256: string;
 }
 
 /**
@@ -31,6 +30,9 @@ export function buildRunRecord(
   unhandledErrors: number,
   context: RunContext,
 ) {
+  const digests = new Set(
+    modules.flatMap((module) => module.meta().contractSha256 ?? []),
+  );
   return {
     recordedAt: context.recordedAt,
     result,
@@ -39,7 +41,7 @@ export function buildRunRecord(
     environment: context.env["FORGE_ENVIRONMENT"] ?? null,
     commit: context.commit,
     workingTreeClean: context.workingTreeClean,
-    contractSha256: context.contractSha256,
+    contractSha256: digests.size === 1 ? ([...digests][0] ?? null) : null,
     unhandledErrors,
     suites: modules.map((module) => {
       const counts = { passed: 0, failed: 0, skipped: 0, pending: 0 };
@@ -82,7 +84,6 @@ export const deployedRunRecorder: Reporter = {
       env: process.env,
       commit: git(["rev-parse", "HEAD"]),
       workingTreeClean: status === null ? null : status === "",
-      contractSha256: contractDigest(),
     });
     appendFileSync(runRecordFile, `${JSON.stringify(record)}\n`);
   },

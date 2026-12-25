@@ -1,47 +1,51 @@
-import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { isDeepStrictEqual } from "node:util";
+import { checkDiscovery } from "@forge-ahead/rpc";
+import {
+  createRpcClient,
+  fetchTransport,
+  type RpcClientFailure,
+} from "@forge-ahead/rpc/client";
 import Ajv from "ajv";
-import contract from "../../src/rpc/openrpc.json";
-
-/** The contract a current deployment publishes through `rpc.discover`. */
-export function expectedDiscovery() {
-  return {
-    ...contract,
-    methods: contract.methods.map(
-      ({ "x-forge-ahead": _policy, examples: _examples, ...method }) => method,
-    ),
-  };
-}
-
-/** Identifies the local contract that deployed runs were checked against. */
-export function contractDigest() {
-  return createHash("sha256")
-    .update(JSON.stringify(expectedDiscovery()))
-    .digest("hex");
-}
-
-type DiscoveryCall = (
-  method: string,
-  params: unknown,
-) => Promise<{ status: number; result?: unknown }>;
+import contract from "../../src/rpc/openrpc.json" with { type: "json" };
 
 /**
  * Stops a deployed suite before side effects when the installation publishes a
  * different contract. Matching contracts do not prove identical code.
  */
 export async function requireCurrentDeployment(
-  call: DiscoveryCall = createDeployedRpc(),
+  call: (
+    method: string,
+    params: Record<string, unknown>,
+  ) => Promise<{
+    status: number;
+    result?: unknown;
+  }> = createDeployedRpc(),
 ) {
-  const { status, result } = await call("rpc.discover", {});
-  if (status !== 200)
-    throw new Error(
-      `Deployed discovery returned HTTP ${status}; response content suppressed`,
+  try {
+    return await checkDiscovery(
+      {
+        async call(method) {
+          const { status, result } = await call(method, {});
+          if (status !== 200)
+            throw new Error(
+              `Deployed discovery returned HTTP ${status}; response content suppressed`,
+            );
+          return result;
+        },
+      },
+      contract,
     );
-  if (!isDeepStrictEqual(result, expectedDiscovery()))
-    throw new Error(
-      "Deployed contract differs from src/rpc/openrpc.json; deploy the build under test before running deployed suites; content suppressed",
-    );
+  } catch (error) {
+    if (
+      error instanceof Error &&
+      "kind" in error &&
+      error.kind === "discovery-mismatch"
+    )
+      throw new Error(
+        "Deployed contract differs from src/rpc/openrpc.json; deploy the build under test before running deployed suites; content suppressed",
+      );
+    throw error;
+  }
 }
 
 const issueKey = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
@@ -262,71 +266,57 @@ export function createDeployedRpc(
     );
   }
   const authorization = `Basic ${Buffer.from(`${required("WORKDOWN_TEST_EMAIL")}:${required("WORKDOWN_TEST_API_TOKEN")}`).toString("base64")}`;
+  const client = (headers: Record<string, string>) =>
+    createRpcClient(
+      fetchTransport({
+        endpoint: url,
+        headers,
+        timeoutMs: 20_000,
+        fetch: request,
+      }),
+    );
+  const authorized = client({ Authorization: authorization });
+  const anonymous = client({});
   return async (
     method: string,
-    params: unknown,
+    params: Record<string, unknown>,
     authenticated = true,
     expectedErrorCode?: number,
   ) => {
-    let response: Response;
+    let result: unknown;
     try {
-      response = await request(url, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(authenticated ? { Authorization: authorization } : {}),
+      result = await (authenticated ? authorized : anonymous).call(
+        method,
+        params,
+        {
+          id: "cloud",
         },
-        body: JSON.stringify({ jsonrpc: "2.0", id: "cloud", method, params }),
-        signal: AbortSignal.timeout(20_000),
-        redirect: "error",
-      });
-    } catch {
-      throw new Error(
-        "Deployed RPC request failed; connection details suppressed",
       );
-    }
-    if (response.status !== 200)
-      return { status: response.status, result: undefined };
-    let envelope: unknown;
-    try {
-      envelope = await response.json();
-    } catch {
-      throw new Error("Invalid deployed RPC JSON; response content suppressed");
-    }
-    if (
-      typeof envelope !== "object" ||
-      envelope === null ||
-      !("jsonrpc" in envelope) ||
-      envelope.jsonrpc !== "2.0" ||
-      !("id" in envelope) ||
-      envelope.id !== "cloud"
-    )
-      throw new Error(
-        "Invalid deployed RPC envelope; response content suppressed",
-      );
-    if ("error" in envelope) {
-      const error = envelope.error;
-      const code =
-        typeof error === "object" &&
-        error !== null &&
-        "code" in error &&
-        typeof error.code === "number"
-          ? error.code
-          : "unknown";
-      if (code === expectedErrorCode && !("result" in envelope))
-        return { status: response.status, errorCode: code };
-      throw new Error(
-        `Deployed RPC failed with JSON-RPC code ${code}; response content suppressed`,
-      );
+    } catch (error) {
+      const failure = error as RpcClientFailure;
+      switch (failure.kind) {
+        case "http":
+          return { status: failure.status, result: undefined };
+        case "rpc":
+          if (failure.code === expectedErrorCode)
+            return { status: 200, errorCode: failure.code };
+          throw new Error(
+            `Deployed RPC failed with JSON-RPC code ${failure.code}; response content suppressed`,
+          );
+        case "transport":
+          throw new Error(
+            "Deployed RPC request failed; connection details suppressed",
+          );
+        default:
+          throw new Error(
+            "Invalid deployed RPC response; response content suppressed",
+          );
+      }
     }
     if (expectedErrorCode !== undefined)
       throw new Error(
         "Expected RPC failure but received success; response content suppressed",
       );
-    if (!("result" in envelope))
-      throw new Error(
-        "Missing deployed RPC result; response content suppressed",
-      );
-    return { status: response.status, result: envelope.result };
+    return { status: 200, result };
   };
 }
