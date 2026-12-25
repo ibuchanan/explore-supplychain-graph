@@ -1,20 +1,16 @@
 import { Filter, FilterConditions, kvs } from "@forge/kvs";
+import type { DeliveryReceipt } from "./delivery-decisions";
 import { baseKey, entity, entityName, type Stored } from "./exchange-entity";
 import { addToWithdrawalInventory } from "./withdrawal-inventory";
 
 export type DeliveryFence = { connection: string; revision: string };
 
-type PeerDeliveryReceipt = {
-  digest: string;
-  sequence: number;
-  expiresAt: number;
-};
 const receiptKey = (connection: string, operation: string) =>
   `peer-delivery:v1:${connection}:${operation}`;
 export const readDeliveryReceipt = (connection: string, operation: string) =>
   entity()
     .get(receiptKey(connection, operation))
-    .then((value) => value?.payload as PeerDeliveryReceipt | undefined);
+    .then((value) => value?.payload as DeliveryReceipt | undefined);
 export function fenceTransaction(
   tx: ReturnType<typeof kvs.transact>,
   fence: DeliveryFence,
@@ -31,7 +27,7 @@ export function addReceipt(
   tx: ReturnType<typeof kvs.transact>,
   fence: DeliveryFence,
   operation: string,
-  receipt: PeerDeliveryReceipt,
+  receipt: DeliveryReceipt,
 ) {
   return tx.set<Stored>(
     receiptKey(fence.connection, operation),
@@ -49,7 +45,7 @@ export function addReceipt(
 export async function saveDeliveryReceipt(
   fence: DeliveryFence,
   operation: string,
-  receipt: PeerDeliveryReceipt,
+  receipt: DeliveryReceipt,
   key: string,
   revision: string,
   document: string,

@@ -430,3 +430,20 @@ it.each([
   expect(commit).not.toHaveBeenCalled();
   expect(forge.enqueue).not.toHaveBeenCalled();
 });
+
+it("acknowledges an older delivery even when the retained Workdown differs", async () => {
+  // Only the same sequence with different bytes is refused; stale input
+  // acknowledges the newer retained sequence.
+  read.mockResolvedValue({
+    ...candidate,
+    updateSequenceNumber: 14,
+    workdown: candidate.workdown.replaceAll(
+      "Publish partner availability",
+      "Publish partner updates",
+    ),
+    revision: "retained",
+  });
+  await delivery().expectReply(200, accepted(14));
+  expect(saveReceipt).toHaveBeenCalledOnce();
+  expect(commit).not.toHaveBeenCalled();
+});

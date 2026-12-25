@@ -21,6 +21,11 @@ import {
   readDeliveryReceipt,
   saveDeliveryReceipt,
 } from "./delivery-receipts";
+import {
+  type RetentionDecision,
+  type RetentionInputs,
+  retentionDecision,
+} from "./delivery-decisions";
 import { exchangeStore } from "./exchange-storage";
 import {
   commitRetainedSnapshot,
@@ -225,77 +230,76 @@ async function retainDelivery(
   return "unconfirmed";
 }
 
-async function attemptRetention({
-  candidate,
-  fence,
-  operationId,
-  storageKey,
-  bodyDigest,
-}: DeliveryRetention): Promise<RetentionOutcome | "retry"> {
-  const { connection, revision } = fence;
-  const { document, updateSequenceNumber } = candidate;
-  if ((await readLifecycle(connection))?.revision !== revision)
-    return "unconfirmed";
-  const existing = await readDeliveryReceipt(connection, operationId);
-  if (existing) return replayDeliveryReceipt(existing, bodyDigest, fence);
+async function attemptRetention(
+  delivery: DeliveryRetention,
+): Promise<RetentionOutcome | "retry"> {
+  const { candidate, bodyDigest } = delivery;
+  const inputs: RetentionInputs = { candidate, bodyDigest, now: Date.now() };
+  for (;;) {
+    const decision = retentionDecision(inputs);
+    if (decision.kind !== "read")
+      return carryOutRetention(decision, inputs, delivery);
+    await readRetentionInput(inputs, decision.input, delivery);
+  }
+}
 
-  const current = await exchangeStore.read(storageKey);
-  if (current && !validRetainedDocument(current)) return "unconfirmed";
-  const {
-    updateSequenceNumber: previous = 0,
-    workdown,
-    revision: retainedRevision,
-  } = current ?? {};
-  if (previous === updateSequenceNumber && workdown !== candidate.workdown)
-    return "rejected";
-  const retainedSequence = Math.max(previous, updateSequenceNumber);
-  const receipt = {
-    digest: bodyDigest,
-    sequence: retainedSequence,
-    expiresAt: Date.now() + 87_000_000,
-  };
+const fenceCurrent = async ({ connection, revision }: DeliveryFence) =>
+  (await readLifecycle(connection))?.revision === revision;
 
-  // Same or older delivery: acknowledge the retained sequence, not a new job.
+async function readRetentionInput(
+  inputs: RetentionInputs,
+  input: Extract<RetentionDecision, { kind: "read" }>["input"],
+  { fence, operationId, storageKey }: DeliveryRetention,
+) {
+  if (input === "fence") inputs.fenced = await fenceCurrent(fence);
+  if (input === "replay-fence") inputs.replayFenced = await fenceCurrent(fence);
+  if (input === "receipt")
+    inputs.receipt =
+      (await readDeliveryReceipt(fence.connection, operationId)) ?? null;
+  if (input === "retained")
+    inputs.retained = (await exchangeStore.read(storageKey)) ?? null;
+}
+
+// An uncertain or lost write returns "retry"; the next pass observes any
+// durable receipt it left behind.
+async function carryOutRetention(
+  decision: Exclude<RetentionDecision, { kind: "read" }>,
+  { retained }: RetentionInputs,
+  { candidate, fence, operationId, storageKey }: DeliveryRetention,
+): Promise<RetentionOutcome | "retry"> {
+  if (decision.kind === "unconfirmed" || decision.kind === "rejected")
+    return decision.kind;
+  const { sequence } = decision;
   try {
-    if (previous >= updateSequenceNumber) {
-      if (!retainedRevision) return "unconfirmed";
+    if (decision.kind === "acknowledge")
       await saveDeliveryReceipt(
         fence,
         operationId,
-        receipt,
+        decision.receipt,
         storageKey,
-        retainedRevision,
-        document,
+        decision.revision,
+        candidate.document,
       );
-      return { sequence: retainedSequence };
+    if (decision.kind === "retain") {
+      const current = retained ?? undefined;
+      const committed = await commitRetainedSnapshot(
+        exchangeStore,
+        storageKey,
+        current,
+        retainedCandidate(candidate, current),
+        { fence, operationId, receipt: decision.receipt },
+      );
+      if (!committed) return "retry";
+      await enqueueRetainedDelivery(
+        fence.connection,
+        candidate.document,
+        sequence,
+      );
     }
-    const committed = await commitRetainedSnapshot(
-      exchangeStore,
-      storageKey,
-      current,
-      retainedCandidate(candidate, current),
-      { fence, operationId, receipt },
-    );
-    if (!committed) return "retry";
   } catch {
-    // Observe an existing receipt on the next pass if commit was uncertain.
     return "retry";
   }
-
-  await enqueueRetainedDelivery(connection, document, retainedSequence);
-  return { sequence: retainedSequence };
-}
-
-async function replayDeliveryReceipt(
-  receipt: { digest: string; expiresAt: number; sequence: number },
-  bodyDigest: string,
-  { connection, revision }: DeliveryFence,
-): Promise<RetentionOutcome> {
-  if (receipt.digest !== bodyDigest || receipt.expiresAt <= Date.now())
-    return "rejected";
-  if ((await readLifecycle(connection))?.revision !== revision)
-    return "unconfirmed";
-  return { sequence: receipt.sequence };
+  return { sequence };
 }
 
 async function enqueueRetainedDelivery(

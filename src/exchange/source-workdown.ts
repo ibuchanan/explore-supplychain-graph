@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { err, ok, type Result } from "@forge-ahead/errors";
+import { sourceDeliveryDecision } from "./delivery-decisions";
 import {
   type Binding,
   type ExchangeStore,
@@ -99,23 +100,12 @@ async function attemptDelivery(
   };
 }
 
-function retainedDelivery(
-  record: RetainedDocument,
-  now: () => number,
-): Result<number, string> | undefined {
-  const { delivery, peerDelivery, updateSequenceNumber } = record;
-  if (!delivery) return undefined;
-  if (delivery.state === "succeeded")
-    return ok(peerDelivery?.acceptedSequence ?? updateSequenceNumber);
-  if (
-    delivery.state === "failed" &&
-    delivery.lastFailure === "authorization" &&
-    peerDelivery
-  )
-    return err("connection-unavailable");
-  if (isStopped(delivery) || !isDue(delivery, now()))
-    return err("delivery-unconfirmed");
-  return undefined;
+async function peerFence(
+  deps: SourceDependencies,
+  binding: Binding,
+): Promise<SourceFence | undefined> {
+  const revision = await deps.outgoingRevision?.(binding);
+  return revision ? { connection: binding.connection, revision } : undefined;
 }
 
 async function deliverCandidate(
@@ -131,15 +121,10 @@ async function deliverCandidate(
     delivery: previous,
     updateSequenceNumber: sequence,
   } = record;
-  let fence: { connection: string; revision: string } | undefined;
-  if (peerDelivery) {
-    const revision = await deps.outgoingRevision?.(binding);
-    if (!revision) return err("connection-unavailable");
-    fence = { connection: binding.connection, revision };
-  }
+  const fence = peerDelivery ? await peerFence(deps, binding) : undefined;
   const now = () => deps.now?.() ?? Date.now();
-  const retained = retainedDelivery(record, now);
-  if (retained) return retained;
+  const decision = sourceDeliveryDecision(record, fence, now());
+  if (decision.kind === "report") return decision.result;
 
   // The synchronous first attempt is attempt 1, so queue retry N is attempt N + 2.
   const attempts = nextAttempt(
