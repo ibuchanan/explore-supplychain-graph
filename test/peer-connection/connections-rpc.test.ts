@@ -1,6 +1,7 @@
 import { expect, it, vi } from "vitest";
 import {
   destination,
+  destinationEndpoint,
   endpoint,
   failure,
   forge,
@@ -8,6 +9,7 @@ import {
   peerState,
   rpc,
   sourceCloud,
+  transportPeer,
   webhookConfiguration,
   webhookConnection,
   webhookDestination,
@@ -16,6 +18,7 @@ import {
 
 it("lets a Destination Site Admin replace and remove a private webhook", async () => {
   webhookDestination();
+  transportPeer.disconnect(webhookConfiguration.url);
   const connection = webhookConnection;
   const get = () => rpc("webhooks.get", { connection });
   const set = (configuration: unknown) =>
@@ -34,7 +37,7 @@ it("lets a Destination Site Admin replace and remove a private webhook", async (
   ).toEqual({ connection, configured: true });
   expect(await set(null)).toEqual({ connection, configured: false });
   expect(await get()).toEqual({ connection, configured: false });
-  expect(forge.peerFetch).not.toHaveBeenCalled();
+  expect(transportPeer.requests).toHaveLength(0);
   expect(JSON.stringify(forge.audit.mock.calls)).not.toMatch(
     /synthetic-token|api-private\.atlassian\.com/,
   );
@@ -116,17 +119,20 @@ it.each([
 
 it("does not store a webhook secret when the durable audit fails", async () => {
   webhookDestination();
+  transportPeer.disconnect(webhookConfiguration.url);
   forge.audit.mockRejectedValue(new Error("Unavailable"));
   expect(await failure(webhookSet(webhookConfiguration))).toMatchObject({
     kind: "rpc",
     code: -32603,
   });
   expect(forge.setSecret).not.toHaveBeenCalled();
-  expect(forge.peerFetch).not.toHaveBeenCalled();
+  expect(transportPeer.requests).toHaveLength(0);
 });
 
 it("does not revoke a Connection if the durable attempt audit fails", async () => {
   jiraAdmin();
+  transportPeer.disconnect(endpoint);
+  transportPeer.disconnect(destinationEndpoint);
   forge.audit.mockRejectedValue(new Error("Unavailable"));
   const response = await failure(
     rpc("connections.revoke", {
@@ -136,7 +142,7 @@ it("does not revoke a Connection if the durable attempt audit fails", async () =
   expect(response).toMatchObject({ kind: "rpc", code: -32603 });
   expect(forge.readEntity).not.toHaveBeenCalled();
   expect(forge.transact).not.toHaveBeenCalled();
-  expect(forge.peerFetch).not.toHaveBeenCalled();
+  expect(transportPeer.requests).toHaveLength(0);
 });
 
 it("does not mint or store an invitation if the durable attempt audit fails", async () => {
@@ -191,12 +197,9 @@ it("checks admin authority before rejecting a conflicting installation identity"
   expect(forge.transact).not.toHaveBeenCalled();
 });
 
-const invitationEndpoint =
-  "https://66666666-6666-4666-8666-666666666666.webtrigger.atlassian.app/public/synthetic-endpoint";
-
 async function inviteOnce() {
   jiraAdmin();
-  forge.getUrl.mockResolvedValue(invitationEndpoint);
+  forge.getUrl.mockResolvedValue(endpoint);
   const response = await webtrigger().request({
     body: JSON.stringify({
       jsonrpc: "2.0",
@@ -217,7 +220,7 @@ it("returns a no-store invitation with a 24-hour life and a 32-byte bootstrap se
   const { response, result } = await inviteOnce();
   expect(result).toMatchObject({
     destination,
-    source: { cloudId: sourceCloud, peerEndpoint: invitationEndpoint },
+    source: { cloudId: sourceCloud, peerEndpoint: endpoint },
     protocolVersion: 1,
   });
   expect(Buffer.from(result.bootstrapSecret, "base64url")).toHaveLength(32);

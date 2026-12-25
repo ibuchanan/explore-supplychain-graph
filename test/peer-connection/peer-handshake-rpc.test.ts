@@ -1,11 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   destination,
+  endpoint,
   failure,
   forge,
   peerState,
   rpc,
   sourceCloud,
+  transportPeer,
   webhookConfiguration,
 } from "./peer-harness";
 import {
@@ -31,7 +33,7 @@ it.each(["accept", "ready"] as const)(
     const [request] = requestsFor(operation);
     if (!request) throw new Error(`Missing ${operation} request`);
 
-    const response = await forge.peerFetch(...request);
+    const response = await transportPeer.fetch(request.url, request);
     expect(response.status).toBe(404);
     expect(await response.text()).toBe("Not found");
     expect(response.headers.has("workdown-signature")).toBe(false);
@@ -303,7 +305,7 @@ describe("peer revocation", () => {
   it("marks an unacknowledged revocation failed after its retry window expires", async () => {
     const peer = await invitePendingPeer();
     await acceptAndConfirm(peer);
-    forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
+    transportPeer.disconnect(endpoint);
     expect(await revoke(peer)).toMatchObject({
       state: "revoked",
       revocationNotification: "pending",
@@ -325,7 +327,7 @@ describe("peer revocation", () => {
   it("exhausts the revocation retry budget without retrying duplicate queue deliveries", async () => {
     const peer = await invitePendingPeer();
     await acceptAndConfirm(peer);
-    forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
+    transportPeer.disconnect(endpoint);
     expect(await revoke(peer)).toMatchObject({
       state: "revoked",
       revocationNotification: "pending",
@@ -392,7 +394,7 @@ describe("peer revocation", () => {
     const delayed = requestsFor("ready")[0];
     if (!delayed) throw new Error("Missing signed readiness request");
     peerState.localCloud = destination.cloudId;
-    expect((await forge.peerFetch(...delayed)).status).toBe(404);
+    expect((await transportPeer.fetch(delayed.url, delayed)).status).toBe(404);
     await expectBothRevoked();
   });
 });

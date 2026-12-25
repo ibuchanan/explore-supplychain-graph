@@ -7,7 +7,15 @@ import {
   requestFields,
   sign,
 } from "../../src/peer-connection/peer-wire";
-import { destination, endpoint, forge, sourceCloud } from "./peer-harness";
+import {
+  destination,
+  destinationEndpoint,
+  endpoint,
+  forge,
+  scriptPeerReply,
+  sourceCloud,
+  transportPeer,
+} from "./peer-harness";
 
 const now = Date.parse("2026-01-01T00:00:00.000Z");
 const connectionId = "77777777-7777-4777-8777-777777777777";
@@ -16,7 +24,7 @@ const local = {
   ...destination,
   appId: "55555555-5555-4555-8555-555555555555",
   installationId,
-  peerEndpoint: `https://${installationId}.webtrigger.atlassian.app/public/synthetic-destination`,
+  peerEndpoint: destinationEndpoint,
 };
 const remote = {
   appId: local.appId,
@@ -59,6 +67,8 @@ function fixture(phase: "accept" | "ready" = "accept") {
     },
   });
   forge.getSecret.mockResolvedValue(secret);
+  // Record unexpected sends even in cases that do not script a reply.
+  transportPeer.disconnect(endpoint);
   return {
     lifecycle,
     writes,
@@ -73,34 +83,23 @@ function fixture(phase: "accept" | "ready" = "accept") {
 }
 
 function reply(status: number, content: string, headers: HeadersInit = {}) {
-  forge.peerFetch.mockImplementation(
-    async (_url: string, init: RequestInit) => {
-      const requestHeaders: Record<string, string[]> = {};
-      new Headers(init.headers).forEach((value, name) => {
-        requestHeaders[name] = [value];
-      });
-      const decoded = decodeHeaders(requestHeaders, Date.now());
-      if (!decoded) throw new Error("Expected a peer request");
-      const { metadata } = decoded;
-      const key = keys(
-        secret,
-        remote,
-        local,
-        connectionId,
-        metadata.generation,
+  scriptPeerReply(endpoint, (request) => {
+    const decoded = decodeHeaders(request.headers, Date.now());
+    if (!decoded || request.body === undefined)
+      throw new Error("Expected a peer request");
+    const { metadata } = decoded;
+    const key = keys(secret, remote, local, connectionId, metadata.generation);
+    const fields = requestFields(remote, local, metadata, request.body);
+    const responseHeaders = new Headers(headers);
+    if (!responseHeaders.has("content-type"))
+      responseHeaders.set("content-type", "application/json");
+    if (!responseHeaders.has("workdown-signature"))
+      responseHeaders.set(
+        "workdown-signature",
+        sign(key.response, [...fields, String(status), digest(content)]),
       );
-      const fields = requestFields(remote, local, metadata, String(init.body));
-      const responseHeaders = new Headers(headers);
-      if (!responseHeaders.has("content-type"))
-        responseHeaders.set("content-type", "application/json");
-      if (!responseHeaders.has("workdown-signature"))
-        responseHeaders.set(
-          "workdown-signature",
-          sign(key.response, [...fields, String(status), digest(content)]),
-        );
-      return new Response(content, { status, headers: responseHeaders });
-    },
-  );
+    return { status, headers: responseHeaders, body: content };
+  });
 }
 
 const rejected = '{"outcome":"rejected"}';
@@ -173,7 +172,7 @@ describe("outbound peer acceptance and readiness", () => {
       forge.getSecret.mockResolvedValue(undefined);
       expect(await run()).toEqual({ error });
       expect(writes).not.toHaveBeenCalled();
-      expect(forge.peerFetch).not.toHaveBeenCalled();
+      expect(transportPeer.requests).toHaveLength(0);
     },
   );
 
@@ -185,7 +184,7 @@ describe("outbound peer acceptance and readiness", () => {
       .mockResolvedValueOnce("invalid");
     expect(await run()).toEqual({ error: "storage-unavailable" });
     expect(writes).not.toHaveBeenCalled();
-    expect(forge.peerFetch).not.toHaveBeenCalled();
+    expect(transportPeer.requests).toHaveLength(0);
   });
 
   it("does not write or resend a readiness attempt if its body digest changed", async () => {
@@ -193,7 +192,7 @@ describe("outbound peer acceptance and readiness", () => {
     lifecycle.payload.ready = { ...progress, digest: "different" };
     expect(await run()).toEqual({ error: "readiness-unconfirmed" });
     expect(writes).not.toHaveBeenCalled();
-    expect(forge.peerFetch).not.toHaveBeenCalled();
+    expect(transportPeer.requests).toHaveLength(0);
   });
 
   it.each([
@@ -228,7 +227,7 @@ describe("outbound peer acceptance and readiness", () => {
           }),
         }),
       );
-      expect(forge.peerFetch).not.toHaveBeenCalled();
+      expect(transportPeer.requests).toHaveLength(0);
       expect(forge.deleteSecret).not.toHaveBeenCalled();
     },
   );
@@ -243,7 +242,7 @@ describe("outbound peer acceptance and readiness", () => {
     expect(final?.record.state).toBe("pending");
     expect(final?.record).not.toHaveProperty("acceptanceProgress");
     expect(forge.deleteSecret).toHaveBeenCalledExactlyOnceWith(bootstrapKey);
-    expect(forge.peerFetch).toHaveBeenCalledTimes(1);
+    expect(transportPeer.requests).toHaveLength(1);
   });
 
   it.each([
@@ -298,7 +297,7 @@ describe("outbound peer acceptance and readiness", () => {
     const error = new Error("Synthetic storage failure");
     commit.mockRejectedValueOnce(error);
     await expect(run()).rejects.toBe(error);
-    expect(forge.peerFetch).not.toHaveBeenCalled();
+    expect(transportPeer.requests).toHaveLength(0);
   });
 
   it("reports uncertainty if the success transition cannot be recorded", async () => {
@@ -308,7 +307,7 @@ describe("outbound peer acceptance and readiness", () => {
       .mockResolvedValueOnce(undefined)
       .mockRejectedValueOnce(new Error("Synthetic storage failure"));
     expect(await run()).toEqual({ error: "readiness-unconfirmed" });
-    expect(forge.peerFetch).toHaveBeenCalledTimes(1);
+    expect(transportPeer.requests).toHaveLength(1);
     expect(forge.deleteSecret).not.toHaveBeenCalled();
   });
 });

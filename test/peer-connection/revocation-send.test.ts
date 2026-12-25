@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { destination, forge } from "./peer-harness";
+import { destination, endpoint, forge, transportPeer } from "./peer-harness";
 import {
   acceptAndConfirm,
   connectionsAt,
   invitePendingPeer,
+  type Peer,
   queuedRevocation,
   requestsFor,
   retryRevocation,
@@ -17,7 +18,7 @@ afterEach(() => vi.restoreAllMocks());
 async function revokedWithPeerOutage() {
   const peer = await invitePendingPeer();
   await acceptAndConfirm(peer);
-  forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
+  transportPeer.disconnect(endpoint);
   expect(await revoke(peer)).toMatchObject({
     state: "revoked",
     revocationNotification: "pending",
@@ -44,14 +45,14 @@ function revocationClock() {
 // The peer commits the revocation and replies; the reply is read only after
 // the clock has moved on.
 function acknowledgeAt(
+  peer: Peer,
   clock: ReturnType<typeof revocationClock>,
   sinceRevocation: number,
-  loopback = forge.peerFetch.getMockImplementation(),
 ) {
-  forge.peerFetch.mockImplementation(async (...request) => {
-    const response = await loopback?.(...request);
-    clock.at(sinceRevocation);
-    return response;
+  peer.routePeers({
+    afterReceive(operation) {
+      if (operation === "revoke") clock.at(sinceRevocation);
+    },
   });
 }
 
@@ -68,7 +69,7 @@ describe("revocation notification", () => {
     const peer = await invitePendingPeer();
     await acceptAndConfirm(peer);
     forge.enqueue.mockRejectedValue(new Error("Synthetic queue outage"));
-    forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
+    transportPeer.disconnect(endpoint);
     expect(await revoke(peer)).toMatchObject({
       state: "revoked",
       revocationNotification: "failed",
@@ -79,9 +80,7 @@ describe("revocation notification", () => {
   it("stays pending with a retry queued when the peer's reply is unsigned", async () => {
     const peer = await invitePendingPeer();
     await acceptAndConfirm(peer);
-    forge.peerFetch.mockResolvedValue(
-      new Response("Unavailable", { status: 503 }),
-    );
+    transportPeer.raw(endpoint, { body: "Unavailable", status: 503 });
     expect(await revoke(peer)).toMatchObject({
       state: "revoked",
       revocationNotification: "pending",
@@ -127,7 +126,7 @@ describe("revocation notification", () => {
       closeWindow();
       return { jobId: "synthetic-job" };
     });
-    forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
+    transportPeer.disconnect(endpoint);
     await revoke(peer);
     vi.restoreAllMocks();
     expect(await notification()).toBe("failed");
@@ -140,7 +139,7 @@ describe("revocation notification", () => {
       const peer = await invitePendingPeer();
       await acceptAndConfirm(peer);
       const clock = revocationClock();
-      acknowledgeAt(clock, sinceRevocation);
+      acknowledgeAt(peer, clock, sinceRevocation);
       expect(await revoke(peer)).toMatchObject({
         revocationNotification: expected,
       });
@@ -153,12 +152,11 @@ describe("revocation notification", () => {
     async (sinceRevocation, expected) => {
       const peer = await invitePendingPeer();
       await acceptAndConfirm(peer);
-      const loopback = forge.peerFetch.getMockImplementation();
-      forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
+      transportPeer.disconnect(endpoint);
       const clock = revocationClock();
       await revoke(peer);
       clock.at(5_000);
-      acknowledgeAt(clock, sinceRevocation, loopback);
+      acknowledgeAt(peer, clock, sinceRevocation);
       await retryRevocation(queuedRevocation(), "retry");
       expect(await notification()).toBe(expected);
       expect(requestsFor("revoke")).toHaveLength(2);
@@ -168,11 +166,10 @@ describe("revocation notification", () => {
   it("settles a too-late retried acknowledgment as failed without resending", async () => {
     const peer = await invitePendingPeer();
     await acceptAndConfirm(peer);
-    const loopback = forge.peerFetch.getMockImplementation();
-    forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
+    transportPeer.disconnect(endpoint);
     const clock = revocationClock();
     await revoke(peer);
-    acknowledgeAt(clock, windowMs, loopback);
+    acknowledgeAt(peer, clock, windowMs);
     await retryRevocation(queuedRevocation(), "retry");
     await retryRevocation(queuedRevocation(1), "after-window");
     expect(await notification()).toBe("failed");

@@ -7,6 +7,7 @@ import {
   onRetry,
   peerState,
   rpc,
+  transportPeer,
 } from "./peer-harness";
 
 // Shared steps for tests that drive a Peer Connection through its lifecycle.
@@ -15,17 +16,17 @@ export type Operation = "accept" | "ready" | "revoke";
 export type Peer = Awaited<ReturnType<typeof invitePeer>>;
 
 export function requestsFor(operation: Operation) {
-  return forge.peerFetch.mock.calls.filter(
-    ([, init]) => JSON.parse(String(init.body)).operation === operation,
+  return transportPeer.requests.filter(
+    ({ body }) => JSON.parse(body).operation === operation,
   );
 }
 
 export function expectRetries(operation: Operation, count: number) {
   const attempts = requestsFor(operation);
   expect(attempts, `${operation} requests`).toHaveLength(count);
-  const bodies = attempts.map(([, request]) => request.body);
+  const bodies = attempts.map(({ body }) => body);
   expect(new Set(bodies).size, `${operation} body changed on retry`).toBe(1);
-  const headers = attempts.map(([, request]) => new Headers(request.headers));
+  const headers = attempts.map(({ headers }) => headers);
   const ids = headers.map((header) => header.get("workdown-operation-id"));
   const nonces = headers.map((header) => header.get("workdown-nonce"));
   expect(ids).not.toContain(null);

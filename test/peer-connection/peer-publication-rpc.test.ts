@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { exchangeDocumentKey, graphExternalId } from "../support/exchange-keys";
 import {
   destination,
+  destinationEndpoint,
   endpoint,
   failure,
   forge,
@@ -16,12 +17,14 @@ import {
   sourceCloud,
   transferDocument,
   transferWorkdown,
+  transportPeer,
   webhookConfiguration,
 } from "./peer-harness";
 
 it("reads retained Workdown locally on an enabled incoming Peer Connection", async () => {
   jiraAdmin(false);
   peerState.localCloud = destination.cloudId;
+  transportPeer.disconnect(endpoint);
   const connection = "77777777-7777-4777-8777-777777777777";
   const document = `ari:cloud:jira:${sourceCloud}:issue/10042`;
   const workdown = readFileSync(
@@ -75,7 +78,7 @@ it("reads retained Workdown locally on an enabled incoming Peer Connection", asy
     updateSequenceNumber: 12,
     workdown,
   });
-  expect(forge.peerFetch).not.toHaveBeenCalled();
+  expect(transportPeer.requests).toHaveLength(0);
 });
 
 const publicationNow = Date.parse("2026-12-03T15:22:32.000Z");
@@ -111,8 +114,7 @@ async function givenIncomingPeer(webhook: "unconfigured" | "configured") {
           environmentId: "33333333-3333-4333-8333-333333333333",
           installationId: "66666666-6666-4666-8666-666666666666",
         },
-        peerEndpoint:
-          "https://66666666-6666-4666-8666-666666666666.webtrigger.atlassian.app/public/synthetic-source",
+        peerEndpoint: endpoint,
       },
     },
   });
@@ -168,9 +170,10 @@ async function givenIncomingPeer(webhook: "unconfigured" | "configured") {
   };
   if (webhook === "configured") {
     await configure(webhookConfiguration, publicationNow);
-    forge.peerFetch.mockResolvedValueOnce(
-      new Response(null, { status: 429, headers: { "Retry-After": "60" } }),
-    );
+    transportPeer.raw(webhookConfiguration.url, {
+      status: 429,
+      headers: { "Retry-After": "60" },
+    });
   }
   return { connection, document, workdown, configure };
 }
@@ -248,16 +251,14 @@ const assertWebhookPost = (
   call: number,
   config: typeof webhookConfiguration,
 ) => {
-  const [url, init] = forge.peerFetch.mock.calls[call] ?? [];
-  expect(url).toBe(config.url);
-  expect(init).toMatchObject({ method: "POST", redirect: "manual" });
-  expect(new Headers(init.headers).get("X-Automation-Webhook-Token")).toBe(
+  const request = transportPeer.requests[call];
+  if (!request) throw new Error(`Missing webhook request at index ${call}`);
+  expect(request).toMatchObject({ url: config.url, method: "POST" });
+  expect(request.headers.get("X-Automation-Webhook-Token")).toBe(
     config.webhookSecret,
   );
-  expect(new Headers(init.headers).get("Content-Type")).toBe(
-    "application/json",
-  );
-  expect(JSON.parse(init.body)).toEqual({
+  expect(request.headers.get("Content-Type")).toBe("application/json");
+  expect(JSON.parse(request.body)).toEqual({
     connection,
     document,
     updateSequenceNumber: 12,
@@ -328,7 +329,7 @@ describe("a signed peer publication on the Destination", () => {
     await deliverSigned(peer);
     await ingestAccepted(peer);
     expect(await notice(peer)).toMatchObject({ state: "disabled" });
-    expect(forge.peerFetch).not.toHaveBeenCalled();
+    expect(transportPeer.requests).toHaveLength(0);
   });
 
   it("posts the configured webhook and schedules a retry after a rate limit", async () => {
@@ -361,10 +362,8 @@ describe("a signed peer publication on the Destination", () => {
       return peer;
     }
     const retryAt = Date.parse("2026-12-03T15:23:32.000Z");
-    const retryNotification = async (peer: IncomingPeer) => {
-      forge.peerFetch.mockResolvedValueOnce(
-        new Response(null, { status: 204 }),
-      );
+    const retryNotification = async (peer: IncomingPeer, target?: string) => {
+      if (target) transportPeer.raw(target, { status: 204 });
       await runRetry(peer, "notification", "synthetic-retry");
     };
 
@@ -375,9 +374,9 @@ describe("a signed peer publication on the Destination", () => {
         webhookSecret: "synthetic-replacement",
       };
       await peer.configure(replacement, retryAt);
-      await retryNotification(peer);
+      await retryNotification(peer, replacement.url);
       expect(forge.setObjects).toHaveBeenCalledOnce();
-      expect(forge.peerFetch).toHaveBeenCalledTimes(2);
+      expect(transportPeer.requests).toHaveLength(2);
       assertWebhookPost(peer, 1, replacement);
       expect(await notice(peer)).toMatchObject({
         state: "succeeded",
@@ -390,7 +389,7 @@ describe("a signed peer publication on the Destination", () => {
       await peer.configure(null, retryAt);
       await retryNotification(peer);
       expect(forge.setObjects).toHaveBeenCalledOnce();
-      expect(forge.peerFetch).toHaveBeenCalledOnce();
+      expect(transportPeer.requests).toHaveLength(1);
       expect(await notice(peer)).toMatchObject({ state: "disabled" });
     });
   });
@@ -484,12 +483,6 @@ async function deliverRetainedUpdate() {
       document: transferDocument,
     }),
   ).toMatchObject({ loopback: false, delivery: { state: "retrying" } });
-  const sends = () =>
-    forge.peerFetch.mock.calls
-      .map(([, request]) => request as RequestInit)
-      .filter(
-        (request) => JSON.parse(String(request.body)).operation === "deliver",
-      );
   vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10_000);
   try {
     const scheduled = forge.enqueue.mock.calls.find(
@@ -521,14 +514,21 @@ async function deliverRetainedUpdate() {
   } finally {
     vi.mocked(Date.now).mockRestore();
   }
-  const [first, retry] = sends();
-  expect(sends()).toHaveLength(2);
-  expect(retry?.body).toBe(first?.body);
-  expect(new Headers(retry?.headers).get("workdown-operation-id")).toBe(
-    new Headers(first?.headers).get("workdown-operation-id"),
+  const sends = transportPeer.requests.filter(
+    ({ body }) => JSON.parse(body).operation === "deliver",
   );
-  expect(new Headers(retry?.headers).get("workdown-nonce")).not.toBe(
-    new Headers(first?.headers).get("workdown-nonce"),
+  expect(sends).toMatchObject([
+    { url: destinationEndpoint, method: "POST" },
+    { url: destinationEndpoint, method: "POST" },
+  ]);
+  const [first, retry] = sends;
+  if (!first || !retry) throw new Error("Missing delivery attempts");
+  expect(retry.body).toBe(first.body);
+  expect(retry.headers.get("workdown-operation-id")).toBe(
+    first.headers.get("workdown-operation-id"),
+  );
+  expect(retry.headers.get("workdown-nonce")).not.toBe(
+    first.headers.get("workdown-nonce"),
   );
   expect(
     forge.enqueue.mock.calls.filter(

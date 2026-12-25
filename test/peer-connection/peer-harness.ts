@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { createRpcPeerFake } from "@forge-ahead/rpc/testing";
 import { afterEach, beforeEach, expect, vi } from "vitest";
 import { onJiraChange } from "../../src/adapters/jira/jira-trigger";
 import { onPeer, runSync } from "../../src/index";
@@ -12,6 +13,35 @@ import {
 } from "../../src/peer-connection/peer-wire";
 import { onRetry } from "../../src/retry-trigger";
 import { failure, harness } from "../support/installation";
+
+export let transportPeer: ReturnType<typeof createRpcPeerFake>;
+
+export function scriptPeerReply(
+  url: string,
+  reply: (request: {
+    body?: string;
+    headers?: Record<string, string[]>;
+  }) => ResponseInit & { body: string },
+) {
+  // Signed fixtures need the actual request before they can script the reply.
+  const response = createRpcPeerFake();
+  transportPeer.webtrigger(
+    url,
+    async (request) => {
+      response.raw(url, reply(request));
+      const result = await response.fetch(url);
+      const headers = { "Content-Type": [] as string[] } as Record<
+        string,
+        string[]
+      > & { "Content-Type": string[] };
+      result.headers.forEach((value, key) => {
+        headers[key === "content-type" ? "Content-Type" : key] = [value];
+      });
+      return { statusCode: result.status, headers, body: await result.text() };
+    },
+    undefined,
+  );
+}
 
 // Re-export after importing: vitest hoists vi.mock above imports, not `export … from`.
 export { failure };
@@ -58,7 +88,6 @@ const forge = vi.hoisted(() => ({
   queryUrls: vi.fn(),
   deleteUrl: vi.fn(),
   query: vi.fn(),
-  peerFetch: vi.fn(),
   enqueue: vi.fn().mockResolvedValue({ jobId: "synthetic-job" }),
   readEntity: vi.fn(),
   transact: vi.fn(),
@@ -73,6 +102,9 @@ export const destination = {
 };
 export const endpoint =
   "https://66666666-6666-4666-8666-666666666666.webtrigger.atlassian.app/public/synthetic-source";
+
+export const destinationEndpoint =
+  "https://99999999-9999-4999-8999-999999999999.webtrigger.atlassian.app/public/synthetic-destination";
 
 export const peerState: {
   localCloud: string;
@@ -126,7 +158,9 @@ vi.mock("@forge/api", async (original) => ({
     queryUrls: forge.queryUrls,
     deleteUrl: forge.deleteUrl,
   },
-  fetch: forge.peerFetch,
+  get fetch() {
+    return transportPeer.fetch;
+  },
 }));
 vi.mock("@forge/teamwork-graph", async (original) => ({
   ...(await original<typeof import("@forge/teamwork-graph")>()),
@@ -155,6 +189,7 @@ vi.mock("@forge/kvs", async (original) => ({
 
 // Storage holds no Connections unless a test seeds or scripts a query.
 beforeEach(() => {
+  transportPeer = createRpcPeerFake();
   const empty = {
     where: () => empty,
     limit: () => empty,
@@ -352,11 +387,7 @@ type PeerTransport = {
 };
 
 // Each scenario gets independent installation stores and can model a network fault.
-export async function invitePeer({
-  beforeSend,
-  requestBody,
-  afterReceive,
-}: PeerTransport = {}) {
+export async function invitePeer(initialHooks: PeerTransport = {}) {
   forge.enqueue.mockResolvedValue({ jobId: "synthetic-job" });
   const stores = new Map<string, Map<string, unknown>>();
   const localStore = () => {
@@ -392,8 +423,6 @@ export async function invitePeer({
     if (localStore().has(secretKey)) throw new Error("Conflict");
     localStore().set(secretKey, value);
   });
-  const destinationEndpoint =
-    "https://99999999-9999-4999-8999-999999999999.webtrigger.atlassian.app/public/synthetic-destination";
   forge.getUrl.mockImplementation(async () =>
     peerState.localCloud === sourceCloud ? endpoint : destinationEndpoint,
   );
@@ -452,54 +481,57 @@ export async function invitePeer({
   forge.deleteSecret.mockImplementation(async (key) => {
     localStore().delete(`secret:${key}`);
   });
-  forge.peerFetch.mockImplementation(async (url: string, init: RequestInit) => {
-    const sender = peerState.localCloud;
-    expect(url).toBe(sender === sourceCloud ? destinationEndpoint : endpoint);
-    expect(init.redirect).toBe("error");
-    const raw = String(init.body);
-    const operation = JSON.parse(raw).operation;
-    beforeSend?.(operation);
-    const body = requestBody ? requestBody(raw) : raw;
-    peerState.localCloud =
-      sender === sourceCloud ? destination.cloudId : sourceCloud;
-    try {
-      const response = await onPeer(
-        {
-          method: "POST",
-          path: new URL(url).pathname,
-          userPath: "",
-          queryParameters: {},
-          headers: Object.fromEntries(
-            Object.entries(init.headers ?? {}).map(([key, value]) => [
-              key,
-              [String(value)],
-            ]),
-          ),
-          body: body,
+  const routePeers = (hooks = initialHooks) => {
+    for (const [url, receiver, expectedSender] of [
+      [endpoint, sourceCloud, destination.cloudId],
+      [destinationEndpoint, destination.cloudId, sourceCloud],
+    ] as const) {
+      const context = { installContext: `ari:cloud:jira::site/${receiver}` };
+      transportPeer.webtrigger(
+        url,
+        async (request, context) => {
+          const sender = peerState.localCloud;
+          expect(sender).toBe(expectedSender);
+          if (request.method !== "POST")
+            throw new Error("Expected a peer POST");
+          const raw = request.body ?? "";
+          const operation = JSON.parse(raw).operation;
+          hooks.beforeSend?.(operation);
+          peerState.localCloud = receiver;
+          try {
+            const response = await onPeer(
+              {
+                method: request.method,
+                headers: request.headers ?? {},
+                path: new URL(url).pathname,
+                userPath: "",
+                queryParameters: request.queryParameters ?? {},
+                body: hooks.requestBody?.(raw) ?? raw,
+              },
+              context,
+            );
+            hooks.afterReceive?.(operation, response.statusCode);
+            return {
+              statusCode: response.statusCode,
+              body: response.body ?? "",
+              headers: { "Content-Type": [], ...response.headers },
+            };
+          } finally {
+            peerState.localCloud = sender;
+          }
         },
-        { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
+        context,
       );
-      afterReceive?.(operation, response.statusCode);
-      return new Response(response.body, {
-        status: response.statusCode,
-        headers: Object.fromEntries(
-          Object.entries(response.headers ?? {}).map(([key, values]) => [
-            key,
-            values.join(","),
-          ]),
-        ),
-      });
-    } finally {
-      peerState.localCloud = sender;
     }
-  });
+  };
+  routePeers();
   jiraAdmin();
   const invitation = await rpc("connections.invite", { destination });
   peerState.localCloud = destination.cloudId;
   const imported = await rpc("connections.import", { invitation });
   const accept = () =>
     rpc("connections.accept", { connectionId: invitation.connectionId });
-  return { invitation, imported, accept, localStore };
+  return { invitation, imported, accept, localStore, routePeers };
 }
 
 export { forge };

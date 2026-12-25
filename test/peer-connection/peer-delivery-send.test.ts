@@ -3,11 +3,14 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { digest, sign } from "../../src/peer-connection/peer-wire";
 import {
   destination,
+  destinationEndpoint,
   forge,
   peerState,
+  scriptPeerReply,
   sourceCloud,
   transferDocument,
   transferWorkdown,
+  transportPeer,
 } from "./peer-harness";
 import {
   acceptAndConfirm,
@@ -38,10 +41,12 @@ const operationId = "88888888-8888-4888-8888-888888888888";
 async function activeSource() {
   const peer = await invitePendingPeer();
   await acceptAndConfirm(peer);
-  forge.peerFetch.mockClear();
   peerState.localCloud = sourceCloud;
   return { peer, connection: peer.invitation.connectionId as string };
 }
+
+const destinationRequests = () =>
+  transportPeer.requests.filter(({ url }) => url === destinationEndpoint);
 
 const candidate = (patch: Record<string, unknown> = {}) => ({
   document: transferDocument,
@@ -86,9 +91,9 @@ async function replyingAs(
     .localStore()
     .get(`secret:peer-connection:v1:${connection}:operational`) as string;
   const channel = deliveryChannel(secret, parties, connection, "1");
-  forge.peerFetch.mockImplementation(async (_url, init) => {
-    const headers = new Headers(init.headers);
-    const field = (name: string) => headers.get(`workdown-${name}`) as string;
+  scriptPeerReply(destinationEndpoint, (request) => {
+    const field = (name: string) =>
+      required(request.headers?.[`workdown-${name}`]?.[0], name);
     const signed = channel.fields(
       {
         connectionId: field("connection-id"),
@@ -97,9 +102,10 @@ async function replyingAs(
         nonce: field("nonce"),
         timestamp: field("timestamp"),
       },
-      String(init.body),
+      required(request.body, "request body"),
     );
-    return new Response(body, {
+    return {
+      body,
       status,
       headers: {
         "content-type": "application/json",
@@ -109,7 +115,7 @@ async function replyingAs(
           digest(body),
         ]),
       },
-    });
+    };
   });
 }
 
@@ -139,7 +145,7 @@ describe("Source delivery", () => {
         peerDelivery: { operationId, startedAt: Date.now() - 86_400_000 },
       }),
     ).toEqual(err("delivery-expired"));
-    expect(forge.peerFetch).not.toHaveBeenCalled();
+    expect(destinationRequests()).toHaveLength(0);
   });
 
   it("is unavailable for an unknown or revoked Connection", async () => {
@@ -160,7 +166,7 @@ describe("Source delivery", () => {
         connection,
       }),
     ).toEqual(err("connection-unavailable"));
-    expect(forge.peerFetch).not.toHaveBeenCalled();
+    expect(destinationRequests()).toHaveLength(0);
   });
 
   it("is unavailable without an operational credential", async () => {
@@ -169,7 +175,7 @@ describe("Source delivery", () => {
       .localStore()
       .delete(`secret:peer-connection:v1:${connection}:operational`);
     expect(await send(connection)).toEqual(err("connection-unavailable"));
-    expect(forge.peerFetch).not.toHaveBeenCalled();
+    expect(destinationRequests()).toHaveLength(0);
   });
 
   it.each([
@@ -193,7 +199,7 @@ describe("Source delivery", () => {
         return { ...value, revision: "replaced" };
       });
       expect(await send(connection)).toEqual(err("connection-unavailable"));
-      expect(forge.peerFetch).toHaveBeenCalledTimes(sent);
+      expect(destinationRequests()).toHaveLength(sent);
     },
   );
 
@@ -206,18 +212,34 @@ describe("Source delivery", () => {
     ).toEqual(err("connection-unavailable"));
   });
 
-  it.each([
-    [
-      "an unsigned reply",
-      async () =>
-        forge.peerFetch.mockResolvedValue(
-          new Response("Unavailable", { status: 503 }),
-        ),
-    ],
-  ])("is unconfirmed after %s", async (_label, arrange) => {
+  it("propagates a timeout when the signal aborts a pending delivery", async () => {
     const { connection } = await activeSource();
-    await arrange();
+    const timeout = new AbortController();
+    const timeoutSignal = vi
+      .spyOn(AbortSignal, "timeout")
+      .mockReturnValue(timeout.signal);
+    transportPeer.pendingUntilAbort(destinationEndpoint);
+
+    const outcome = expect(send(connection)).rejects.toMatchObject({
+      name: "TimeoutError",
+    });
+    try {
+      await vi.waitFor(() => expect(destinationRequests()).toHaveLength(1));
+      expect(timeoutSignal).toHaveBeenCalledWith(4000);
+    } finally {
+      timeout.abort(new DOMException("Synthetic timeout", "TimeoutError"));
+      await outcome;
+    }
+  });
+
+  it("is unconfirmed after an unsigned reply", async () => {
+    const { connection } = await activeSource();
+    transportPeer.raw(destinationEndpoint, {
+      status: 503,
+      body: "Unavailable",
+    });
     expect(await send(connection)).toEqual(err("delivery-unconfirmed"));
+    expect(destinationRequests()).toHaveLength(1);
   });
 
   it.each([
@@ -254,7 +276,7 @@ describe("Source delivery", () => {
 
   it("lets a transport failure reach the caller", async () => {
     const { connection } = await activeSource();
-    forge.peerFetch.mockRejectedValue(new Error("Synthetic outage"));
-    await expect(send(connection)).rejects.toThrow("Synthetic outage");
+    transportPeer.disconnect(destinationEndpoint);
+    await expect(send(connection)).rejects.toThrow("RPC peer disconnected");
   });
 });
