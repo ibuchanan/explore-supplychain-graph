@@ -1,8 +1,10 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { exchangeDocumentKey, graphExternalId } from "../support/exchange-keys";
 import {
   destination,
   endpoint,
+  failure,
   forge,
   invitePeer,
   jiraAdmin,
@@ -16,7 +18,6 @@ import {
   transferWorkdown,
   webhookConfiguration,
 } from "./peer-harness";
-import { exchangeDocumentKey, graphExternalId } from "../support/exchange-keys";
 
 it("reads retained Workdown locally on an enabled incoming Peer Connection", async () => {
   jiraAdmin(false);
@@ -67,8 +68,7 @@ it("reads retained Workdown locally on an enabled incoming Peer Connection", asy
     return undefined;
   });
   const read = () => rpc("document.get", { connection, document });
-  const { result } = JSON.parse((await read()).body);
-  expect(result).toEqual({
+  expect(await read()).toEqual({
     connection,
     document,
     loopback: false,
@@ -157,11 +157,10 @@ async function givenIncomingPeer(webhook: "unconfigured" | "configured") {
     restoreClock();
     jiraAdmin();
     try {
-      expect(
-        JSON.parse(
-          (await rpc("webhooks.set", { connection, configuration })).body,
-        ).result,
-      ).toEqual({ connection, configured: configuration !== null });
+      expect(await rpc("webhooks.set", { connection, configuration })).toEqual({
+        connection,
+        configured: configuration !== null,
+      });
     } finally {
       jiraAdmin(false);
       setClock(resumeAt);
@@ -240,8 +239,7 @@ async function ingestAccepted(peer: IncomingPeer) {
 }
 
 const publicationStatus = async ({ connection, document }: IncomingPeer) =>
-  JSON.parse((await rpc("publication.status", { connection, document })).body)
-    .result;
+  rpc("publication.status", { connection, document });
 const notice = async (peer: IncomingPeer) =>
   (await publicationStatus(peer)).notification;
 
@@ -297,10 +295,11 @@ describe("a signed peer publication on the Destination", () => {
     const peer = await givenIncomingPeer("unconfigured");
     await deliverSigned(peer);
     const { connection, document, workdown } = peer;
-    expect(
-      JSON.parse((await rpc("document.get", { connection, document })).body)
-        .result,
-    ).toMatchObject({ workdown, updateSequenceNumber: 12, loopback: false });
+    expect(await rpc("document.get", { connection, document })).toMatchObject({
+      workdown,
+      updateSequenceNumber: 12,
+      loopback: false,
+    });
   });
 
   it("publishes the delivered document to the Graph and records the sequence", async () => {
@@ -408,21 +407,20 @@ async function deliverRetainedUpdate() {
       }
     },
   });
-  expect(imported.result.state).toBe("pending");
+  expect(imported.state).toBe("pending");
   const acceptance = await accept();
-  expect(acceptance.result).toMatchObject({
+  expect(acceptance).toMatchObject({
     direction: "incoming",
     state: "active",
     readiness: "confirmed",
     credentialGeneration: 1,
   });
-  expect(JSON.stringify(acceptance.result)).not.toContain(
-    invitation.bootstrapSecret,
-  );
-  expect(JSON.stringify(acceptance.result)).not.toContain(
-    "webtrigger.atlassian.app",
-  );
-  expect(await accept()).toMatchObject({ error: { code: -32016 } });
+  expect(JSON.stringify(acceptance)).not.toContain(invitation.bootstrapSecret);
+  expect(JSON.stringify(acceptance)).not.toContain("webtrigger.atlassian.app");
+  expect(await failure(accept())).toMatchObject({
+    kind: "rpc",
+    code: -32016,
+  });
   const connection = invitation.connectionId;
   peerState.localCloud = sourceCloud;
   let summary = "Shared subject";
@@ -471,26 +469,20 @@ async function deliverRetainedUpdate() {
     throw Error("Unexpected Jira request");
   });
   expect(
-    JSON.parse(
-      (
-        await rpc("exchange.start", {
-          connection,
-          profile: "jira-epic",
-          issue: "DEMO-42",
-        })
-      ).body,
+    await failure(
+      rpc("exchange.start", {
+        connection,
+        profile: "jira-epic",
+        issue: "DEMO-42",
+      }),
     ),
-  ).toMatchObject({ error: { code: -32011 } });
+  ).toMatchObject({ kind: "rpc", code: -32011 });
   expect(dropped).toBe(true);
   expect(
-    JSON.parse(
-      (
-        await rpc("exchange.status", {
-          connection,
-          document: transferDocument,
-        })
-      ).body,
-    ).result,
+    await rpc("exchange.status", {
+      connection,
+      document: transferDocument,
+    }),
   ).toMatchObject({ loopback: false, delivery: { state: "retrying" } });
   const sends = () =>
     forge.peerFetch.mock.calls
@@ -514,14 +506,10 @@ async function deliverRetainedUpdate() {
       { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
     );
     expect(
-      JSON.parse(
-        (
-          await rpc("exchange.status", {
-            connection,
-            document: transferDocument,
-          })
-        ).body,
-      ).result,
+      await rpc("exchange.status", {
+        connection,
+        document: transferDocument,
+      }),
     ).toMatchObject({
       loopback: false,
       delivery: {
@@ -549,9 +537,10 @@ async function deliverRetainedUpdate() {
   ).toHaveLength(1);
   peerState.localCloud = destination.cloudId;
   const read = { connection, document: transferDocument };
-  expect(
-    JSON.parse((await rpc("document.get", read)).body).result,
-  ).toMatchObject({ loopback: false, updateSequenceNumber: 1 });
+  expect(await rpc("document.get", read)).toMatchObject({
+    loopback: false,
+    updateSequenceNumber: 1,
+  });
   summary = "Updated shared subject";
   peerState.localCloud = sourceCloud;
   await onJiraChange(
@@ -559,9 +548,7 @@ async function deliverRetainedUpdate() {
     { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
   );
   peerState.localCloud = destination.cloudId;
-  expect(
-    JSON.parse((await rpc("document.get", read)).body).result,
-  ).toMatchObject({
+  expect(await rpc("document.get", read)).toMatchObject({
     updateSequenceNumber: 2,
     workdown: expect.stringContaining(summary),
   });
@@ -597,9 +584,7 @@ async function withdrawalFixture() {
     );
   const cleanup = () => consume(body, "withdrawal", "synthetic-job");
   const revoke = async () =>
-    JSON.parse(
-      (await rpc("connections.revoke", { connectionId: connection })).body,
-    ).result;
+    rpc("connections.revoke", { connectionId: connection });
   return {
     accepted,
     body,
@@ -630,9 +615,10 @@ async function withdrawalFixture() {
       expect(forge.enqueue).toHaveBeenCalledWith(
         expect.objectContaining({ body }),
       );
-      expect(
-        JSON.parse((await rpc("document.get", read)).body).error,
-      ).toMatchObject({ code: -32010 });
+      expect(await failure(rpc("document.get", read))).toMatchObject({
+        kind: "rpc",
+        code: -32010,
+      });
     },
     addPublishedConnector(connector: string) {
       const entry = [...localStore()].find(([key]) =>

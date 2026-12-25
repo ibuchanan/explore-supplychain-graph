@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import {
   destination,
   endpoint,
+  failure,
   forge,
   invitePeer,
   jiraAdmin,
@@ -74,9 +75,9 @@ it("does not undo a pending invitation when Operational storage fails", async ()
   jiraAdmin();
   forge.getUrl.mockResolvedValue(endpoint);
   forge.operational.mockRejectedValue(Error("storage offline"));
-  expect(
-    JSON.parse((await rpc("connections.invite", { destination })).body).result,
-  ).toMatchObject({ connectionId: expect.any(String) });
+  expect(await rpc("connections.invite", { destination })).toMatchObject({
+    connectionId: expect.any(String),
+  });
   expect(operational()).toHaveLength(1);
 });
 
@@ -94,10 +95,9 @@ it("distinguishes a refused import and lost readiness acknowledgment from a comp
     destination: { ...destination, cloudId: invitation.source.cloudId },
   };
   expect(
-    JSON.parse((await rpc("connections.import", { invitation: invalid })).body)
-      .error,
-  ).toBeDefined();
-  expect((await accept()).error).toBeDefined();
+    (await failure(rpc("connections.import", { invitation: invalid }))).kind,
+  ).toBe("rpc");
+  expect((await failure(accept())).kind).toBe("rpc");
   const events = operational().map(({ event }) => event.data);
   expect(events).toContainEqual(
     expect.objectContaining({
@@ -141,7 +141,7 @@ it("does not correlate a peer refusal to a Connection until the peer is authenti
       });
     },
   });
-  expect((await accept()).error).toBeDefined();
+  expect((await failure(accept())).kind).toBe("rpc");
   const events = operational().map(({ event }) => event.data);
   expect(events).toContainEqual(
     expect.objectContaining({
@@ -170,9 +170,9 @@ it("reports failed invitation storage without using an uncommitted Connection ID
   jiraAdmin();
   forge.getUrl.mockResolvedValue(endpoint);
   forge.setSecret.mockRejectedValue(Error("private storage detail"));
-  expect(
-    JSON.parse((await rpc("connections.invite", { destination })).body).error,
-  ).toBeDefined();
+  expect((await failure(rpc("connections.invite", { destination }))).kind).toBe(
+    "rpc",
+  );
   const [record] = operational();
   expect(record.event.data).toMatchObject({
     stage: "invite",
@@ -184,8 +184,8 @@ it("reports failed invitation storage without using an uncommitted Connection ID
 });
 it("distinguishes a pending import and intermediate acceptance from confirmed readiness on both peers", async () => {
   const { invitation, imported, accept } = await invitePeer();
-  expect(imported.result.state).toBe("pending");
-  expect((await accept()).result.readiness).toBe("confirmed");
+  expect(imported.state).toBe("pending");
+  expect((await accept()).readiness).toBe("confirmed");
   const events = operational().map(({ event }) => event.data);
   expect(events.map(({ stage, outcome }) => [stage, outcome])).toEqual([
     ["invite", "pending"],
@@ -248,8 +248,8 @@ it.each([
       else forge.getUrl.mockResolvedValue(value);
 
       expect(
-        JSON.parse((await rpc("connections.invite", { destination })).body),
-      ).toMatchObject({ error: { code: -32015 } });
+        await failure(rpc("connections.invite", { destination })),
+      ).toMatchObject({ kind: "rpc", code: -32015 });
       const records = operational();
       expect(records).toHaveLength(1);
       expect(records[0].event.data).toMatchObject({
@@ -350,9 +350,7 @@ it.each([
 it("stores confirmed invitation creation under its Connection ID without invitation material", async () => {
   jiraAdmin();
   forge.getUrl.mockResolvedValue(endpoint);
-  const { result } = JSON.parse(
-    (await rpc("connections.invite", { destination })).body,
-  );
+  const result = await rpc("connections.invite", { destination });
   const records = operational();
   expect(records).toEqual([
     expect.objectContaining({

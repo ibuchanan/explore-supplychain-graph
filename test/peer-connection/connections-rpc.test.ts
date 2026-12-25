@@ -2,6 +2,7 @@ import { expect, it, vi } from "vitest";
 import {
   destination,
   endpoint,
+  failure,
   forge,
   jiraAdmin,
   peerState,
@@ -10,42 +11,37 @@ import {
   webhookConfiguration,
   webhookConnection,
   webhookDestination,
+  webtrigger,
 } from "./peer-harness";
 
 it("lets a Destination Site Admin replace and remove a private webhook", async () => {
   webhookDestination();
   const connection = webhookConnection;
-  const get = async () =>
-    JSON.parse((await rpc("webhooks.get", { connection })).body);
-  const set = async (configuration: unknown) =>
-    JSON.parse((await rpc("webhooks.set", { connection, configuration })).body);
-  expect((await get()).result).toEqual({ connection, configured: false });
-  expect((await set(webhookConfiguration)).result).toEqual({
+  const get = () => rpc("webhooks.get", { connection });
+  const set = (configuration: unknown) =>
+    rpc("webhooks.set", { connection, configuration });
+  expect(await get()).toEqual({ connection, configured: false });
+  expect(await set(webhookConfiguration)).toEqual({
     connection,
     configured: true,
   });
-  expect((await get()).result).toEqual({ connection, configured: true });
+  expect(await get()).toEqual({ connection, configured: true });
   expect(
-    (
-      await set({
-        ...webhookConfiguration,
-        webhookSecret: "synthetic-replacement",
-      })
-    ).result,
+    await set({
+      ...webhookConfiguration,
+      webhookSecret: "synthetic-replacement",
+    }),
   ).toEqual({ connection, configured: true });
-  expect((await set(null)).result).toEqual({ connection, configured: false });
-  expect((await get()).result).toEqual({ connection, configured: false });
+  expect(await set(null)).toEqual({ connection, configured: false });
+  expect(await get()).toEqual({ connection, configured: false });
   expect(forge.peerFetch).not.toHaveBeenCalled();
   expect(JSON.stringify(forge.audit.mock.calls)).not.toMatch(
     /synthetic-token|api-private\.atlassian\.com/,
   );
 });
 
-const webhookCall = async (
-  method: string,
-  params: unknown,
-  id: number | null = 1,
-) => JSON.parse((await rpc(`webhooks.${method}`, params, id)).body);
+const webhookCall = (method: string, params: object) =>
+  rpc(`webhooks.${method}`, params);
 const webhookSet = (configuration: unknown) =>
   webhookCall("set", { connection: webhookConnection, configuration });
 const webhookGet = () => webhookCall("get", { connection: webhookConnection });
@@ -53,9 +49,13 @@ const webhookGet = () => webhookCall("get", { connection: webhookConnection });
 it("denies webhook get and set without current Destination Site Admin authority", async () => {
   webhookDestination();
   jiraAdmin(false);
-  expect(await webhookGet()).toMatchObject({ error: { code: -32001 } });
-  expect(await webhookSet(webhookConfiguration)).toMatchObject({
-    error: { code: -32001 },
+  expect(await failure(webhookGet())).toMatchObject({
+    kind: "rpc",
+    code: -32001,
+  });
+  expect(await failure(webhookSet(webhookConfiguration))).toMatchObject({
+    kind: "rpc",
+    code: -32001,
   });
   expect(forge.readEntity).not.toHaveBeenCalled();
 });
@@ -63,15 +63,22 @@ it("denies webhook get and set without current Destination Site Admin authority"
 it("rejects a webhook set without a configuration or as a notification", async () => {
   webhookDestination();
   expect(
-    await webhookCall("set", { connection: webhookConnection }),
-  ).toMatchObject({ error: { code: -32602 } });
-  expect(
-    await webhookCall(
-      "set",
-      { connection: webhookConnection, configuration: webhookConfiguration },
-      null,
-    ),
-  ).toMatchObject({ error: { code: -32600 } });
+    await failure(webhookCall("set", { connection: webhookConnection })),
+  ).toMatchObject({ kind: "rpc", code: -32602 });
+  const notification = await webtrigger().request({
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: null,
+      method: "webhooks.set",
+      params: {
+        connection: webhookConnection,
+        configuration: webhookConfiguration,
+      },
+    }),
+  });
+  expect(JSON.parse(notification.body)).toMatchObject({
+    error: { code: -32600 },
+  });
 });
 
 it.each([
@@ -83,8 +90,11 @@ it.each([
   ["a trailing newline", `${webhookConfiguration.url}\n`],
 ])("rejects a webhook URL with %s", async (_label, url) => {
   webhookDestination();
-  expect(await webhookSet({ ...webhookConfiguration, url })).toMatchObject({
-    error: { code: -32602 },
+  expect(
+    await failure(webhookSet({ ...webhookConfiguration, url })),
+  ).toMatchObject({
+    kind: "rpc",
+    code: -32602,
   });
 });
 
@@ -94,17 +104,22 @@ it.each([
   ["a revoked Connection", { state: "revoked" }],
 ])("refuses webhook get and set for %s", async (_label, record) => {
   webhookDestination(record);
-  expect(await webhookSet(webhookConfiguration)).toMatchObject({
-    error: { code: -32010 },
+  expect(await failure(webhookSet(webhookConfiguration))).toMatchObject({
+    kind: "rpc",
+    code: -32010,
   });
-  expect(await webhookGet()).toMatchObject({ error: { code: -32010 } });
+  expect(await failure(webhookGet())).toMatchObject({
+    kind: "rpc",
+    code: -32010,
+  });
 });
 
 it("does not store a webhook secret when the durable audit fails", async () => {
   webhookDestination();
   forge.audit.mockRejectedValue(new Error("Unavailable"));
-  expect(await webhookSet(webhookConfiguration)).toMatchObject({
-    error: { code: -32603 },
+  expect(await failure(webhookSet(webhookConfiguration))).toMatchObject({
+    kind: "rpc",
+    code: -32603,
   });
   expect(forge.setSecret).not.toHaveBeenCalled();
   expect(forge.peerFetch).not.toHaveBeenCalled();
@@ -113,10 +128,12 @@ it("does not store a webhook secret when the durable audit fails", async () => {
 it("does not revoke a Connection if the durable attempt audit fails", async () => {
   jiraAdmin();
   forge.audit.mockRejectedValue(new Error("Unavailable"));
-  const response = await rpc("connections.revoke", {
-    connectionId: "77777777-7777-4777-8777-777777777777",
-  });
-  expect(JSON.parse(response.body)).toMatchObject({ error: { code: -32603 } });
+  const response = await failure(
+    rpc("connections.revoke", {
+      connectionId: "77777777-7777-4777-8777-777777777777",
+    }),
+  );
+  expect(response).toMatchObject({ kind: "rpc", code: -32603 });
   expect(forge.readEntity).not.toHaveBeenCalled();
   expect(forge.transact).not.toHaveBeenCalled();
   expect(forge.peerFetch).not.toHaveBeenCalled();
@@ -128,8 +145,8 @@ it("does not mint or store an invitation if the durable attempt audit fails", as
     if (value.event.type === "com.forge-ahead.rpc.attempt")
       throw new Error("Unavailable");
   });
-  const response = await rpc("connections.invite", { destination });
-  expect(JSON.parse(response.body)).toMatchObject({ error: { code: -32603 } });
+  const response = await failure(rpc("connections.invite", { destination }));
+  expect(response).toMatchObject({ kind: "rpc", code: -32603 });
   expect(forge.audit).toHaveBeenCalledWith(
     expect.any(String),
     expect.objectContaining({
@@ -145,9 +162,7 @@ it("does not mint or store an invitation if the durable attempt audit fails", as
 it("checks admin authority before rejecting a conflicting installation identity", async () => {
   jiraAdmin();
   forge.getUrl.mockResolvedValue(endpoint);
-  const { result: invitation } = JSON.parse(
-    (await rpc("connections.invite", { destination })).body,
-  );
+  const invitation = await rpc("connections.invite", { destination });
   vi.clearAllMocks();
   peerState.installationCloudOverride = destination.cloudId;
 
@@ -159,12 +174,14 @@ it("checks admin authority before rejecting a conflicting installation identity"
     ["connections.revoke", { connectionId: webhookConnection }],
   ] as const) {
     jiraAdmin(false);
-    expect(JSON.parse((await rpc(method, params)).body)).toMatchObject({
-      error: { code: -32001 },
+    expect(await failure(rpc(method, params))).toMatchObject({
+      kind: "rpc",
+      code: -32001,
     });
     jiraAdmin();
-    expect(JSON.parse((await rpc(method, params)).body)).toMatchObject({
-      error: { code: -32015 },
+    expect(await failure(rpc(method, params))).toMatchObject({
+      kind: "rpc",
+      code: -32015,
     });
   }
   expect(forge.getUrl).not.toHaveBeenCalled();
@@ -180,7 +197,14 @@ const invitationEndpoint =
 async function inviteOnce() {
   jiraAdmin();
   forge.getUrl.mockResolvedValue(invitationEndpoint);
-  const response = await rpc("connections.invite", { destination });
+  const response = await webtrigger().request({
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "connections.invite",
+      params: { destination },
+    }),
+  });
   return { response, result: JSON.parse(response.body).result };
 }
 const auditTypes = () =>
@@ -268,9 +292,7 @@ it("keeps the endpoint and bootstrap secret out of the audit log", async () => {
 
 it("mints a distinct Connection and secret for each invitation", async () => {
   const { result: first } = await inviteOnce();
-  const second = JSON.parse(
-    (await rpc("connections.invite", { destination })).body,
-  ).result;
+  const second = await rpc("connections.invite", { destination });
   expect(second.connectionId).not.toBe(first.connectionId);
   expect(second.bootstrapSecret).not.toBe(first.bootstrapSecret);
 });
@@ -284,8 +306,8 @@ it.each(["bootstrap", "record"])(
       Error("Write unavailable"),
     );
     expect(
-      JSON.parse((await rpc("connections.invite", { destination })).body),
-    ).toMatchObject({ error: { code: -32012 } });
+      await failure(rpc("connections.invite", { destination })),
+    ).toMatchObject({ kind: "rpc", code: -32012 });
     expect(
       forge.audit.mock.calls.map(([, value]) => value.event.type),
     ).not.toContain("com.workdown.connection.invitation-created");
@@ -295,22 +317,17 @@ it.each(["bootstrap", "record"])(
 it("imports only at the intended Destination and refuses a repeat without replacing credentials", async () => {
   jiraAdmin();
   forge.getUrl.mockResolvedValue(endpoint);
-  const { result: invitation } = JSON.parse(
-    (await rpc("connections.invite", { destination })).body,
+  const invitation = await rpc("connections.invite", { destination });
+  expect((await failure(rpc("connections.import", { invitation }))).code).toBe(
+    -32016,
   );
-  expect(
-    JSON.parse((await rpc("connections.import", { invitation })).body).error
-      .code,
-  ).toBe(-32016);
   const records = new Map<string, unknown>();
   peerState.localCloud = destination.cloudId;
   forge.get.mockImplementation(async (key) => records.get(key));
   forge.set.mockImplementation(async (key, value) => {
     records.set(key, value);
   });
-  const { result } = JSON.parse(
-    (await rpc("connections.import", { invitation })).body,
-  );
+  const result = await rpc("connections.import", { invitation });
   expect(result).toEqual({
     connectionId: invitation.connectionId,
     direction: "incoming",
@@ -323,10 +340,9 @@ it("imports only at the intended Destination and refuses a repeat without replac
     invitationExpiresAt: invitation.expiresAt,
     invitationExpired: false,
   });
-  expect(
-    JSON.parse((await rpc("connections.import", { invitation })).body).error
-      .code,
-  ).toBe(-32017);
+  expect((await failure(rpc("connections.import", { invitation }))).code).toBe(
+    -32017,
+  );
   expect(forge.setSecret).toHaveBeenCalledTimes(2);
 });
 
@@ -346,23 +362,18 @@ it("cancels a local invitation without a peer and rejects subsequent acceptance"
       },
     }),
   });
-  const { result: invitation } = JSON.parse(
-    (await rpc("connections.invite", { destination })).body,
-  );
+  const invitation = await rpc("connections.invite", { destination });
   const params = { connectionId: invitation.connectionId };
-  const revoke = async () =>
-    JSON.parse((await rpc("connections.revoke", params)).body);
+  const revoke = () => rpc("connections.revoke", params);
   const first = await revoke();
-  expect(first.result).toMatchObject({
+  expect(first).toMatchObject({
     ...params,
     direction: "outgoing",
     state: "revoked",
     revocationNotification: "not-applicable",
   });
-  expect((await revoke()).result).toEqual(first.result);
-  expect(
-    JSON.parse((await rpc("connections.accept", params)).body).error.code,
-  ).toBe(-32016);
+  expect(await revoke()).toEqual(first);
+  expect((await failure(rpc("connections.accept", params))).code).toBe(-32016);
 });
 
 it("lists expired pending Connections without disclosing endpoints or credentials", async () => {
@@ -384,7 +395,7 @@ it("lists expired pending Connections without disclosing endpoints or credential
   forge.query.mockReturnValue({
     where: () => ({ limit: () => ({ getMany }) }),
   });
-  const { result } = JSON.parse((await rpc("connections.list", {})).body);
+  const result = await rpc("connections.list", {});
   expect(result).toEqual({
     connections: [
       {
@@ -421,7 +432,7 @@ it("reports unknown withdrawal for a legacy revoked Destination Connection", asy
       }),
     }),
   });
-  const { result } = JSON.parse((await rpc("connections.list", {})).body);
+  const result = await rpc("connections.list", {});
   const unknown = { state: "unknown", lastFailure: null, nextAttemptAt: null };
   expect(result.connections[0]).toMatchObject({
     state: "revoked",
@@ -453,7 +464,7 @@ it("lists an inconsistent stored Connection unchanged and logs why", async () =>
       }),
     }),
   });
-  const { result } = JSON.parse((await rpc("connections.list", {})).body);
+  const result = await rpc("connections.list", {});
   expect(result.connections).toEqual([value]);
   expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual(
     expect.objectContaining({
@@ -473,18 +484,17 @@ it("binds continuations to the installation and original page size", async () =>
     cursor: () => ({ getMany: secondPage }),
   });
   forge.query.mockReturnValue({ where: () => ({ limit }) });
-  const invoke = async (params: unknown) =>
-    JSON.parse((await rpc("connections.list", params)).body);
+  const invoke = (params: object) => rpc("connections.list", params);
   const first = await invoke({ limit: 1 });
-  const cursor = first.result.nextCursor;
+  const cursor = first.nextCursor;
   expect(typeof cursor).toBe("string");
   expect(cursor).not.toContain("native-cursor");
-  expect((await invoke({ cursor, limit: 2 })).error.code).toBe(-32602);
-  expect((await invoke({ cursor: `A${cursor}` })).error.code).toBe(-32602);
-  expect((await invoke({ cursor })).result).toEqual({ connections: [] });
+  expect((await failure(invoke({ cursor, limit: 2 }))).code).toBe(-32602);
+  expect((await failure(invoke({ cursor: `A${cursor}` }))).code).toBe(-32602);
+  expect(await invoke({ cursor })).toEqual({ connections: [] });
   expect(limit).toHaveBeenLastCalledWith(1);
   peerState.localCloud = destination.cloudId;
-  expect((await invoke({ cursor })).error.code).toBe(-32602);
+  expect((await failure(invoke({ cursor }))).code).toBe(-32602);
   expect(secondPage).toHaveBeenCalledOnce();
 });
 
@@ -493,9 +503,7 @@ it.each(["connections.invite", "connections.import", "connections.list"])(
   async (method) => {
     jiraAdmin();
     forge.getUrl.mockResolvedValue(endpoint);
-    const { result: invitation } = JSON.parse(
-      (await rpc("connections.invite", { destination })).body,
-    );
+    const invitation = await rpc("connections.invite", { destination });
     peerState.localCloud = destination.cloudId;
     vi.clearAllMocks();
     jiraAdmin(false);
@@ -505,9 +513,7 @@ it.each(["connections.invite", "connections.import", "connections.list"])(
         : method === "connections.import"
           ? { invitation }
           : {};
-    expect(JSON.parse((await rpc(method, params)).body).error.code).toBe(
-      -32001,
-    );
+    expect((await failure(rpc(method, params))).code).toBe(-32001);
     expect(forge.get).not.toHaveBeenCalled();
     expect(forge.query).not.toHaveBeenCalled();
     expect(forge.set).not.toHaveBeenCalled();
@@ -519,12 +525,12 @@ it.each(["connections.accept", "connections.revoke"])(
   "denies %s without current Site Admin authority",
   async (method) => {
     jiraAdmin(false);
-    const response = await rpc(method, {
-      connectionId: "77777777-7777-4777-8777-777777777777",
-    });
-    expect(JSON.parse(response.body)).toMatchObject({
-      error: { code: -32001 },
-    });
+    const response = await failure(
+      rpc(method, {
+        connectionId: "77777777-7777-4777-8777-777777777777",
+      }),
+    );
+    expect(response).toMatchObject({ kind: "rpc", code: -32001 });
     expect(forge.get).not.toHaveBeenCalled();
     expect(forge.set).not.toHaveBeenCalled();
   },
@@ -533,16 +539,16 @@ it.each(["connections.accept", "connections.revoke"])(
 it("refuses to accept a local outgoing invitation", async () => {
   jiraAdmin();
   forge.getUrl.mockResolvedValue(endpoint);
-  const { result: invitation } = JSON.parse(
-    (await rpc("connections.invite", { destination })).body,
-  );
+  const invitation = await rpc("connections.invite", { destination });
   forge.get.mockResolvedValue(forge.set.mock.calls[0]?.[1]);
   forge.set.mockClear();
   forge.setSecret.mockClear();
-  const response = await rpc("connections.accept", {
-    connectionId: invitation.connectionId,
-  });
-  expect(JSON.parse(response.body)).toMatchObject({ error: { code: -32016 } });
+  const response = await failure(
+    rpc("connections.accept", {
+      connectionId: invitation.connectionId,
+    }),
+  );
+  expect(response).toMatchObject({ kind: "rpc", code: -32016 });
   expect(forge.getSecret).not.toHaveBeenCalled();
   expect(forge.set).not.toHaveBeenCalled();
   expect(forge.setSecret).not.toHaveBeenCalled();
@@ -551,18 +557,28 @@ it("refuses to accept a local outgoing invitation", async () => {
 it("does not process a notification or unrecognized invite parameter", async () => {
   jiraAdmin();
   expect(
-    JSON.parse((await rpc("connections.invite", { destination }, null)).body)
-      .error.code,
-  ).toBe(-32600);
-  expect(
     JSON.parse(
       (
-        await rpc("connections.invite", {
-          destination,
-          installationId: sourceCloud,
+        await webtrigger().request({
+          body: JSON.stringify({
+            jsonrpc: "2.0",
+            id: null,
+            method: "connections.invite",
+            params: { destination },
+          }),
         })
       ).body,
     ).error.code,
+  ).toBe(-32600);
+  expect(
+    (
+      await failure(
+        rpc("connections.invite", {
+          destination,
+          installationId: sourceCloud,
+        }),
+      )
+    ).code,
   ).toBe(-32602);
   expect(forge.setSecret).not.toHaveBeenCalled();
 });
@@ -570,9 +586,7 @@ it("does not process a notification or unrecognized invite parameter", async () 
 it("refuses expired or unsafe invitations before storing a secret", async () => {
   jiraAdmin();
   forge.getUrl.mockResolvedValue(endpoint);
-  const { result: invitation } = JSON.parse(
-    (await rpc("connections.invite", { destination })).body,
-  );
+  const invitation = await rpc("connections.invite", { destination });
   peerState.localCloud = destination.cloudId;
   vi.clearAllMocks();
   for (const change of [
@@ -610,13 +624,13 @@ it("refuses expired or unsafe invitations before storing a secret", async () => 
     },
   ]) {
     expect(
-      JSON.parse(
-        (
-          await rpc("connections.import", {
+      (
+        await failure(
+          rpc("connections.import", {
             invitation: { ...invitation, ...change },
-          })
-        ).body,
-      ).error.code,
+          }),
+        )
+      ).code,
     ).toBe(-32016);
   }
   expect(forge.setSecret).not.toHaveBeenCalled();

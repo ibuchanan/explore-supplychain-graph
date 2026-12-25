@@ -1,6 +1,7 @@
 import { expect } from "vitest";
 import {
   destination,
+  failure,
   forge,
   invitePeer,
   onRetry,
@@ -39,12 +40,12 @@ export async function invitePendingPeer(
   ...args: Parameters<typeof invitePeer>
 ) {
   const peer = await invitePeer(...args);
-  expect(peer.imported.result.state).toBe("pending");
+  expect(peer.imported.state).toBe("pending");
   return peer;
 }
 
 export async function acceptAndConfirm({ accept, invitation }: Peer) {
-  const { result } = await accept();
+  const result = await accept();
   expect(result).toMatchObject({
     direction: "incoming",
     state: "active",
@@ -53,25 +54,19 @@ export async function acceptAndConfirm({ accept, invitation }: Peer) {
   });
   expect(JSON.stringify(result)).not.toContain(invitation.bootstrapSecret);
   expect(JSON.stringify(result)).not.toContain("webtrigger.atlassian.app");
-  expect(await accept()).toMatchObject({ error: { code: -32016 } });
+  expect(await failure(accept())).toMatchObject({ kind: "rpc", code: -32016 });
 }
 
 export async function connectionsAt(cloud: string) {
   peerState.localCloud = cloud;
-  return JSON.parse((await rpc("connections.list", {})).body).result
-    .connections;
+  return (await rpc("connections.list", {})).connections;
 }
 
 export async function revoke(peer: Peer, initiator = destination.cloudId) {
   peerState.localCloud = initiator;
-  const { result } = JSON.parse(
-    (
-      await rpc("connections.revoke", {
-        connectionId: peer.invitation.connectionId,
-      })
-    ).body,
-  );
-  return result;
+  return rpc("connections.revoke", {
+    connectionId: peer.invitation.connectionId,
+  });
 }
 
 export function queuedRevocation(index = 0) {

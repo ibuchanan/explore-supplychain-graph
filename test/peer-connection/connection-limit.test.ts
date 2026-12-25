@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import {
   destination,
+  failure,
   forge,
   invitePeer,
   peerState,
@@ -13,12 +14,10 @@ afterEach(() => {
   peerState.localCloud = sourceCloud;
 });
 
-const call = async (method: string, params: unknown) =>
-  JSON.parse((await rpc(method, params)).body);
 const invite = (site: object = destination) =>
-  call("connections.invite", { destination: site });
+  rpc("connections.invite", { destination: site });
 const listed = async () =>
-  (await call("connections.list", {})).result.connections as Array<{
+  (await rpc("connections.list", {})).connections as Array<{
     connectionId: string;
     direction: string;
     state: string;
@@ -30,7 +29,7 @@ const setupEvents = () =>
 
 it("refuses an outgoing invitation once ten outgoing Peer Connections can be active", async () => {
   const { invitation, accept } = await invitePeer();
-  expect((await accept()).result).toMatchObject({ state: "active" });
+  expect(await accept()).toMatchObject({ state: "active" });
   peerState.localCloud = sourceCloud;
   expect(await listed()).toEqual([
     expect.objectContaining({
@@ -40,10 +39,10 @@ it("refuses an outgoing invitation once ten outgoing Peer Connections can be act
     }),
   ]);
   for (let pending = 0; pending < 9; pending++)
-    expect((await invite()).result).toBeDefined();
+    expect(await invite()).toBeDefined();
 
   forge.setSecret.mockClear();
-  expect(await invite()).toMatchObject({ error: { code: -32602 } });
+  expect(await failure(invite())).toMatchObject({ kind: "rpc", code: -32602 });
   expect(forge.setSecret).not.toHaveBeenCalled();
   expect(await listed()).toHaveLength(10);
   expect(setupEvents()).toContainEqual(
@@ -68,15 +67,21 @@ it("counts neither incoming, revoked, nor expired Connections toward the limit",
   };
   const invited: string[] = [];
   for (let outgoing = 0; outgoing < 10; outgoing++)
-    invited.push((await invite(back)).result.connectionId);
-  expect(await invite(back)).toMatchObject({ error: { code: -32602 } });
+    invited.push((await invite(back)).connectionId);
+  expect(await failure(invite(back))).toMatchObject({
+    kind: "rpc",
+    code: -32602,
+  });
 
   expect(
-    (await call("connections.revoke", { connectionId: invited[0] })).result,
+    await rpc("connections.revoke", { connectionId: invited[0] }),
   ).toMatchObject({ state: "revoked" });
-  expect((await invite(back)).result).toBeDefined();
-  expect(await invite(back)).toMatchObject({ error: { code: -32602 } });
+  expect(await invite(back)).toBeDefined();
+  expect(await failure(invite(back))).toMatchObject({
+    kind: "rpc",
+    code: -32602,
+  });
 
   vi.setSystemTime(new Date("2026-12-16T00:00:00.001Z"));
-  expect((await invite(back)).result).toBeDefined();
+  expect(await invite(back)).toBeDefined();
 });

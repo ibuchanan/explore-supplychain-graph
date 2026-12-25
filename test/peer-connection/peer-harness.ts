@@ -11,6 +11,10 @@ import {
   sign,
 } from "../../src/peer-connection/peer-wire";
 import { onRetry } from "../../src/retry-trigger";
+import { failure, harness } from "../support/installation";
+
+// Re-export after importing: vitest hoists vi.mock above imports, not `export … from`.
+export { failure };
 
 vi.mock("../../src/adapters/jira/jira-event-adapter", () => ({
   eventPrincipal: (accountId: string) => ({
@@ -189,19 +193,13 @@ export function jiraAdmin(isAdmin = true) {
   });
 }
 
-export function rpc(method: string, params: unknown, id: number | null = 1) {
-  return runSync(
-    {
-      method: "POST",
-      headers: {
-        "Content-Type": ["application/json"],
-        Authorization: ["Basic dGVzdDpmYWtl"],
-      },
-      body: JSON.stringify({ jsonrpc: "2.0", id, method, params }),
-    },
-    { installContext: `ari:cloud:jira::site/${peerState.localCloud}` },
-  );
-}
+/** The real webtrigger, bound to whichever site is currently local. */
+export const webtrigger = () => harness(runSync, peerState.localCloud);
+
+/** Call a Command on the current local site; resolves to the decoded result. */
+// biome-ignore lint/suspicious/noExplicitAny: suites read Command-specific results.
+export const rpc = (method: string, params: object): Promise<any> =>
+  webtrigger().call(method, params as Record<string, unknown>);
 
 export const webhookConnection = "77777777-7777-4777-8777-777777777777";
 export const webhookConfiguration = {
@@ -496,21 +494,11 @@ export async function invitePeer({
     }
   });
   jiraAdmin();
-  const { result: invitation } = JSON.parse(
-    (await rpc("connections.invite", { destination })).body,
-  );
+  const invitation = await rpc("connections.invite", { destination });
   peerState.localCloud = destination.cloudId;
-  const imported = JSON.parse(
-    (await rpc("connections.import", { invitation })).body,
-  );
-  const accept = async () =>
-    JSON.parse(
-      (
-        await rpc("connections.accept", {
-          connectionId: invitation.connectionId,
-        })
-      ).body,
-    );
+  const imported = await rpc("connections.import", { invitation });
+  const accept = () =>
+    rpc("connections.accept", { connectionId: invitation.connectionId });
   return { invitation, imported, accept, localStore };
 }
 
