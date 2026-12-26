@@ -32,8 +32,16 @@ it("stores a wizard trace and reads it back through the Site Admin resolver", as
     );
   const { ok, result } = (await invoke("connections.invite", {
     destination,
-  })) as { ok: boolean; result: { connectionId: string } };
+  })) as {
+    ok: boolean;
+    result: { connectionId: string; bootstrapSecret: string };
+  };
   expect(ok).toBe(true);
+  const records = operational();
+  expect(records).toHaveLength(1);
+  expect(records[0]).toMatchObject({ correlationId: result.connectionId });
+  expect(JSON.stringify(records)).not.toContain(endpoint);
+  expect(JSON.stringify(records)).not.toContain(result.bootstrapSecret);
   const rows = forge.operational.mock.calls.map(([key, value]) => ({
     key,
     value,
@@ -59,6 +67,7 @@ it("stores a wizard trace and reads it back through the Site Admin resolver", as
             stage: "invite",
             outcome: "pending",
             correlationId: result.connectionId,
+            invocationId: expect.any(String),
           },
         },
       ],
@@ -346,26 +355,3 @@ it.each([
     }
   },
 );
-
-it("stores confirmed invitation creation under its Connection ID without invitation material", async () => {
-  jiraAdmin();
-  forge.getUrl.mockResolvedValue(endpoint);
-  const result = await rpc("connections.invite", { destination });
-  const records = operational();
-  expect(records).toEqual([
-    expect.objectContaining({
-      correlationId: result.connectionId,
-      event: expect.objectContaining({
-        data: expect.objectContaining({
-          event: "workdown.connection.setup",
-          stage: "invite",
-          outcome: "pending",
-          correlationId: result.connectionId,
-          invocationId: expect.any(String),
-        }),
-      }),
-    }),
-  ]);
-  expect(JSON.stringify(records)).not.toContain(result.bootstrapSecret);
-  expect(JSON.stringify(records)).not.toContain(endpoint);
-});

@@ -38,8 +38,8 @@ function required<T>(value: T | undefined | null, what: string): T {
 
 const operationId = "88888888-8888-4888-8888-888888888888";
 
-async function activeSource() {
-  const peer = await invitePendingPeer();
+async function activeSource(...args: Parameters<typeof invitePendingPeer>) {
+  const peer = await invitePendingPeer(...args);
   await acceptAndConfirm(peer);
   peerState.localCloud = sourceCloud;
   return { peer, connection: peer.invitation.connectionId as string };
@@ -178,28 +178,23 @@ describe("Source delivery", () => {
     expect(destinationRequests()).toHaveLength(0);
   });
 
-  it.each([
-    ["before sending", 2, 0],
-    ["after the reply", 3, 1],
-  ])(
-    "is unavailable if the Connection changes %s",
-    async (_when, read, sent) => {
-      const { connection } = await activeSource();
-      const reads = forge.readEntity.getMockImplementation();
-      let count = 0;
-      forge.readEntity.mockImplementation(async (key: string) => {
-        const value = await reads?.(key);
-        // The Destination's own reads share this store; count only the Source's.
-        if (
-          key !== connection ||
-          peerState.localCloud !== sourceCloud ||
-          ++count < read
-        )
-          return value;
-        return { ...value, revision: "replaced" };
+  it.each(["beforeSend", "afterReceive"] as const)(
+    "is unavailable if the Source Connection changes at %s",
+    async (hook) => {
+      let replaceConnection: () => void;
+      const { peer, connection } = await activeSource({
+        [hook](operation: string) {
+          if (operation === "deliver") replaceConnection();
+        },
       });
+      const store = peer.localStore();
+      const key = `lifecycle:${connection}`;
+      const lifecycle = store.get(key) as Record<string, unknown>;
+      replaceConnection = () => {
+        store.set(key, { ...lifecycle, revision: "replaced" });
+      };
       expect(await send(connection)).toEqual(err("connection-unavailable"));
-      expect(destinationRequests()).toHaveLength(sent);
+      expect(destinationRequests()).toHaveLength(1);
     },
   );
 
@@ -218,18 +213,23 @@ describe("Source delivery", () => {
     const timeoutSignal = vi
       .spyOn(AbortSignal, "timeout")
       .mockReturnValue(timeout.signal);
-    transportPeer.pendingUntilAbort(destinationEndpoint);
-
-    const outcome = expect(send(connection)).rejects.toMatchObject({
+    const fetch = vi
+      .spyOn(transportPeer, "fetch")
+      .mockImplementationOnce(async (_url, init) => {
+        const signal = required(init?.signal, "delivery signal");
+        expect(signal).toBe(timeout.signal);
+        return new Promise<Response>((_resolve, reject) => {
+          signal.addEventListener("abort", () => reject(signal.reason), {
+            once: true,
+          });
+          timeout.abort(new DOMException("Synthetic timeout", "TimeoutError"));
+        });
+      });
+    await expect(send(connection)).rejects.toMatchObject({
       name: "TimeoutError",
     });
-    try {
-      await vi.waitFor(() => expect(destinationRequests()).toHaveLength(1));
-      expect(timeoutSignal).toHaveBeenCalledWith(4000);
-    } finally {
-      timeout.abort(new DOMException("Synthetic timeout", "TimeoutError"));
-      await outcome;
-    }
+    expect(timeoutSignal).toHaveBeenCalledWith(4000);
+    expect(fetch).toHaveBeenCalledWith(destinationEndpoint, expect.anything());
   });
 
   it("is unconfirmed after an unsigned reply", async () => {

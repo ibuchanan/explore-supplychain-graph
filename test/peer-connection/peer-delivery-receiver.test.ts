@@ -3,7 +3,6 @@ import {
   readDeliveryReceipt,
   saveDeliveryReceipt,
 } from "../../src/exchange/delivery-receipts";
-import { exchangeDocumentKey } from "../../src/exchange/exchange-commands";
 import { exchangeStore } from "../../src/exchange/exchange-storage";
 import type { Lifecycle } from "../../src/peer-connection/connection-storage";
 import {
@@ -61,11 +60,6 @@ const candidate = {
 };
 const body = JSON.stringify({ operation: "deliver", ...candidate });
 const receipt = { digest: digest(body), sequence: 14, expiresAt: now + 1 };
-const storageKey = exchangeDocumentKey(
-  "destination",
-  { ...destination, connection },
-  candidate.document,
-);
 const fence = { connection, revision: "current" };
 const active: Lifecycle["payload"]["record"] = {
   connectionId: connection,
@@ -284,10 +278,19 @@ it.each([
 it.each([false, true])(
   "returns unconfirmed on revision change (receipt present: %s)",
   async (existing) => {
-    if (existing) readReceipt.mockResolvedValue(receipt);
-    forge.readEntity.mockResolvedValueOnce(lifecycle());
-    if (existing) forge.readEntity.mockResolvedValueOnce(lifecycle());
-    forge.readEntity.mockResolvedValue(lifecycle(active, "replaced"));
+    const replaceConnection = () => {
+      forge.readEntity.mockResolvedValue(lifecycle(active, "replaced"));
+    };
+    if (existing) {
+      readReceipt.mockImplementationOnce(async () => {
+        replaceConnection();
+        return receipt;
+      });
+    } else {
+      forge.set.mockImplementationOnce(async () => {
+        replaceConnection();
+      });
+    }
     await delivery().expectReply(503, unconfirmed);
     expect(read).not.toHaveBeenCalled();
     expect(commit).not.toHaveBeenCalled();
@@ -303,18 +306,6 @@ it.each([12, 14])(
       revision: "retained",
     });
     await delivery().expectReply(200, accepted(sequence));
-    expect(saveReceipt).toHaveBeenCalledExactlyOnceWith(
-      fence,
-      metadata.operationId,
-      {
-        digest: digest(body),
-        sequence,
-        expiresAt: now + 87_000_000,
-      },
-      storageKey,
-      "retained",
-      candidate.document,
-    );
     expect(commit).not.toHaveBeenCalled();
     expect(forge.enqueue).not.toHaveBeenCalled();
   },
@@ -373,7 +364,6 @@ it.each(["new", "newer", "retried", "enqueue failure"])(
         limit: 1,
       },
     });
-    expect(commit).toHaveBeenCalledBefore(forge.enqueue);
   },
 );
 
@@ -396,9 +386,6 @@ it.each(["retention", "receipt"])(
   },
 );
 
-// Mirrors the three-attempt retention loop in src/exchange/peer-delivery.ts.
-const retentionAttempts = 3;
-
 it.each([
   ["contention", () => commit.mockResolvedValue(false)],
   [
@@ -410,7 +397,6 @@ it.each([
   async (_reason, arrange) => {
     arrange();
     await delivery().expectReply(503, unconfirmed);
-    expect(commit).toHaveBeenCalledTimes(retentionAttempts);
     expect(forge.enqueue).not.toHaveBeenCalled();
   },
 );

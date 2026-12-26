@@ -23,6 +23,13 @@ const without = (key: string) =>
   });
 
 it.each([
+  ["malformed JSON", () => "{"],
+  ["wrong operation", (body: string) => body.replace('"accept"', '"ready"')],
+  [
+    "duplicate nested member",
+    (body: string) =>
+      body.replace('"destination":{', '"destination":{"cloudId":"ignored",'),
+  ],
   ["a top-level extra member", mutate((v) => ({ ...v, extra: true }))],
   [
     "a missing operational secret",

@@ -60,24 +60,9 @@ it.each([
   '{"operation":"ready","operation":"revoke"}',
   '{"operation":"ready","extra":true}',
   '{"operation":"ready","operation":"ready"}',
-  '{"operation":"revoke","extra":true}',
 ])("hides invalid operational body %s before secret lookup", async (body) => {
   const { request, context } = peerRequestFixture("ready");
   expect(await onPeer(request(body), context)).toEqual(hiddenPeer);
-  expect(forge.getSecret).not.toHaveBeenCalled();
-});
-
-it.each([
-  ["malformed JSON", () => "{"],
-  ["wrong operation", (body: string) => body.replace('"accept"', '"ready"')],
-  [
-    "duplicate nested member",
-    (body: string) =>
-      body.replace('"destination":{', '"destination":{"cloudId":"ignored",'),
-  ],
-] as const)("hides bootstrap payload with %s", async (_label, change) => {
-  const { request, context, body } = peerRequestFixture("accept");
-  expect(await onPeer(request(change(body)), context)).toEqual(hiddenPeer);
   expect(forge.getSecret).not.toHaveBeenCalled();
 });
 

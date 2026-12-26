@@ -1,6 +1,6 @@
-import { readFileSync } from "node:fs";
+import { ok } from "@forge-ahead/errors";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { exchangeDocumentKey, graphExternalId } from "../support/exchange-keys";
+import { graphExternalId } from "../support/exchange-keys";
 import {
   destination,
   destinationEndpoint,
@@ -21,85 +21,34 @@ import {
   webhookConfiguration,
 } from "./peer-harness";
 
-it("reads retained Workdown locally on an enabled incoming Peer Connection", async () => {
-  jiraAdmin(false);
-  peerState.localCloud = destination.cloudId;
-  transportPeer.disconnect(endpoint);
-  const connection = "77777777-7777-4777-8777-777777777777";
-  const document = `ari:cloud:jira:${sourceCloud}:issue/10042`;
-  const workdown = readFileSync(
-    new URL(
-      "../fixtures/workdown-export/epic-empty-description.workdown",
-      import.meta.url,
-    ),
-    "utf8",
-  ).replaceAll("00000000-0000-4000-8000-000000000001", sourceCloud);
-  const key = exchangeDocumentKey(
-    peerState.localCloud,
-    connection,
-    "destination",
-    document,
+it("replays the original signed delivery receipt after a newer Workdown is retained", async () => {
+  const peer = await invitePeer();
+  await peer.accept();
+  peerState.localCloud = sourceCloud;
+  const { sendPeerDelivery } = await import("../../src/exchange/peer-delivery");
+  const binding = {
+    connection: peer.invitation.connectionId,
+    cloudId: sourceCloud,
+  };
+  const send = (updateSequenceNumber: number, operationId: string) =>
+    sendPeerDelivery(
+      {
+        document: transferDocument,
+        workdown: transferWorkdown(),
+        updateSequenceNumber,
+        peerDelivery: { operationId, startedAt: Date.now() },
+      },
+      binding,
+    );
+  const firstOperation = "11111111-1111-4111-8111-000000000046";
+  const original = await send(12, firstOperation);
+  expect(original).toEqual(ok(12));
+  expect(await send(14, "11111111-1111-4111-8111-000000000047")).toEqual(
+    ok(14),
   );
-  forge.readEntity.mockImplementation(async (id: string) => {
-    if (id === connection)
-      return {
-        revision: "current",
-        payload: {
-          record: {
-            connectionId: connection,
-            direction: "incoming",
-            state: "active",
-            readiness: "confirmed",
-            credentialGeneration: 1,
-            peer: {
-              cloudId: sourceCloud,
-              environmentId: "33333333-3333-4333-8333-333333333333",
-              installationId: "66666666-6666-4666-8666-666666666666",
-            },
-            peerEndpoint: endpoint,
-          },
-        },
-      };
-    if (id === key) return { version: "12", payload: { document } };
-    if (id.startsWith(`${key}:`))
-      return {
-        version: "12",
-        payload: id.endsWith(":0")
-          ? Buffer.from(workdown).toString("base64")
-          : "",
-      };
-    return undefined;
-  });
-  const read = () => rpc("document.get", { connection, document });
-  expect(await read()).toEqual({
-    connection,
-    document,
-    loopback: false,
-    updateSequenceNumber: 12,
-    workdown,
-  });
-  expect(forge.audit).toHaveBeenCalledWith(
-    expect.any(String),
-    expect.objectContaining({
-      event: expect.objectContaining({
-        type: "com.workdown.resource.resolved",
-        data: expect.objectContaining({
-          method: "document.get",
-          target: {
-            kind: "retained-document",
-            location: "peer-source",
-            connectionId: connection,
-            documentId: document,
-          },
-        }),
-      }),
-    }),
-    expect.anything(),
-  );
-  expect(JSON.stringify(forge.audit.mock.calls)).not.toContain(
-    "Publish partner availability",
-  );
-  expect(transportPeer.requests).toHaveLength(0);
+  forge.enqueue.mockClear();
+  expect(await send(12, firstOperation)).toEqual(original);
+  expect(forge.enqueue).not.toHaveBeenCalled();
 });
 
 const publicationNow = Date.parse("2026-12-03T15:22:32.000Z");
@@ -313,15 +262,40 @@ describe("a signed peer publication on the Destination", () => {
     });
   });
 
-  it("serves the delivered Workdown locally before ingestion", async () => {
+  it("serves and audits retained Workdown locally for a non-admin before ingestion", async () => {
     const peer = await givenIncomingPeer("unconfigured");
     await deliverSigned(peer);
     const { connection, document, workdown } = peer;
-    expect(await rpc("document.get", { connection, document })).toMatchObject({
+    transportPeer.disconnect(endpoint);
+    expect(await rpc("document.get", { connection, document })).toEqual({
+      connection,
+      document,
       workdown,
       updateSequenceNumber: 12,
       loopback: false,
     });
+    expect(forge.audit).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        event: expect.objectContaining({
+          type: "com.workdown.resource.resolved",
+          data: expect.objectContaining({
+            method: "document.get",
+            target: {
+              kind: "retained-document",
+              location: "peer-source",
+              connectionId: connection,
+              documentId: document,
+            },
+          }),
+        }),
+      }),
+      expect.anything(),
+    );
+    expect(JSON.stringify(forge.audit.mock.calls)).not.toContain(
+      "Publish partner availability",
+    );
+    expect(transportPeer.requests).toHaveLength(0);
   });
 
   it("publishes the delivered document to the Graph and records the sequence", async () => {

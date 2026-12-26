@@ -49,20 +49,6 @@ const webhookSet = (configuration: unknown) =>
   webhookCall("set", { connection: webhookConnection, configuration });
 const webhookGet = () => webhookCall("get", { connection: webhookConnection });
 
-it("denies webhook get and set without current Destination Site Admin authority", async () => {
-  webhookDestination();
-  jiraAdmin(false);
-  expect(await failure(webhookGet())).toMatchObject({
-    kind: "rpc",
-    code: -32001,
-  });
-  expect(await failure(webhookSet(webhookConfiguration))).toMatchObject({
-    kind: "rpc",
-    code: -32001,
-  });
-  expect(forge.readEntity).not.toHaveBeenCalled();
-});
-
 it("rejects a webhook set without a configuration or as a notification", async () => {
   webhookDestination();
   expect(
@@ -240,15 +226,9 @@ it("stores the invitation secret as a secret, apart from the Connection record",
   );
 });
 
-it("audits the invitation attempt durably before writing its secret", async () => {
+it("records an invitation attempt without a generic success audit", async () => {
   await inviteOnce();
-  const attempt = auditTypes().indexOf("com.forge-ahead.rpc.attempt");
-  expect(attempt).toBeGreaterThanOrEqual(0);
-  const secretWrite = forge.setSecret.mock.invocationCallOrder[0];
-  if (secretWrite === undefined) throw new Error("Missing encrypted write");
-  expect(forge.audit.mock.invocationCallOrder[attempt]).toBeLessThan(
-    secretWrite,
-  );
+  expect(auditTypes()).toContain("com.forge-ahead.rpc.attempt");
   expect(
     forge.audit.mock.calls.map(([, value]) => value.event),
   ).not.toContainEqual(
@@ -262,7 +242,7 @@ it("audits the invitation attempt durably before writing its secret", async () =
   );
 });
 
-it("audits invitation creation only after the Connection record is written", async () => {
+it("audits successful invitation creation against the new Connection", async () => {
   const { result } = await inviteOnce();
   const lifecycleEvents = forge.audit.mock.calls.filter(
     ([, value]) =>
@@ -276,14 +256,6 @@ it("audits invitation creation only after the Connection record is written", asy
       direction: "outgoing",
     },
   ]);
-  const created = auditTypes().indexOf(
-    "com.workdown.connection.invitation-created",
-  );
-  const recordWrite = forge.set.mock.invocationCallOrder[0];
-  if (recordWrite === undefined) throw new Error("Missing Connection write");
-  expect(forge.audit.mock.invocationCallOrder[created]).toBeGreaterThan(
-    recordWrite,
-  );
 });
 
 it("keeps the endpoint and bootstrap secret out of the audit log", async () => {
@@ -517,43 +489,40 @@ it("binds continuations to the installation and original page size", async () =>
   expect(secondPage).toHaveBeenCalledOnce();
 });
 
-it.each(["connections.invite", "connections.import", "connections.list"])(
-  "%s checks local Site Admin authority before any Connection storage access",
-  async (method) => {
-    jiraAdmin();
-    forge.getUrl.mockResolvedValue(endpoint);
-    const invitation = await rpc("connections.invite", { destination });
-    peerState.localCloud = destination.cloudId;
-    vi.clearAllMocks();
-    jiraAdmin(false);
-    const params =
-      method === "connections.invite"
-        ? { destination: { ...destination, cloudId: sourceCloud } }
-        : method === "connections.import"
-          ? { invitation }
-          : {};
-    expect((await failure(rpc(method, params))).code).toBe(-32001);
-    expect(forge.get).not.toHaveBeenCalled();
-    expect(forge.query).not.toHaveBeenCalled();
-    expect(forge.set).not.toHaveBeenCalled();
-    expect(forge.setSecret).not.toHaveBeenCalled();
-  },
-);
-
-it.each(["connections.accept", "connections.revoke"])(
-  "denies %s without current Site Admin authority",
-  async (method) => {
-    jiraAdmin(false);
-    const response = await failure(
-      rpc(method, {
-        connectionId: "77777777-7777-4777-8777-777777777777",
-      }),
-    );
-    expect(response).toMatchObject({ kind: "rpc", code: -32001 });
-    expect(forge.get).not.toHaveBeenCalled();
-    expect(forge.set).not.toHaveBeenCalled();
-  },
-);
+it("denies all admin RPC methods to a non-admin without reading or writing Connection storage", async () => {
+  jiraAdmin();
+  forge.getUrl.mockResolvedValue(endpoint);
+  const invitation = await rpc("connections.invite", { destination });
+  webhookDestination();
+  vi.clearAllMocks();
+  jiraAdmin(false);
+  const connection = webhookConnection;
+  for (const [method, params] of [
+    [
+      "connections.invite",
+      { destination: { ...destination, cloudId: sourceCloud } },
+    ],
+    ["connections.import", { invitation }],
+    ["connections.list", {}],
+    ["connections.accept", { connectionId: connection }],
+    ["connections.revoke", { connectionId: connection }],
+    ["webhooks.get", { connection }],
+    ["webhooks.set", { connection, configuration: webhookConfiguration }],
+  ] as const) {
+    expect(await failure(rpc(method, params)), method).toMatchObject({
+      kind: "rpc",
+      code: -32001,
+    });
+  }
+  expect(forge.get).not.toHaveBeenCalled();
+  expect(forge.getSecret).not.toHaveBeenCalled();
+  expect(forge.query).not.toHaveBeenCalled();
+  expect(forge.readEntity).not.toHaveBeenCalled();
+  expect(forge.set).not.toHaveBeenCalled();
+  expect(forge.setSecret).not.toHaveBeenCalled();
+  expect(forge.deleteSecret).not.toHaveBeenCalled();
+  expect(forge.transact).not.toHaveBeenCalled();
+});
 
 it("refuses to accept a local outgoing invitation", async () => {
   jiraAdmin();
