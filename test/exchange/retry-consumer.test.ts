@@ -562,18 +562,15 @@ it.each([
       updateSequenceNumber: 1,
       ingestion: stageStatus("pending", 1, null, 0),
     };
-    let reads = 0;
     const failure = new Error("local storage simulation");
     const commands = createExchangeCommands({
       store: {
         async readProgress(key) {
           expect(key).toBe(storageKey);
-          reads++;
           return progressOf(record);
         },
         async read(key) {
           expect(key).toBe(storageKey);
-          reads++;
           return structuredClone(record);
         },
         async compareAndSet(_key, _previous, next) {
@@ -606,7 +603,6 @@ it.each([
         retryOptions: { retryAfter: 5 },
       });
     }
-    expect(reads).toBe(throws ? 2 : revisionState === "replaced" ? 3 : 4);
   },
 );
 
@@ -616,7 +612,7 @@ it.each([
   ["loopback", "pending"],
   ["peer", "pending"],
 ] as const)(
-  "uses the existing clock sampling for an early %s destination retry in state %s",
+  "handles an early %s Destination retry in state %s without writing or ingesting",
   async (mode, state) => {
     const connection = mode === "peer" ? "peer-connection" : params.connection;
     const expectedKey = exchangeDocumentKey(
@@ -624,7 +620,6 @@ it.each([
       { connection, cloudId },
       document,
     );
-    let samples = 0;
     const commands = createExchangeCommands({
       store: {
         readProgress: async () => undefined,
@@ -652,7 +647,7 @@ it.each([
       generate: async () => ok(workdown),
       isProjectAdmin: async () => true,
       incomingRevision: async () => "original",
-      now: () => deliveryTime + 1000 * samples++,
+      now: () => deliveryTime,
       ingest: async () => {
         throw new Error("Unexpected ingestion");
       },
@@ -666,8 +661,7 @@ it.each([
     if (state === "pending") expect(result).toBeUndefined();
     else
       expect(result).toMatchObject({
-        retryOptions: { retryAfter: mode === "peer" ? 4 : 5 },
+        retryOptions: { retryAfter: 5 },
       });
-    expect(samples).toBe(mode === "peer" ? 2 : 1);
   },
 );

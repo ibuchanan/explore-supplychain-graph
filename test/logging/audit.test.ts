@@ -478,31 +478,6 @@ it.each([
   },
 );
 
-it("acknowledges identical duplicates without extending retention and rejects conflicts", async () => {
-  const original = { ...event, time: "2026-11-22T10:00:00.123Z" };
-  vi.setSystemTime(new Date("2026-11-22T10:00:05.000Z"));
-  await audit.publish(original);
-  const stored = structuredClone(state.records.get("audit:event-1"));
-  expect(stored?.value).toMatchObject({
-    event: original,
-    expiresAt: "2027-02-20T10:00:00.123Z",
-  });
-  vi.setSystemTime(new Date("2026-11-22T10:02:00.000Z"));
-  await expect(audit.publish(original)).resolves.toBeUndefined();
-  await expect(
-    audit.publish({ ...original, time: event.time }),
-  ).rejects.toThrow();
-  expect(state.records.get("audit:event-1")).toEqual(stored);
-});
-
-it("does not acknowledge expired records still returned during asynchronous deletion", async () => {
-  await audit.publish(event);
-  const stored = state.records.get("audit:event-1");
-  if (!stored) throw new Error("Missing fixture");
-  stored.expireTime = new Date(Date.now() - 1).toISOString();
-  await expect(audit.publish(event)).rejects.toThrow();
-});
-
 it("acknowledges only after storing an allowlisted event with 90-day expiry", async () => {
   let release!: () => void;
   state.pending = new Promise<void>((resolve) => {

@@ -22,7 +22,7 @@ it("schedules restoration when Forge binds a replacement connector", async () =>
   await handler({ action: "CREATED", connectionId: "replacement" }, context);
   expect(replay.mock.calls).toEqual([[cloudId, "replacement"]]);
 });
-it("binds the platform-issued connector identity only from a trusted development lifecycle and clears it on deletion", async () => {
+it("binds one connector per installation and clears it only on matching deletion", async () => {
   const records = new Map<string, string>();
   const outcomes: string[] = [];
   const handler = createGraphConnectionHandler({

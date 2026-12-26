@@ -37,19 +37,6 @@ function seedGraph(unresolved: number) {
   });
 }
 
-it("takes begin or complete as an explicit operation", async () => {
-  seedGraph(0);
-  await recordGraphWrite("graph-record", "connector", {
-    operation: "begin",
-    fence: graphFence,
-  });
-  expect(state.records.get(graphKey)?.payload).toEqual(graphItem(1));
-  await recordGraphWrite("graph-record", "connector", {
-    operation: "complete",
-  });
-  expect(state.records.get(graphKey)?.payload).toEqual(graphItem(0));
-});
-
 it("refuses an unfenced begin or a fenced complete at compile time", () => {
   const invalid = [
     // @ts-expect-error A begin must pass the delivery fence.

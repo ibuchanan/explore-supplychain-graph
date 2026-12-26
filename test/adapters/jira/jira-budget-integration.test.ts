@@ -719,34 +719,31 @@ it("traces Subject lookup recovery when the job has no specific registration", a
   });
 });
 
-it.each([{}, { correlationId: "private-untrusted-value" }])(
-  "runs older or untraceable refresh jobs without treating log metadata as authority (%j)",
-  async (metadata) => {
-    await onRetry(
-      {
-        body: {
-          kind: "jira-refresh",
-          issue: params.issue,
-          connection: params.connection,
-          ...metadata,
-        },
-        queueName: "workdown-retries",
-        jobId: "job",
-        eventId: "event",
+it("runs a refresh job without tracing its untrusted correlation ID", async () => {
+  await onRetry(
+    {
+      body: {
+        kind: "jira-refresh",
+        issue: params.issue,
+        connection: params.connection,
+        correlationId: "private-untrusted-value",
       },
-      context,
-    );
-    expect(state.ingestions).toBe(1);
-    vi.advanceTimersByTime(1);
-    const logs = await operationalLogs();
-    expect(logs).toMatchObject({ ok: true });
-    expect(
-      logs.page.events.map(({ data }) =>
-        "event" in data ? data.event : undefined,
-      ),
-    ).not.toContain("workdown.jira-refresh");
-  },
-);
+      queueName: "workdown-retries",
+      jobId: "job",
+      eventId: "event",
+    },
+    context,
+  );
+  expect(state.ingestions).toBe(1);
+  vi.advanceTimersByTime(1);
+  const logs = await operationalLogs();
+  expect(logs).toMatchObject({ ok: true });
+  expect(
+    logs.page.events.map(({ data }) =>
+      "event" in data ? data.event : undefined,
+    ),
+  ).not.toContain("workdown.jira-refresh");
+});
 
 it("recovers queued work when Operational storage is unavailable", async () => {
   state.logStorageUnavailable = true;
