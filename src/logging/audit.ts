@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { createAuditSession, type DispatchAudit } from "@forge-ahead/rpc";
+import { createAuditSession } from "@forge-ahead/rpc";
 import type { WebtriggerOptions } from "@forge-ahead/rpc/webtrigger";
 import type {
   CommandContext,
@@ -8,30 +8,6 @@ import type {
 } from "../adapters/jira/jira";
 import { webPolicy } from "../rpc/generated/web-policy";
 import { persistEvent, runtimeIdentity } from "./log-events";
-
-const reasons = new Set([
-  "authenticated",
-  "invalid-credentials",
-  "not-admin",
-  "unavailable",
-  "allowed",
-  "denied",
-  "unknown",
-  "started",
-  "succeeded",
-  "failed",
-]);
-const phases = new Set([
-  "authentication",
-  "authorization",
-  "attempt",
-  "outcome",
-]);
-const bounded = (value: unknown): value is string =>
-  typeof value === "string" &&
-  value.length > 0 &&
-  value.length <= 200 &&
-  [...value].every((character) => character >= " " && character !== "\x7f");
 
 type AuditPort = NonNullable<
   WebtriggerOptions<CommandContext, unknown, Installation, Principal>["audit"]
@@ -64,22 +40,9 @@ export const audit: AuditPort = {
   timeoutMs: 1000,
   onFailure: () => {},
   async publish(event) {
-    const identity = runtimeIdentity();
     if (
-      event.specversion !== "1.0" ||
-      event.source !== "urn:workdown:audit" ||
-      !/^com\.forge-ahead\.rpc\./.test(event.type) ||
-      !phases.has(event.type.slice("com.forge-ahead.rpc.".length)) ||
-      !/^[A-Za-z0-9-]{1,200}$/.test(event.id) ||
-      !bounded(event.time) ||
-      !Number.isFinite(Date.parse(event.time)) ||
-      !bounded(event.data.correlationId) ||
-      event.data.installationId !== identity.installationId ||
-      event.data.environment !== identity.environment ||
-      !reasons.has(event.data.reason) ||
-      (event.data.method !== undefined &&
-        !Object.hasOwn(webPolicy, event.data.method)) ||
-      (event.data.accountId !== undefined && !bounded(event.data.accountId))
+      event.data.method !== undefined &&
+      !Object.hasOwn(webPolicy, event.data.method)
     )
       throw new Error("Invalid audit event");
     // These successful Commands are represented by domain outcomes instead.
@@ -160,47 +123,4 @@ export function resolverAudit(site: Installation, principal: Principal) {
     site,
     principal,
   );
-}
-
-// The caller passes only an account ID verified against the Forge session.
-export function bridgeAudit(
-  installation: Installation,
-  accountId: string,
-): DispatchAudit {
-  const correlationId = randomUUID();
-  return {
-    async emit(phase, reason, method) {
-      let timer: ReturnType<typeof setTimeout> | undefined;
-      try {
-        await Promise.race([
-          audit.publish({
-            specversion: "1.0",
-            id: randomUUID(),
-            source: audit.source,
-            type: `com.forge-ahead.rpc.${phase}`,
-            time: new Date().toISOString(),
-            data: {
-              ...audit.identity(installation),
-              correlationId,
-              reason,
-              accountId,
-              ...(method ? { method } : {}),
-            },
-          }),
-          new Promise<never>((_, reject) => {
-            timer = setTimeout(
-              () => reject(new Error("Audit timeout")),
-              audit.timeoutMs,
-            );
-          }),
-        ]);
-        return true;
-      } catch {
-        audit.onFailure(phase);
-        return false;
-      } finally {
-        clearTimeout(timer);
-      }
-    },
-  };
 }

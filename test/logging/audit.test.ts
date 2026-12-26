@@ -219,6 +219,17 @@ it.each([
   },
 );
 
+it.each(["docs.read", "bugSharing.get", "bugSharing.set"])(
+  "persists the reviewed native Command %s",
+  async (method) => {
+    const record = { ...event, data: { ...event.data, method } };
+    await expect(audit.publish(record)).resolves.toBeUndefined();
+    expect(state.records.get("audit:event-1")?.value).toMatchObject({
+      event: record,
+    });
+  },
+);
+
 it("supplies runtime installation/environment identity and only verified human IDs", () => {
   expect(
     audit.identity({ cloudId: "untrusted-site", apiBase: "unused" }),

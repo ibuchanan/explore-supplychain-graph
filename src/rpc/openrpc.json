@@ -2593,6 +2593,9 @@
                 "enum": [
                   "rpc.discover",
                   "workdown.export",
+                  "docs.read",
+                  "bugSharing.get",
+                  "bugSharing.set",
                   "exchange.start",
                   "document.get",
                   "exchange.status",

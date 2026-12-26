@@ -1,24 +1,24 @@
 import { readFileSync } from "node:fs";
+import { err, ok } from "@forge-ahead/errors";
 import { beforeEach, expect, it, vi } from "vitest";
 import { parse } from "yaml";
+import * as action from "../../src/automation/read-workdown";
+import type { invokeCommand } from "../../src/rpc";
 
 const boundary = vi.hoisted(() => ({
   context: vi.fn(),
   read: vi.fn(),
-  dispatch: vi.fn(),
 }));
 vi.mock("@forge/api", () => ({
   default: { asUser: () => ({ requestJira: boundary.read }) },
   assumeTrustedRoute: (path: string) => path,
   getAppContext: boundary.context,
 }));
-vi.mock("@forge-ahead/rpc", () => ({
-  createWebDispatcher: () => ({ dispatch: boundary.dispatch }),
-}));
-vi.mock("../../src/rpc", () => ({ options: {} }));
-vi.mock("../../src/logging/audit", () => ({ bridgeAudit: () => undefined }));
+vi.mock("../../src/rpc", () => ({ invokeCommand: vi.fn() }));
 
-import { readWorkdown } from "../../src/automation/read-workdown";
+const invoke = vi.fn<typeof invokeCommand>();
+const readWorkdown = (payload: unknown) =>
+  action.createReadWorkdown(invoke)(payload);
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const inputs = {
@@ -32,8 +32,8 @@ const result = {
   workdown: "Received Workdown",
 };
 const runtime = {
-  invocationId: "invocation",
   environmentType: "PRODUCTION",
+  environmentAri: { environmentId: "environment" },
   installationAri: { installationId: "installed" },
   installation: {
     ari: { installationId: "installed" },
@@ -51,7 +51,7 @@ beforeEach(() => {
       accountType: "atlassian",
     }),
   );
-  boundary.dispatch.mockResolvedValue({ result });
+  invoke.mockResolvedValue(ok(result));
 });
 
 it("exposes the document read only through the Automation provider and declares its outputs", () => {
@@ -84,18 +84,14 @@ it("reads with the verified Automation user's destination identity outside Devel
     "/rest/api/3/myself",
     expect.anything(),
   );
-  expect(boundary.dispatch).toHaveBeenCalledWith(
-    {
-      jsonrpc: "2.0",
-      id: "invocation",
-      method: "document.get",
-      params: inputs,
-    },
+  expect(invoke).toHaveBeenCalledWith(
+    "document.get",
+    inputs,
     expect.objectContaining({
       installation: expect.objectContaining({ cloudId }),
       principal: expect.objectContaining({ accountId: "reader" }),
     }),
-    undefined,
+    { emit: expect.any(Function) },
   );
 });
 
@@ -108,7 +104,7 @@ it.each([
   async (payload) => {
     await expect(readWorkdown(payload)).resolves.toHaveProperty("errors");
     expect(boundary.read).not.toHaveBeenCalled();
-    expect(boundary.dispatch).not.toHaveBeenCalled();
+    expect(invoke).not.toHaveBeenCalled();
   },
 );
 
@@ -122,13 +118,11 @@ it("denies mismatched installation context and unverified users", async () => {
 
   boundary.read.mockResolvedValueOnce(new Response(null, { status: 401 }));
   await expect(readWorkdown(inputs)).resolves.toHaveProperty("errors");
-  expect(boundary.dispatch).not.toHaveBeenCalled();
+  expect(invoke).not.toHaveBeenCalled();
 });
 
 it("fails the rule without exposing command diagnostics", async () => {
-  boundary.dispatch.mockResolvedValue({
-    error: { code: -32010, message: "private detail" },
-  });
+  invoke.mockResolvedValue(err({ code: -32010, message: "private detail" }));
   await expect(readWorkdown(inputs)).resolves.toEqual({
     errors: [
       {

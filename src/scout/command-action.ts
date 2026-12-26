@@ -1,7 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getAppContext } from "@forge/api";
 import { withLogContext } from "@forge-ahead/logging";
-import { createWebDispatcher } from "@forge-ahead/rpc";
 import {
   authenticate,
   type CommandContext,
@@ -11,14 +10,12 @@ import {
 import { withJiraBudget } from "../adapters/jira/jira-budget";
 import { userJiraReader } from "../adapters/jira/jira-user-reader";
 import { commandErrors } from "../errors/command-errors";
-import { bridgeAudit } from "../logging/audit";
+import { resolverAudit } from "../logging/audit";
 import { logger } from "../logging/logging";
-import { options } from "../rpc";
+import { invokeCommand } from "../rpc";
 import type { Commands } from "../rpc/generated/contract";
 import { exportRemediation } from "../workdown/export-remediation";
 import { inferWorkdownProfile } from "../workdown/workdown";
-
-const dispatcher = createWebDispatcher(options);
 
 type ActionContext = {
   installContext?: string;
@@ -162,70 +159,75 @@ function success(method: string, result: unknown) {
   return { ok: true, status: result } as const;
 }
 
-export async function runReadAction(
-  method:
-    | "workdown.export"
-    | "docs.read"
-    | "exchange.status"
-    | "publication.status"
-    | "document.get"
-    | "logs.list"
-    | "connections.list",
-  payload: unknown,
-  context: ActionContext,
-) {
-  const requestId = randomUUID();
-  return withLogContext({ operation: "scout", requestId }, () =>
-    withJiraBudget(async () => {
-      let stage = "context";
-      try {
-        const site = installation(context);
-        const accountId = context.principal?.accountId;
-        if (!site || typeof accountId !== "string" || !accountId.trim())
-          return deny(1, method);
-        const gate = installationGate(context, site.cloudId);
-        if (gate) return deny(gate, method);
-        stage = "input";
-        let params = commandParams(payload, site.cloudId, method);
-        if (!params) return deny(3, method);
-        stage = "authentication";
-        const verified = await authenticate(userJiraReader(), site);
-        if (
-          verified.kind !== "authenticated" ||
-          verified.principal.accountId !== accountId
-        )
-          return deny(4, method);
-        const read = { transient: false };
-        const commandContext: CommandContext = {
-          installation: site,
-          principal: verified.principal,
-        };
-        if (method === "workdown.export") {
-          commandContext.onTransientJiraRead = () => {
-            read.transient = true;
+export const createReadAction =
+  (invoke: typeof invokeCommand) =>
+  async (
+    method:
+      | "workdown.export"
+      | "docs.read"
+      | "exchange.status"
+      | "publication.status"
+      | "document.get"
+      | "logs.list"
+      | "connections.list",
+    payload: unknown,
+    context: ActionContext,
+  ) => {
+    const requestId = randomUUID();
+    return withLogContext({ operation: "scout", requestId }, () =>
+      withJiraBudget(async () => {
+        let stage = "context";
+        try {
+          const site = installation(context);
+          const accountId = context.principal?.accountId;
+          if (!site || typeof accountId !== "string" || !accountId.trim())
+            return deny(1, method);
+          const gate = installationGate(context, site.cloudId);
+          if (gate) return deny(gate, method);
+          stage = "input";
+          let params = commandParams(payload, site.cloudId, method);
+          if (!params) return deny(3, method);
+          stage = "authentication";
+          const verified = await authenticate(userJiraReader(), site);
+          if (
+            verified.kind !== "authenticated" ||
+            verified.principal.accountId !== accountId
+          )
+            return deny(4, method);
+          const read = { transient: false };
+          const commandContext: CommandContext = {
+            installation: site,
+            principal: verified.principal,
           };
-          stage = "preview";
-          const preview = await preparePreview(params, commandContext, read);
-          if (!preview.ok) return preview;
-          params = preview.params;
-          read.transient = false;
+          if (method === "workdown.export") {
+            commandContext.onTransientJiraRead = () => {
+              read.transient = true;
+            };
+            stage = "preview";
+            const preview = await preparePreview(params, commandContext, read);
+            if (!preview.ok) return preview;
+            params = preview.params;
+            read.transient = false;
+          }
+          stage = "command";
+          const result = await invoke(
+            method,
+            params,
+            commandContext,
+            resolverAudit(site, verified.principal),
+          );
+          if (!result.isOk()) {
+            if (result.error.code === -32001) return deny(5, method);
+            warnFailure(method, result.error.code, stage);
+            return actionFailure(method, result.error.code, read.transient);
+          }
+          return success(method, result.value);
+        } catch {
+          warnFailure(method, -32603, stage);
+          return { ok: false, code: -32603 };
         }
-        stage = "command";
-        const result = await dispatcher.dispatch(
-          { jsonrpc: "2.0", id: requestId, method, params },
-          commandContext,
-          bridgeAudit(site, accountId),
-        );
-        if ("error" in result) {
-          if (result.error.code === -32001) return deny(5, method);
-          warnFailure(method, result.error.code, stage);
-          return actionFailure(method, result.error.code, read.transient);
-        }
-        return success(method, result.result);
-      } catch {
-        warnFailure(method, -32603, stage);
-        return { ok: false, code: -32603 };
-      }
-    }),
-  );
-}
+      }),
+    );
+  };
+
+export const runReadAction = createReadAction(invokeCommand);
