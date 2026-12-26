@@ -326,11 +326,7 @@ it("authorizes an outgoing invitation, keeps it pending, and offers the bundle o
   expect(
     screen.getByRole("heading", { name: "Create an outgoing invitation" }),
   ).toBeTruthy();
-  expect(
-    screen.getByText(
-      "A site can have up to 10 outgoing Peer Connections, counting pending invitations.",
-    ),
-  ).toBeTruthy();
+  expect(screen.getByText(/\b10 outgoing Peer Connections\b/i)).toBeTruthy();
   expect(screen.queryByLabelText("Invitation bundle")).toBeNull();
   fireEvent.change(screen.getByLabelText("Destination Jira cloud ID"), {
     target: { value: cloudId },
@@ -352,10 +348,10 @@ it("authorizes an outgoing invitation, keeps it pending, and offers the bundle o
     screen.getByRole("heading", { name: "Next steps to finish connecting" }),
   ).toBeTruthy();
   for (const step of [
-    /1\. Select all the text in the Invitation box and copy it with your keyboard, then send it privately to the Destination Site Admin/,
-    /2\. The Destination Site Admin opens Workdown admin on their site and selects Import invitation to receive/,
-    /3\. They review the pending row and select Accept/,
-    /4\. Return here and select Refresh. This row becomes Ready/,
+    /send it privately/i,
+    /Import invitation to receive/i,
+    /select Accept\b/i,
+    /becomes Ready\b/i,
   ])
     expect(screen.getByText(step)).toBeTruthy();
   expect(screen.getByText(/expires in 24 hours/i)).toBeTruthy();

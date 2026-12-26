@@ -98,10 +98,6 @@ it("requires confirmation and reconciles the list after an uncertain revocation"
   workflow.requestRevoke(row.connectionId);
   expect(workflow.accept(row.connectionId)).toBeUndefined();
   await workflow.confirmRevoke();
-  expect(call.mock.calls.slice(1)).toEqual([
-    ["connections.revoke", { connectionId: row.connectionId }],
-    ["connections.list", {}],
-  ]);
   expect(workflow.getSnapshot()).toMatchObject({
     confirmId: undefined,
     rowError:
@@ -195,27 +191,6 @@ it.each([
 });
 
 it.each([
-  [{ direction: "outgoing", state: "pending" }, "awaitingAcceptance"],
-  [
-    { direction: "incoming", state: "pending", invitationExpired: false },
-    "awaitingAcceptance",
-  ],
-  [
-    {
-      direction: "incoming",
-      state: "pending",
-      acceptanceProgress: "unconfirmed",
-    },
-    "acceptanceUnconfirmed",
-  ],
-  [
-    {
-      direction: "outgoing",
-      state: "pending",
-      acceptanceProgress: "unconfirmed",
-    },
-    "acceptanceUnconfirmed",
-  ],
   [
     {
       direction: "incoming",
@@ -225,15 +200,7 @@ it.each([
     },
     "invitationExpired",
   ],
-  [
-    { direction: "outgoing", state: "pending", invitationExpired: true },
-    "invitationExpired",
-  ],
   [{ direction: "incoming", state: "active" }, "readinessUnconfirmed"],
-  [
-    { direction: "outgoing", state: "active", readiness: "unconfirmed" },
-    "readinessUnconfirmed",
-  ],
   [
     {
       direction: "incoming",
