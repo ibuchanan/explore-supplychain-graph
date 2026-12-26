@@ -20,7 +20,7 @@
     "contract:generate": "node scripts/generate-contract.mjs",
     "lint:check:contract": "node scripts/generate-contract.mjs --check",
     "changelog": "git cliff --config cliff.toml --unreleased -o CHANGELOG.md",
-    "check": "run-p --npm-path npm --print-label \"{lint,test,size:check,pack:check}\"",
+    "check": "run-p --npm-path npm --print-label \"{lint,test,size:check}\"",
     "clean": "rm -rf dist && rm -f src/generated/docs.json",
     "forge:deploy": "cmd=$(fence-rider deploy -e development -- --non-interactive --approve MAJOR_VERSION_RULE) && sh -c \"$cmd\" sh",
     "forge:install": "cmd=$(fence-rider install -- --confirm-scopes --non-interactive) && sh -c \"$cmd\" sh",

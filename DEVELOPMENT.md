@@ -115,11 +115,10 @@ Run the full repository gate before handoff:
 npm run check
 ```
 
-It runs lint, local tests, and build/size validation in parallel. The task
-pattern also mentions `pack:check`, but no matching script is declared; this
-is not a package check. Forge lint requires the CLI and may consult platform
-state. Local tests do not require deployed-test credentials and cannot establish
-cloud authorization, ingestion, or Search visibility.
+It runs lint, local tests, and build/size validation in parallel. Forge lint
+requires the CLI and may consult platform state. Local tests do not require
+deployed-test credentials and cannot establish cloud authorization, ingestion,
+or Search visibility.
 
 | Command                       | Use when you need to…                                                                                                             |
 | ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
