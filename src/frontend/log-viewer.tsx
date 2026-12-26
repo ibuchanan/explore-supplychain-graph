@@ -66,6 +66,32 @@ function eventSummary({ data, source, type }: LogEvent) {
     .join(" · ");
 }
 
+function auditTarget({ data }: LogEvent) {
+  if (!("target" in data) || !data.target)
+    return "connectionId" in data && "direction" in data
+      ? `Peer Connection (${data.direction === "incoming" ? "peer Source" : "peer Destination"})`
+      : "Not recorded";
+  const target = data.target;
+  if (!("location" in target)) {
+    return {
+      "not-applicable": "Not applicable",
+      unresolved: "Not established by this event",
+      subject: "Subject",
+    }[target.kind];
+  }
+  const labels = {
+    exchange: "Exchange",
+    "retained-document": "Retained document",
+    "peer-connection": "Peer Connection",
+  };
+  const locations = {
+    "local-loopback": "local loopback",
+    "peer-source": "peer Source",
+    "peer-destination": "peer Destination",
+  };
+  return `${labels[target.kind]} (${locations[target.location]})`;
+}
+
 function prettyJson(value: unknown) {
   return JSON.stringify(value, null, 2);
 }
@@ -219,6 +245,9 @@ export function LogViewer() {
             </ModalHeader>
             <ModalBody>
               <Text>Occurred (UTC): {selectedEvent.time}</Text>
+              {selectedEvent.source === "urn:workdown:audit" ? (
+                <Text>Target: {auditTarget(selectedEvent)}</Text>
+              ) : null}
               <CodeBlock
                 text={prettyJson(selectedEvent)}
                 language="json"

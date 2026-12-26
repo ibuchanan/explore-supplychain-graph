@@ -78,6 +78,27 @@ it("reads retained Workdown locally on an enabled incoming Peer Connection", asy
     updateSequenceNumber: 12,
     workdown,
   });
+  expect(forge.audit).toHaveBeenCalledWith(
+    expect.any(String),
+    expect.objectContaining({
+      event: expect.objectContaining({
+        type: "com.workdown.resource.resolved",
+        data: expect.objectContaining({
+          method: "document.get",
+          target: {
+            kind: "retained-document",
+            location: "peer-source",
+            connectionId: connection,
+            documentId: document,
+          },
+        }),
+      }),
+    }),
+    expect.anything(),
+  );
+  expect(JSON.stringify(forge.audit.mock.calls)).not.toContain(
+    "Publish partner availability",
+  );
   expect(transportPeer.requests).toHaveLength(0);
 });
 
@@ -483,6 +504,26 @@ async function deliverRetainedUpdate() {
       document: transferDocument,
     }),
   ).toMatchObject({ loopback: false, delivery: { state: "retrying" } });
+  for (const method of ["exchange.start", "exchange.status"]) {
+    expect(forge.audit).toHaveBeenCalledWith(
+      expect.any(String),
+      expect.objectContaining({
+        event: expect.objectContaining({
+          type: "com.workdown.resource.resolved",
+          data: expect.objectContaining({
+            method,
+            target: {
+              kind: "exchange",
+              location: "peer-destination",
+              connectionId: connection,
+              subjectId: transferDocument,
+            },
+          }),
+        }),
+      }),
+      expect.anything(),
+    );
+  }
   vi.spyOn(Date, "now").mockReturnValue(Date.now() + 10_000);
   try {
     const scheduled = forge.enqueue.mock.calls.find(

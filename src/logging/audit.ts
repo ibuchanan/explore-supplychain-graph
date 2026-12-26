@@ -6,6 +6,7 @@ import type {
   Installation,
   Principal,
 } from "../adapters/jira/jira";
+import type { Commands } from "../rpc/generated/contract";
 import { webPolicy } from "../rpc/generated/web-policy";
 import { persistEvent, runtimeIdentity } from "./log-events";
 
@@ -18,6 +19,13 @@ const creationCommands = new Set([
   "connections.invite",
   "connections.import",
   "connections.accept",
+]);
+
+const resourceFreeCommands = new Set([
+  "rpc.discover",
+  "docs.read",
+  "logs.list",
+  "connections.list",
 ]);
 
 function isGenericCreationSuccess({ type, data }: AuditEvent) {
@@ -47,7 +55,7 @@ export const audit: AuditPort = {
       throw new Error("Invalid audit event");
     // These successful Commands are represented by domain outcomes instead.
     if (isGenericCreationSuccess(event)) return;
-    const record: AuditEvent = {
+    const record = {
       specversion: event.specversion,
       id: event.id,
       source: event.source,
@@ -60,6 +68,13 @@ export const audit: AuditPort = {
         reason: event.data.reason,
         ...(event.data.method ? { method: event.data.method } : {}),
         ...(event.data.accountId ? { accountId: event.data.accountId } : {}),
+        target: {
+          kind:
+            event.type === "com.forge-ahead.rpc.authentication" ||
+            resourceFreeCommands.has(event.data.method ?? "")
+              ? "not-applicable"
+              : "unresolved",
+        },
       },
     };
     await persistEvent("audit", record);
@@ -81,10 +96,59 @@ export const peerAuditEvent = (
   data: { ...runtimeIdentity(), method, correlationId, reason },
 });
 
-export async function publishConnectionAudit(
+type ResourceAudit = Extract<
+  Commands["logs.list"]["result"]["events"][number],
+  { type: "com.workdown.resource.resolved" }
+>["data"];
+
+export function publishResourceAudit(
+  method: ResourceAudit["method"],
+  target: ResourceAudit["target"],
+) {
+  return publishDomainAudit(
+    "com.workdown.resource.resolved",
+    randomUUID(),
+    Date.now(),
+    { method, target },
+  );
+}
+
+export function publishPeerTarget(
+  method:
+    | "connections.import"
+    | "connections.revoke"
+    | "webhooks.get"
+    | "webhooks.set",
+  {
+    connectionId,
+    direction,
+  }: { connectionId: string; direction: "incoming" | "outgoing" },
+) {
+  return publishResourceAudit(method, {
+    kind: "peer-connection",
+    location: direction === "incoming" ? "peer-source" : "peer-destination",
+    connectionId,
+  });
+}
+
+export function publishConnectionAudit(
   outcome: "invitation-created" | "completed",
   connection: { connectionId: string; direction: "incoming" | "outgoing" },
   committedAt: number,
+) {
+  return publishDomainAudit(
+    `com.workdown.connection.${outcome}`,
+    `connection-${outcome}-${connection.connectionId}`,
+    committedAt,
+    { connectionId: connection.connectionId, direction: connection.direction },
+  );
+}
+
+async function publishDomainAudit(
+  type: string,
+  id: string,
+  occurredAt: number,
+  data: object,
 ) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
@@ -92,14 +156,10 @@ export async function publishConnectionAudit(
       persistEvent("audit", {
         specversion: "1.0",
         source: audit.source,
-        id: `connection-${outcome}-${connection.connectionId}`,
-        type: `com.workdown.connection.${outcome}`,
-        time: new Date(committedAt).toISOString(),
-        data: {
-          ...runtimeIdentity(),
-          connectionId: connection.connectionId,
-          direction: connection.direction,
-        },
+        id,
+        type,
+        time: new Date(occurredAt).toISOString(),
+        data: { ...runtimeIdentity(), ...data },
       }),
       new Promise<never>((_, reject) => {
         timer = setTimeout(
@@ -109,7 +169,7 @@ export async function publishConnectionAudit(
       }),
     ]);
   } catch {
-    // The lifecycle is already committed; an uncertain audit write cannot undo it.
+    // This supplementary record does not replace the required attempt gate.
     audit.onFailure("outcome");
   } finally {
     clearTimeout(timer);

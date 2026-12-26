@@ -22,6 +22,45 @@ for trust changes and bounded operational capture. The [UI record][history]
 contains earlier design constraints and dated installed evidence, not proof
 that all event classes or denial paths are verified in the cloud.
 
+## Audit target references
+
+`com.workdown.resource.resolved` records one target identified at the authorized
+business boundary. A resolved target is not an operation outcome, proof of
+remote identity, or proof of delivery. The supplementary write is bounded and
+best effort. It does not replace the required audit gate for trust changes.
+
+| Target | Evidence in the local record |
+| --- | --- |
+| Subject | `workdown.export`: local Jira issue ARI from the caller-authorized Jira response, including if later export processing fails. |
+| Exchange | `exchange.start` and `exchange.status`: the Subject ARI and Connection ID; location distinguishes a peer Destination from local development loopback. |
+| Retained document | `document.get` and `publication.status`: the Connection ID and the validated retained document's Jira ARI; location distinguishes a peer Source from local development loopback. |
+| Peer Connection | Invitation and completion events retain the Connection UUID and direction. Import, local and peer-initiated revocation, and webhook settings record the UUID of the locally established Connection and its peer direction. An imported Connection does not attest the remote installation. |
+
+New generic RPC events say `not-applicable` for authentication and Commands
+without an individual target (`rpc.discover`, `docs.read`, `logs.list`,
+`connections.list`), or `unresolved` when the event itself establishes no
+resource. The pinned RPC port supplies neither target data nor a handler-visible
+session correlation ID. Supplementary records therefore have their own event IDs
+and are not correlated to generic phases by proximity. Failed authentication or
+authorization never causes an extra resource lookup. Bug-sharing project settings
+and RPC phases without a domain record have no verified target in this contract.
+
+These are local, bounded metadata, never sent to peers. No record includes
+request parameters, issue keys, summaries, descriptions, Workdown, endpoints,
+credentials, or resource collections. Legacy RPC events without target metadata
+remain readable and display **Not recorded**. Existing Connection lifecycle
+records already carry their target and continue to display it without migration.
+
+To reproduce locally:
+
+```sh
+npm test -- test/logging/audit.test.ts test/logging/logs.test.ts \
+  test/frontend/log-viewer.test.tsx test/peer-connection/peer-publication-rpc.test.ts
+```
+
+The fixtures exercise resolution, refusal, storage, authorized readback, and
+formatted details. They are not deployed Forge or inter-installation evidence.
+
 ## Audit occurrence time and ordering
 
 `time` is the installation's runtime observation of the event, not the time

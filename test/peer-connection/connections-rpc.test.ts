@@ -347,6 +347,22 @@ it("imports only at the intended Destination and refuses a repeat without replac
     -32017,
   );
   expect(forge.setSecret).toHaveBeenCalledTimes(2);
+  expect(forge.audit.mock.calls.map(([, value]) => value.event)).toContainEqual(
+    expect.objectContaining({
+      type: "com.workdown.resource.resolved",
+      data: expect.objectContaining({
+        method: "connections.import",
+        target: {
+          kind: "peer-connection",
+          location: "peer-source",
+          connectionId: invitation.connectionId,
+        },
+      }),
+    }),
+  );
+  expect(JSON.stringify(forge.audit.mock.calls)).not.toContain(
+    invitation.bootstrapSecret,
+  );
 });
 
 it("cancels a local invitation without a peer and rejects subsequent acceptance", async () => {

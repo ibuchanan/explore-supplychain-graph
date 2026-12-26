@@ -1025,6 +1025,7 @@
               "com.forge-ahead.rpc.outcome",
               "com.workdown.connection.invitation-created",
               "com.workdown.connection.completed",
+              "com.workdown.resource.resolved",
               "com.workdown.log.info",
               "com.workdown.log.warn",
               "com.workdown.log.error",
@@ -2461,8 +2462,134 @@
       "StoredAuditEvent": {
         "oneOf": [
           { "$ref": "#/components/schemas/RpcAuditEvent" },
-          { "$ref": "#/components/schemas/ConnectionAuditEvent" }
+          { "$ref": "#/components/schemas/ConnectionAuditEvent" },
+          { "$ref": "#/components/schemas/ResourceAuditEvent" }
         ]
+      },
+      "ResourceAuditEvent": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["specversion", "id", "source", "type", "time", "data"],
+        "properties": {
+          "specversion": { "type": "string", "enum": ["1.0"] },
+          "id": {
+            "type": "string",
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9-]{1,200}$"
+          },
+          "source": { "type": "string", "enum": ["urn:workdown:audit"] },
+          "type": {
+            "type": "string",
+            "enum": ["com.workdown.resource.resolved"]
+          },
+          "time": { "$ref": "#/components/schemas/LogTimestamp" },
+          "data": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["installationId", "environment", "method", "target"],
+            "properties": {
+              "installationId": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[A-Za-z0-9._:-]{1,200}$"
+              },
+              "environment": {
+                "type": "string",
+                "maxLength": 200,
+                "pattern": "^[A-Za-z0-9._:-]{1,200}$"
+              },
+              "method": {
+                "type": "string",
+                "enum": [
+                  "workdown.export",
+                  "document.get",
+                  "publication.status",
+                  "exchange.start",
+                  "exchange.status",
+                  "connections.import",
+                  "connections.revoke",
+                  "webhooks.get",
+                  "webhooks.set"
+                ]
+              },
+              "target": {
+                "oneOf": [
+                  { "$ref": "#/components/schemas/AuditSubjectTarget" },
+                  { "$ref": "#/components/schemas/AuditRetainedTarget" },
+                  { "$ref": "#/components/schemas/AuditExchangeTarget" },
+                  { "$ref": "#/components/schemas/AuditPeerConnectionTarget" }
+                ]
+              }
+            }
+          }
+        }
+      },
+      "AuditSubjectTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "subjectId"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["subject"] },
+          "subjectId": { "$ref": "#/components/schemas/AuditJiraIssueId" }
+        }
+      },
+      "AuditJiraIssueId": {
+        "type": "string",
+        "maxLength": 90,
+        "pattern": "^ari:cloud:jira:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}:issue/[0-9]{1,32}$"
+      },
+      "AuditRetainedTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "location", "connectionId", "documentId"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["retained-document"] },
+          "location": {
+            "type": "string",
+            "enum": ["local-loopback", "peer-source"]
+          },
+          "connectionId": { "$ref": "#/components/schemas/AuditConnectionId" },
+          "documentId": { "$ref": "#/components/schemas/AuditJiraIssueId" }
+        }
+      },
+      "AuditExchangeTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "location", "connectionId", "subjectId"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["exchange"] },
+          "location": {
+            "type": "string",
+            "enum": ["local-loopback", "peer-destination"]
+          },
+          "connectionId": { "$ref": "#/components/schemas/AuditConnectionId" },
+          "subjectId": { "$ref": "#/components/schemas/AuditJiraIssueId" }
+        }
+      },
+      "AuditPeerConnectionTarget": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "location", "connectionId"],
+        "properties": {
+          "kind": { "type": "string", "enum": ["peer-connection"] },
+          "location": {
+            "type": "string",
+            "enum": ["peer-source", "peer-destination"]
+          },
+          "connectionId": {
+            "$ref": "#/components/schemas/AuditPeerConnectionId"
+          }
+        }
+      },
+      "AuditConnectionId": {
+        "type": "string",
+        "maxLength": 36,
+        "pattern": "^(?:development-loopback|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$"
+      },
+      "AuditPeerConnectionId": {
+        "type": "string",
+        "maxLength": 36,
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
       },
       "ConnectionAuditEvent": {
         "type": "object",
@@ -2572,6 +2699,17 @@
                 "type": "string",
                 "minLength": 1,
                 "maxLength": 200
+              },
+              "target": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["kind"],
+                "properties": {
+                  "kind": {
+                    "type": "string",
+                    "enum": ["not-applicable", "unresolved"]
+                  }
+                }
               },
               "reason": {
                 "type": "string",

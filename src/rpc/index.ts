@@ -29,7 +29,7 @@ export const exchange = createExchangeCommands({
   store: exchangeStore,
   remember: rememberExchange,
   environment: environmentType,
-  generate: exportWorkdown,
+  generate: generateWorkdown,
   generateBug: (issue, projectId, context) =>
     generateWorkdown({ issue, profile: "jira-bug" }, context, projectId),
   isProjectAdmin,

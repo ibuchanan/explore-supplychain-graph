@@ -45,7 +45,127 @@ vi.mock("@forge/kvs", () => ({
 
 import { runAsync, runSync } from "../../src/index";
 import { audit } from "../../src/logging/audit";
-import { authorization, failure, harness } from "../support/installation";
+import {
+  authorization,
+  cloudId,
+  failure,
+  harness,
+} from "../support/installation";
+
+it("stores only the Jira-established Subject reference for an authorized export", async () => {
+  vi.stubGlobal("fetch", async (url: string) => {
+    if (url.endsWith("/myself"))
+      return Response.json({
+        accountId: "verified-human",
+        active: true,
+        accountType: "atlassian",
+      });
+    if (url.includes("/mypermissions?"))
+      return Response.json({
+        permissions: { ADMINISTER: { havePermission: true } },
+      });
+    if (url.includes("/issue/DEMO-42?"))
+      return Response.json({
+        id: "10042",
+        key: "DEMO-42",
+        fields: {
+          summary: "PRIVATE-SUMMARY",
+          description: {
+            type: "doc",
+            version: 1,
+            content: [
+              {
+                type: "paragraph",
+                content: [{ type: "text", text: "PRIVATE-DESCRIPTION" }],
+              },
+            ],
+          },
+          status: null,
+          priority: null,
+          issuetype: { name: "Bug", hierarchyLevel: 0, subtask: false },
+          updated: "2026-11-15T10:30:00.000Z",
+          security: null,
+          project: { id: "10000", simplified: false },
+        },
+      });
+    if (url.endsWith("/serverInfo"))
+      return Response.json({ baseUrl: "https://source.example.com" });
+    throw Error(`Unexpected Jira read: ${url}`);
+  });
+
+  expect(
+    await harness().call("workdown.export", {
+      profile: "jira-bug",
+      issue: "DEMO-42",
+    }),
+  ).toContain("PRIVATE-SUMMARY");
+  const stored = [...state.records.values()];
+  expect(stored).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        value: expect.objectContaining({
+          event: expect.objectContaining({
+            type: "com.workdown.resource.resolved",
+            data: expect.objectContaining({
+              method: "workdown.export",
+              target: {
+                kind: "subject",
+                subjectId: `ari:cloud:jira:${cloudId}:issue/10042`,
+              },
+            }),
+          }),
+        }),
+      }),
+    ]),
+  );
+  expect(JSON.stringify(stored)).not.toMatch(
+    /PRIVATE-|DEMO-42|source\.example\.com/,
+  );
+});
+
+it.each(["unauthenticated", "not-admin", "not-visible"])(
+  "does not attest an export target when it is %s",
+  async (scenario) => {
+    const reads: string[] = [];
+    vi.stubGlobal("fetch", async (url: string) => {
+      const path = url.split("/rest/api/3/")[1]?.split("?")[0] ?? "";
+      reads.push(path);
+      if (path === "myself")
+        return scenario === "unauthenticated"
+          ? new Response(null, { status: 401 })
+          : Response.json({
+              accountId: "verified-human",
+              active: true,
+              accountType: "atlassian",
+            });
+      if (path === "mypermissions")
+        return Response.json({
+          permissions: {
+            ADMINISTER: { havePermission: scenario !== "not-admin" },
+          },
+        });
+      if (path === "issue/PRIVATE-42")
+        return new Response(null, { status: 404 });
+      throw Error(`Unexpected Jira read: ${path}`);
+    });
+    await failure(
+      harness().call("workdown.export", {
+        profile: "jira-bug",
+        issue: "PRIVATE-42",
+      }),
+    );
+    expect(reads).toEqual(
+      scenario === "unauthenticated"
+        ? ["myself"]
+        : scenario === "not-admin"
+          ? ["myself", "mypermissions"]
+          : ["myself", "mypermissions", "issue/PRIVATE-42"],
+    );
+    expect(JSON.stringify([...state.records.values()])).not.toMatch(
+      /PRIVATE-42|com\.workdown\.resource\.resolved/,
+    );
+  },
+);
 
 it.each([runSync, runAsync])(
   "persists verified authentication through the production webtrigger",
@@ -227,7 +347,15 @@ it.each(["docs.read", "bugSharing.get", "bugSharing.set"])(
     const record = { ...event, data: { ...event.data, method } };
     await expect(audit.publish(record)).resolves.toBeUndefined();
     expect(state.records.get("audit:event-1")?.value).toMatchObject({
-      event: record,
+      event: {
+        ...record,
+        data: {
+          ...record.data,
+          target: {
+            kind: method === "docs.read" ? "not-applicable" : "unresolved",
+          },
+        },
+      },
     });
   },
 );

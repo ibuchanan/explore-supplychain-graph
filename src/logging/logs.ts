@@ -21,6 +21,7 @@ const kindTypes = {
     "com.forge-ahead.rpc.outcome",
     "com.workdown.connection.invitation-created",
     "com.workdown.connection.completed",
+    "com.workdown.resource.resolved",
   ]),
   operational: new Set([
     "com.workdown.log.info",

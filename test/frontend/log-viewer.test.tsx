@@ -232,6 +232,73 @@ describe("LogViewer", () => {
     vi.useRealTimers();
   });
 
+  it("distinguishes resolved, not applicable, and legacy audit targets in details", async () => {
+    const seed = {
+      specversion: "1.0",
+      source: "urn:workdown:audit",
+      time: "2026-11-23T16:30:00.123Z",
+    } as const;
+    const identity = {
+      installationId: "install-1",
+      environment: "development",
+    };
+    const phase = {
+      ...identity,
+      correlationId: "correlation-1",
+      reason: "succeeded",
+      method: "docs.read",
+    } as const;
+    const events: LogPage["events"] = [
+      {
+        ...seed,
+        id: "resolved",
+        type: "com.workdown.resource.resolved",
+        data: {
+          ...identity,
+          method: "workdown.export",
+          target: {
+            kind: "subject",
+            subjectId:
+              "ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/42",
+          },
+        },
+      },
+      {
+        ...seed,
+        id: "resource-free",
+        type: "com.forge-ahead.rpc.outcome",
+        data: { ...phase, target: { kind: "not-applicable" } },
+      },
+      {
+        ...seed,
+        id: "legacy",
+        type: "com.forge-ahead.rpc.outcome",
+        data: phase,
+      },
+    ];
+    invoke.mockResolvedValueOnce(logPage({ kind: "operational", events: [] }));
+    invoke.mockResolvedValueOnce(logPage({ kind: "audit", events }));
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
+    render(<LogViewer />);
+    await screen.findByText("No stored events found in this one-hour window");
+    fireEvent.click(screen.getByRole("tab", { name: "Audit" }));
+    const buttons = await screen.findAllByRole("button", {
+      name: "View details",
+    });
+    const labels = [
+      "Target: Subject",
+      "Target: Not applicable",
+      "Target: Not recorded",
+    ];
+    for (const [index, button] of buttons.entries()) {
+      fireEvent.click(button);
+      const dialog = within(screen.getByRole("dialog"));
+      expect(dialog.getByText(labels[index] ?? "")).toBeTruthy();
+      if (index === 0) expect(dialog.getByText(/issue\/42/)).toBeTruthy();
+      fireEvent.click(dialog.getByRole("button", { name: "Close" }));
+    }
+  });
+
   it("shows both Connection lifecycle outcomes in Audit with Connection details", async () => {
     const events = (["invitation-created", "completed"] as const).map(
       (outcome): LogPage["events"][number] => ({

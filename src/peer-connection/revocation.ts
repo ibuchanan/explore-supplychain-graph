@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { enqueueRetry } from "../exchange/retry-queue";
 import { scheduleWithdrawal } from "../exchange/withdrawal";
-import { audit, peerAuditEvent } from "../logging/audit";
+import { audit, peerAuditEvent, publishPeerTarget } from "../logging/audit";
 import { retireAutomationCredential } from "../publication/automation-webhook";
 import {
   deletePeerSecret,
@@ -315,6 +315,7 @@ export async function receiveRevocation(
   await audit.publish(
     peerAuditEvent("outcome", "connections.revoke", operationId, "succeeded"),
   );
+  await publishPeerTarget("connections.revoke", record);
   return expired() ? notFound : reply(200, revokedBody);
 }
 

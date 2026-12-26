@@ -47,6 +47,19 @@ vi.mock("@forge/kvs", async (original) => {
       },
       entity(name: string) {
         return {
+          async set(
+            key: string,
+            value: unknown,
+            options: { ttl: { value: number } },
+          ) {
+            rows.push({
+              key,
+              value: structuredClone(value),
+              expireTime: new Date(
+                Date.now() + options.ttl.value * 86400000,
+              ).toISOString(),
+            });
+          },
           query(options?: unknown) {
             const call: Record<string, unknown> = { name, options };
             queryCalls.push(call);
@@ -196,6 +209,44 @@ describe("logs.list reader", () => {
         throw new Error(url);
       }),
     );
+  });
+
+  it("round-trips an allowlisted target only for a local Site Admin", async () => {
+    const { publishResourceAudit } = await import("../../src/logging/audit");
+    const { listLogs } = await import("../../src/logging/logs");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-22T10:00:00.000Z"));
+    const target = {
+      kind: "retained-document",
+      location: "peer-source",
+      connectionId: "11111111-1111-4111-8111-111111111111",
+      documentId:
+        "ari:cloud:jira:22222222-2222-4222-8222-222222222222:issue/42",
+    } as const;
+    await publishResourceAudit("document.get", target);
+    await publishResourceAudit("document.get", {
+      ...target,
+      documentId: "https://example.com/PRIVATE-PATH",
+    });
+    const withBody = { ...target, workdown: "PRIVATE-CONTENT" };
+    await publishResourceAudit("document.get", withBody);
+    vi.setSystemTime(new Date("2026-11-22T10:00:01.000Z"));
+    const params = {
+      kind: "audit",
+      type: "com.workdown.resource.resolved",
+    } as const;
+    const result = await listLogs(params, context());
+    expect(result).toMatchObject({
+      value: {
+        events: [
+          { type: params.type, data: { method: "document.get", target } },
+        ],
+      },
+    });
+    expect(JSON.stringify(rows)).not.toContain("PRIVATE-");
+    expect(await listLogs(params, context(nonAdminAuth))).toMatchObject({
+      error: "forbidden",
+    });
   });
 
   it.each(["invitation-created", "completed"])(

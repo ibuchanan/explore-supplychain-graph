@@ -7,7 +7,7 @@ import {
   type Installation,
   isSameSiteAdmin,
 } from "../adapters/jira/jira";
-import { publishConnectionAudit } from "../logging/audit";
+import { publishConnectionAudit, publishPeerTarget } from "../logging/audit";
 import {
   connectionSetupLog,
   logger,
@@ -285,7 +285,9 @@ export const connectionCommands = {
       const before = await readLifecycle(connectionId);
       if (before?.payload.record.connectionId !== connectionId)
         return err("connection-unavailable");
-      return ok(summary(await revokePeer(before, local)));
+      const revoked = await revokePeer(before, local);
+      await publishPeerTarget("connections.revoke", revoked.payload.record);
+      return ok(summary(revoked));
     } catch {
       return err("storage-unavailable");
     }
@@ -391,6 +393,7 @@ export const connectionCommands = {
         connectionSetupLog("import", "refused", undefined, "already-recorded");
         return err("invitation-already-recorded");
       }
+      await publishPeerTarget("connections.import", record);
       connectionSetupLog("import", "pending", record.connectionId);
       return ok(summary({ revision: "", payload: { record } }));
     } catch {

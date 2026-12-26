@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
 import type { CommandContext } from "../adapters/jira/jira";
+import { publishResourceAudit } from "../logging/audit";
 import {
   advanceDestination,
   type PublicationDependencies,
@@ -71,6 +72,11 @@ const active = (environment: string, connection: string) =>
   environment === "DEVELOPMENT" && connection === "development-loopback";
 
 export { key as exchangeDocumentKey };
+
+const targetLocation = <T extends "peer-source" | "peer-destination">(
+  loopback: boolean,
+  peer: T,
+) => (loopback ? ("local-loopback" as const) : peer);
 
 const retryStages = new Set(["delivery", "ingestion", "notification"]);
 
@@ -225,6 +231,7 @@ export function createExchangeCommands(deps: Dependencies) {
     context: CommandContext,
     read: (key: string) => Promise<T | undefined>,
     validate: (record: T) => boolean,
+    method: "document.get" | "publication.status",
   ) {
     if (!authenticated(context)) return err("forbidden");
     const binding = {
@@ -241,6 +248,12 @@ export function createExchangeCommands(deps: Dependencies) {
       if (!record) return err("document-unavailable");
       if (!validate(record) || record.document !== params.document)
         return err("internal-error");
+      await publishResourceAudit(method, {
+        kind: "retained-document",
+        location: targetLocation(loopback, "peer-source"),
+        connectionId: binding.connection,
+        documentId: record.document,
+      });
       return ok({ record, loopback });
     } catch {
       return err("storage-unavailable");
@@ -329,6 +342,12 @@ export function createExchangeCommands(deps: Dependencies) {
         target.loopback ? undefined : target.fence,
       );
       if ("error" in remembered) return remembered;
+      await publishResourceAudit("exchange.start", {
+        kind: "exchange",
+        location: targetLocation(target.loopback, "peer-destination"),
+        connectionId: binding.connection,
+        subjectId: document,
+      });
       const delivered = await source.deliver(binding, draft.value, target);
       if ("error" in delivered) return delivered;
       return ok({
@@ -458,6 +477,12 @@ export function createExchangeCommands(deps: Dependencies) {
         if (!record) return err("document-unavailable");
         if (!validProgress(record) || record.document !== params.document)
           return err("internal-error");
+        await publishResourceAudit("exchange.status", {
+          kind: "exchange",
+          location: targetLocation(loopback, "peer-destination"),
+          connectionId: params.connection,
+          subjectId: record.document,
+        });
         return ok({
           ...params,
           loopback,
@@ -484,6 +509,7 @@ export function createExchangeCommands(deps: Dependencies) {
         context,
         (key) => deps.store.readProgress(key),
         validProgress,
+        "publication.status",
       );
       if ("error" in result)
         return result.error === "internal-error"
@@ -518,6 +544,7 @@ export function createExchangeCommands(deps: Dependencies) {
         context,
         (key) => deps.store.read(key),
         valid,
+        "document.get",
       );
       if ("error" in result) return result;
       const { document, updateSequenceNumber, workdown } = result.value.record;

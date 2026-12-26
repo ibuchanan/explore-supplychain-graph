@@ -1,6 +1,7 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { type CommandContext, readSourceJira } from "../adapters/jira/jira";
 import { checkJiraDeadline } from "../adapters/jira/jira-budget";
+import { publishResourceAudit } from "../logging/audit";
 import type { HandlerMap } from "../rpc/generated/contract";
 import { resolveStartDate } from "./start-date";
 import {
@@ -361,27 +362,50 @@ async function readEpicStartDate(context: CommandContext, issue: Epic) {
 export const exportWorkdown: HandlerMap<
   CommandContext,
   string
->["workdown.export"] = (params, context) => generateWorkdown(params, context);
+>["workdown.export"] = (params, context) =>
+  generateWorkdown(params, context, undefined, (subjectId) =>
+    publishResourceAudit("workdown.export", { kind: "subject", subjectId }),
+  );
+
+async function readExportSubject(
+  reference: string,
+  fields: string,
+  context: CommandContext,
+  onSubject?: (subjectId: string) => Promise<void>,
+) {
+  const subject = await readJiraJson(
+    context,
+    () =>
+      `issue/${encodeURIComponent(reference)}?fields=${fields}&failFast=true`,
+    subjectRead,
+    decodeIssue,
+  );
+  if ("error" in subject) return err(subject.error);
+  const issue = subject.value;
+  const sourceId = `ari:cloud:jira:${context.installation.cloudId}:issue/${issue.id}`;
+  if (onSubject && isJiraId(issue.id)) await onSubject(sourceId);
+  return ok({ issue, sourceId });
+}
 
 export async function generateWorkdown(
   params: Parameters<typeof exportWorkdown>[0],
   context: CommandContext,
   requiredProjectId?: string,
+  onSubject?: (subjectId: string) => Promise<void>,
 ) {
   if (!params.issue.trim()) return err("invalid-params");
   const standaloneType = standaloneTypes[params.profile];
   const requestedFields = standaloneType
     ? "summary,issuetype,updated,description,status,priority,project,security"
     : "summary,issuetype,updated,description,status,resolution,priority,labels,created,duedate,project,security";
-  const subject = await readJiraJson(
+  const subject = await readExportSubject(
+    params.issue,
+    requestedFields,
     context,
-    () =>
-      `issue/${encodeURIComponent(params.issue)}?fields=${requestedFields}&failFast=true`,
-    subjectRead,
-    decodeIssue,
+    onSubject,
   );
   if ("error" in subject) return err(subject.error);
-  const issue = subject.value;
+  const { issue, sourceId } = subject.value;
   if (
     requiredProjectId !== undefined &&
     issue.fields.project?.id !== requiredProjectId
@@ -399,7 +423,6 @@ export async function generateWorkdown(
   const siteUrl = new URL(site.value);
   if (siteUrl.protocol !== "https:") return err("internal-error");
   const { origin } = siteUrl;
-  const sourceId = `ari:cloud:jira:${context.installation.cloudId}:issue/${issue.id}`;
   const resource = `${origin}/browse/${encodeURIComponent(issue.key)}`;
   const updated = new Date(issue.fields.updated).toISOString();
   const sourceDate = issue.fields.updated.slice(0, 10);
