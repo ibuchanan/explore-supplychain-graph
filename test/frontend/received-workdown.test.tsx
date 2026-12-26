@@ -73,7 +73,7 @@ it("opens a search reference, retries a transient read, and copies the exact ret
   });
   expect(
     screen
-      .getByRole("link", { name: "Open source issue on Green" })
+      .getByRole("link", { name: "Open issue on Source site" })
       .getAttribute("href"),
   ).toBe("https://green.example.com/browse/BUG-1");
   expect(screen.queryByText("Latest retained sequence: 8")).toBeNull();

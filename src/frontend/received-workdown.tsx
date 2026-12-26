@@ -59,7 +59,7 @@ function Snapshot({ snapshot }: { snapshot: Ready }) {
       {snapshot.sourceUrl && (
         <Text>
           <Link href={snapshot.sourceUrl} openNewTab>
-            Open source issue on Green
+            Open issue on Source site
           </Link>
         </Text>
       )}
