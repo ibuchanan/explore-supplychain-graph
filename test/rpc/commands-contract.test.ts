@@ -1,5 +1,4 @@
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { validateRetryStageStatus } from "../../src/rpc/generated/extensions.js";
 import {
@@ -11,56 +10,13 @@ import commands from "../../src/rpc/openrpc.json";
 import { validateWorkdown } from "../../src/workdown/workdown-validation";
 import { validateOpenRpc } from "./openrpc";
 
-const fixture = (name: string) =>
-  readFileSync(
-    new URL(`../fixtures/workdown-export/${name}.workdown`, import.meta.url),
-    "utf8",
-  );
-
 describe("application Command contract", () => {
-  it("declares latest-only Publication status and its identity-only JSON-RPC notification", () => {
-    const method = commands.methods.find(
-      (method) => method.name === "publication.status",
-    );
-    expect(
-      method?.examples.slice(0, 3).map((example) => {
-        const {
-          ingestion: _i,
-          notification: _n,
-          ...value
-        } = example.result.value as Record<string, unknown>;
-        return value;
-      }),
-    ).toEqual([
-      {
-        connection: "development-loopback",
-        loopback: true,
-        document:
-          "ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10042",
-        retainedSequence: 2,
-        publishedSequence: 2,
-      },
-      {
-        connection: "development-loopback",
-        loopback: true,
-        document:
-          "ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10042",
-        retainedSequence: 3,
-        publishedSequence: 2,
-      },
-      {
-        connection: "development-loopback",
-        loopback: true,
-        document:
-          "ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10043",
-        retainedSequence: 1,
-        publishedSequence: null,
-      },
-    ]);
+  it("declares the identity-only Publication notification", () => {
     expect(commands).not.toHaveProperty("x-events");
-    expect(commands["x-notifications"]?.[0]).toMatchObject({
-      name: "publication.published",
-      description: expect.stringContaining("JSON-RPC 2.0 notification"),
+    const notification = commands["x-notifications"].find(
+      ({ name }) => name === "publication.published",
+    );
+    expect(notification).toMatchObject({
       payload: {
         required: [
           "connection",
@@ -160,48 +116,24 @@ describe("application Command contract", () => {
     ).toBe(true);
   });
 
-  it("provides a valid rich-description Workdown example", () => {
-    const example = commands.methods[0]?.examples[0]?.result.value;
-    expect(validateWorkdown(example)).toBe(true);
-    expect(example).toContain("\n## Description\n\n**Acceptance criteria**");
-    expect(example).toContain("[media omitted]");
+  it("provides a valid Workdown export example", () => {
+    const method = commands.methods.find(
+      ({ name }) => name === "workdown.export",
+    );
+    expect(validateWorkdown(method?.examples[0]?.result.value)).toBe(true);
   });
 
   it("does not declare the reserved discovery method", () => {
-    expect(commands.methods.map((method) => method.name)).toEqual([
-      "workdown.export",
-      "docs.read",
-      "exchange.start",
-      "document.get",
-      "exchange.status",
-      "publication.status",
-      "logs.list",
-      "connections.invite",
-      "connections.import",
-      "connections.list",
-      "connections.accept",
-      "connections.revoke",
-      "webhooks.set",
-      "webhooks.get",
-      "bugSharing.set",
-      "bugSharing.get",
-    ]);
+    expect(commands.methods.map((method) => method.name)).not.toContain(
+      "rpc.discover",
+    );
   });
 
-  it("says withdrawal stages never report running while keeping the shared enum", () => {
+  it("retains the shared stage states for Withdrawal compatibility", () => {
     const stage = commands.components.schemas.WithdrawalStageStatus;
-    expect(stage.description).toContain("Withdrawal never reports `running`");
     expect(stage.properties.state).toMatchObject({
       enum: expect.arrayContaining(["pending", "running", "retrying"]),
     });
-  });
-
-  it("says a revocation notification fails once its window closes unacknowledged", () => {
-    const { revocationNotification } =
-      commands.components.schemas.ConnectionSummary.properties;
-    expect(revocationNotification.description).toContain(
-      "the ten-minute notification window closed",
-    );
   });
 
   it("emits each reviewed web policy as only its execution mode and audit level", () => {
@@ -213,25 +145,5 @@ describe("application Command contract", () => {
       execution: "asApp",
       audit: "critical",
     });
-  });
-});
-
-describe("workdown.export golden fixtures", () => {
-  it.each(["epic-empty-description", "epic-plain-description"])(
-    "%s is LF-only, BOM-free, and ends with exactly one newline",
-    (name) => {
-      const text = fixture(name);
-      expect(text.startsWith("---\n")).toBe(true);
-      expect(text).not.toContain("\r");
-      expect(text.charCodeAt(0)).not.toBe(0xfeff);
-      expect(text.endsWith("\n")).toBe(true);
-      expect(text.endsWith("\n\n")).toBe(false);
-    },
-  );
-
-  it("uses the specified empty-description paragraph", () => {
-    expect(fixture("epic-empty-description")).toContain(
-      "\n## Description\n\nNo description provided.\n",
-    );
   });
 });

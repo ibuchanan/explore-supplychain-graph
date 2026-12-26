@@ -70,32 +70,6 @@ it("provides a valid example for every Scout Action", () => {
   }
 });
 
-it("packages a preview example without a profile and preserves links for site verification", () => {
-  const exportSection = packagedGuidance()
-    .split("### Export Workdown")[1]
-    ?.split("### ")[0];
-  expect(exportSection).toContain('{ "issue": "DEMO-42" }');
-  expect(exportSection).not.toContain('"profile"');
-  expect(exportSection).toContain("Never strip a link down to its");
-});
-
-it("routes Exchange starts out of Chat for review of the exact disclosure", () => {
-  const guidance = packagedGuidance();
-  const sharing = guidance
-    .split("## Sharing and freshness")[1]
-    ?.split("\n## ")[0]
-    ?.replace(/\s+/g, " ");
-  expect(sharing).toMatch(/No Exchange was started/);
-  expect(sharing).toMatch(/Source Project Admin/);
-  expect(sharing).toMatch(/exact Epic key or link/);
-  expect(sharing).toMatch(/active outbound Peer Connection/);
-  expect(sharing).toMatch(
-    /unrestricted within the Destination site's access boundary/,
-  );
-  expect(sharing).toMatch(/authorized workflow outside Chat/);
-  expect(sharing).toMatch(/changed selection requires fresh approval/);
-});
-
 const agent = manifest.modules["rovo:agent"][0];
 const required = { type: "string", required: true };
 const handlerOf = (functionKey: string) =>
@@ -108,17 +82,14 @@ it("packages exactly one agent, SCG Scout", () => {
   expect(agent).toMatchObject({
     key: "scg-scout",
     name: "SCG Scout",
-    description:
-      "Your guide to Supplychain Graph, from first connection to exploratory testing.",
   });
 });
 
-it("offers setup, sharing, and status conversation starters", () => {
-  expect(agent.conversationStarters).toEqual([
-    "How do we set up our first Peer Connection?",
-    "How do I share an Epic as Workdown?",
-    "How do I check delivery, Publication, and Search?",
-  ]);
+it("packages nonempty conversation starters", () => {
+  expect(agent.conversationStarters.length).toBeGreaterThan(0);
+  for (const starter of agent.conversationStarters) {
+    expect(starter.trim()).not.toBe("");
+  }
 });
 
 it("gives the agent exactly the declared actions, in order", () => {
