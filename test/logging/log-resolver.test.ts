@@ -1,58 +1,93 @@
+import { err, ok } from "@forge-ahead/errors";
 import { beforeEach, expect, it, vi } from "vitest";
+import * as resolver from "../../src/logging/log-resolver";
+import type { invokeCommand } from "../../src/rpc";
+import { cloudId, forgeContext } from "../support/installation";
 
 const read = vi.hoisted(() => vi.fn());
 vi.mock("@forge/api", () => ({
   default: { asUser: () => ({ requestJira: read }) },
   assumeTrustedRoute: (path: string) => path,
+  getAppContext: () => ({
+    installationAri: { installationId: "installation" },
+    environmentAri: { environmentId: "environment" },
+  }),
 }));
-const list = vi.hoisted(() => vi.fn());
-vi.mock("../../src/logging/logs", () => ({ listLogs: list }));
-
-import { handler } from "../../src/logging/log-resolver";
-import { cloudId, forgeContext } from "../support/installation";
 
 const context = { accountId: "admin", cloudId, ...forgeContext() };
-const invoke = (payload: unknown, trusted = context) =>
-  handler(
+const invoke = vi.fn<typeof invokeCommand>();
+const call = (payload: unknown, trusted = context) =>
+  resolver.createLogResolver(invoke)(
     { call: { functionKey: "logs.list", payload }, context: trusted },
     {
       installContext: trusted.installContext,
       principal: { accountId: trusted.accountId },
     },
   );
+
 beforeEach(() => {
-  vi.clearAllMocks();
+  invoke.mockReset();
+  read
+    .mockReset()
+    .mockImplementation(async (path: string) =>
+      Response.json(
+        path.endsWith("myself")
+          ? { accountId: "admin", active: true, accountType: "atlassian" }
+          : { permissions: { ADMINISTER: { havePermission: true } } },
+      ),
+    );
 });
-it("binds the Command to trusted session context, not payload identity", async () => {
-  list.mockResolvedValue({ isOk: () => true, value: { events: [] } });
+
+it("runs the log Command with trusted session identity and returns its page", async () => {
+  const page = { kind: "audit", events: [], order: "newest-first" };
+  invoke.mockResolvedValue(ok(page));
   const params = { kind: "audit" };
-  await expect(invoke(params)).resolves.toEqual({
-    ok: true,
-    page: { events: [] },
-  });
-  const commandContext = list.mock.calls[0]?.[1];
-  expect(commandContext.principal.accountId).toBe("admin");
-  expect(commandContext.installation.cloudId).toBe(cloudId);
-  await commandContext.principal.authorization(
-    "myself",
-    new AbortController().signal,
+  await expect(call(params)).resolves.toEqual({ ok: true, page });
+  expect(invoke).toHaveBeenCalledWith(
+    "logs.list",
+    params,
+    expect.objectContaining({
+      principal: expect.objectContaining({ accountId: "admin" }),
+      installation: expect.objectContaining({ cloudId }),
+    }),
+    expect.objectContaining({ emit: expect.any(Function) }),
   );
-  expect(read).toHaveBeenCalledWith("/rest/api/3/myself", expect.any(Object));
 });
+
 it("fails closed without trusted identity or with contradictory site binding", async () => {
   await expect(
-    invoke({ accountId: "admin" }, { ...context, accountId: "" }),
+    call({ accountId: "admin" }, { ...context, accountId: "" }),
   ).resolves.toEqual({ ok: false, error: "forbidden" });
-  await expect(invoke({}, { ...context, cloudId: "foreign" })).resolves.toEqual(
-    { ok: false, error: "forbidden" },
-  );
-  expect(list).not.toHaveBeenCalled();
+  await expect(call({}, { ...context, cloudId: "foreign" })).resolves.toEqual({
+    ok: false,
+    error: "forbidden",
+  });
+  expect(invoke).not.toHaveBeenCalled();
 });
-it("sanitizes Command errors and thrown failures", async () => {
-  list.mockResolvedValueOnce({ isOk: () => false, error: "forbidden" });
-  await expect(invoke({})).resolves.toEqual({ ok: false, error: "forbidden" });
-  list.mockRejectedValueOnce(new Error("secret"));
-  await expect(invoke({})).resolves.toEqual({
+
+it("denies a mismatched Jira account before running the Command", async () => {
+  await expect(
+    call({ kind: "audit" }, { ...context, accountId: "other" }),
+  ).resolves.toEqual({
+    ok: false,
+    error: "forbidden",
+  });
+  expect(invoke).not.toHaveBeenCalled();
+});
+
+it.each([
+  [-32001, "forbidden"],
+  [-32602, "invalid-params"],
+  [-32014, "logs-unavailable"],
+  [-32603, "logs-unavailable"],
+])("maps Command error %s without exposing details", async (code, error) => {
+  invoke.mockResolvedValue(err({ code, message: "secret" }));
+  await expect(call({ kind: "audit" })).resolves.toEqual({ ok: false, error });
+});
+
+it("sanitizes thrown failures", async () => {
+  invoke.mockRejectedValue(new Error("secret"));
+  await expect(call({ kind: "audit" })).resolves.toEqual({
     ok: false,
     error: "logs-unavailable",
   });

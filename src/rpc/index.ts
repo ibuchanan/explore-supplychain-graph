@@ -146,4 +146,4 @@ export const authorizeWebCommand: NonNullable<
   return allowed === true;
 };
 
-export const { dispatch } = createWebDispatcher(options);
+export const { dispatch, invoke: invokeCommand } = createWebDispatcher(options);

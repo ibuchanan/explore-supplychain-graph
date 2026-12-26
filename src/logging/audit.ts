@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import type { DispatchAudit } from "@forge-ahead/rpc";
+import { createAuditSession, type DispatchAudit } from "@forge-ahead/rpc";
 import type { WebtriggerOptions } from "@forge-ahead/rpc/webtrigger";
 import type {
   CommandContext,
@@ -151,6 +151,15 @@ export async function publishConnectionAudit(
   } finally {
     clearTimeout(timer);
   }
+}
+
+// Native resolvers verify the caller against Jira before opening this session.
+export function resolverAudit(site: Installation, principal: Principal) {
+  return createAuditSession(
+    { ...audit, accountId: (actor) => actor.accountId },
+    site,
+    principal,
+  );
 }
 
 // The caller passes only an account ID verified against the Forge session.
