@@ -1,19 +1,14 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { generateContractFiles } from "@forge-ahead/rpc/generator";
+import { basename, dirname, join } from "node:path";
+import { generateContract } from "@forge-ahead/rpc/generator";
 import Ajv from "ajv";
 import standaloneCode from "ajv/dist/standalone/index.js";
+import { minifySync } from "rolldown/utils";
 import { schemaType } from "./schema-type.mjs";
 
 const check = process.argv.includes("--check");
 const contractPath = "src/rpc/openrpc.json";
 const generated = "src/rpc/generated";
-generateContractFiles({
-  mode: check ? "check" : "generate",
-  spec: contractPath,
-  out: generated,
-});
-
 const catalog = JSON.parse(readFileSync(contractPath, "utf8"));
 const components = [
   "DocumentId",
@@ -83,12 +78,39 @@ const frontmatterType = schemaType(
 const frontmatter = standaloneCode(ajv, {
   validateFrontmatter: ajv.addSchema(schema).getSchema(schema.$id).schema.$id,
 });
+const commandArtifacts = generateContract(catalog, basename(contractPath));
 const outputs = {
-  [`${generated}/extensions.js`]: auxCode,
+  [join(generated, "contract.ts")]: commandArtifacts["contract.ts"],
+  [join(generated, "validators.js")]: minifyValidator(
+    "validators.js",
+    commandArtifacts["validators.js"],
+    contractPath,
+  ),
+  [join(generated, "validators.d.ts")]: commandArtifacts["validators.d.ts"],
+  [join(generated, "web-policy.ts")]: commandArtifacts["web-policy.ts"],
+  [`${generated}/extensions.js`]: minifyValidator(
+    "extensions.js",
+    auxCode,
+    contractPath,
+  ),
   [`${generated}/extensions.d.ts`]: `// Generated from ${contractPath}; do not edit.\n${auxDeclarations}`,
-  "src/generated/frontmatter.js": frontmatter,
+  "src/generated/frontmatter.js": minifyValidator(
+    "frontmatter.js",
+    frontmatter,
+    frontmatterPath,
+  ),
   "src/generated/frontmatter.d.ts": `// Generated from ${frontmatterPath}; do not edit.\nexport type Frontmatter = ${frontmatterType};\nexport const validateFrontmatter: (value: unknown) => value is Frontmatter;\n`,
 };
+function minifyValidator(filename, code, source) {
+  const result = minifySync(filename, code, { sourceType: "module" });
+  if (result.errors.length > 0) {
+    throw new Error(
+      `Cannot minify ${filename}: ${JSON.stringify(result.errors)}`,
+    );
+  }
+  return `// Generated from ${source}; do not edit.\n${result.code.trimEnd()}\n`;
+}
+
 for (const [path, content] of Object.entries(outputs)) {
   if (check) {
     if (readFileSync(path, "utf8") !== content)

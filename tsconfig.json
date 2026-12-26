@@ -25,5 +25,5 @@
     "rootDir": "src"
   },
   "include": ["src"],
-  "exclude": ["src/rpc/generated/*.js"]
+  "exclude": ["src/generated/*.js", "src/rpc/generated/*.js"]
 }

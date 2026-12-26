@@ -10,7 +10,7 @@
     "build:docs": "node scripts/build-docs.mjs",
     "prebuild": "npm run build:docs",
     "build": "tsc --project tsconfig.json",
-    "postbuild": "cp src/rpc/generated/*.js dist/rpc/generated/",
+    "postbuild": "cp src/generated/frontmatter.js dist/generated/ && cp src/rpc/generated/*.js dist/rpc/generated/",
     "pretest": "npm run build:docs",
     "pretest:coverage": "npm run build:docs",
     "pretest:watch": "npm run build:docs",
@@ -98,6 +98,7 @@
     "markdown-it": "^15.2",
     "markdownlint-cli2": "^0.25",
     "npm-run-all2": "^9.1",
+    "rolldown": "^1.6.0",
     "size-limit": "^14.3",
     "skill-wrangler": "github:ibuchanan/ranch-hand-skill-wrangler.git",
     "typescript": "^5.9",
@@ -107,7 +108,7 @@
     {
       "name": "Forge app bundle",
       "path": "dist/**/*.js",
-      "limit": "140 kB"
+      "limit": "128 kB"
     }
   ]
 }

@@ -35,6 +35,7 @@ it("generates the library's Command artifacts and detects drift without rewritin
     for (const [name, content] of Object.entries(
       generateContract(catalog, "openrpc.json"),
     )) {
+      if (name === "validators.js") continue;
       expect(
         readFileSync(join(cwd, "src/rpc/generated", name), "utf8"),
         name,
@@ -47,12 +48,12 @@ it("generates the library's Command artifacts and detects drift without rewritin
       "validatePublicationNotification: (value: unknown) => value is PublicationNotification",
     );
 
-    const artifact = join(cwd, "src/rpc/generated/web-policy.ts");
+    const artifact = join(cwd, "src/rpc/generated/validators.js");
     const stale = "// stale artifact\n";
     writeFileSync(artifact, stale);
     const check = spawnSync("npm", ["run", "lint:check:contract"], options);
     expect(check.status).toBe(1);
-    expect(check.stderr).toMatch(/drift:.*web-policy\.ts/i);
+    expect(check.stderr).toMatch(/drift:.*validators\.js/i);
     expect(readFileSync(artifact, "utf8")).toBe(stale);
   } finally {
     rmSync(cwd, { force: true, recursive: true });

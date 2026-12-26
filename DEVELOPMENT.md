@@ -176,9 +176,12 @@ package that names itself `forge-ahead-rpc`. When following the library's
 README, translate its imports; for example, `forge-ahead-rpc/testing` becomes
 `@forge-ahead/rpc/testing`.
 
-The local build copies the standalone RPC validator JavaScript unchanged.
+Contract generation minifies the standalone validator JavaScript without
+changing the schemas. The local build copies that JavaScript unchanged;
 TypeScript uses the generated declarations, and the Forge bundler reads the
-standalone modules from source.
+standalone modules from source. After refreshing `@forge-ahead/rpc`, regenerate
+the contract and run `npm run size:check`: generator changes can affect the
+128 kB budget.
 
 ### Build the bundled documentation
 
