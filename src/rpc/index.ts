@@ -1,6 +1,6 @@
 import { createWebDispatcher, type WebOptions } from "@forge-ahead/rpc";
 import type { CommandContext } from "../adapters/jira/jira";
-import { isProjectAdmin } from "../adapters/jira/jira";
+import { isProjectAdmin, readSiteAdmin } from "../adapters/jira/jira";
 import { dispatchPublication, ingestWorkdown } from "../adapters/twg/graph";
 import { commandErrors } from "../errors/command-errors";
 import { bugSharing } from "../exchange/bug-sharing";
@@ -125,16 +125,16 @@ export const siteAdminCommands: ReadonlySet<string> = new Set([
   "webhooks.set",
 ]);
 
-/**
- * Web authorization from Site Admin status resolved during authentication.
- * Audit records every denial as `denied`, so an unknown status is also logged
- * to tell a permission outage from a non-admin caller.
- */
+/** Audit records any denial; operational logs distinguish permission outages. */
 export const authorizeWebCommand: NonNullable<
   WebOptions<CommandContext>["authorize"]
-> = (method, _mode, { principal }) => {
+> = async (method, _mode, { installation, principal }) => {
   if (!siteAdminCommands.has(method)) return true;
-  if (principal.siteAdmin === "unknown")
+  const allowed = await readSiteAdmin(
+    principal.authorization,
+    installation,
+  ).catch(() => undefined);
+  if (allowed === undefined)
     try {
       logger.warn(
         { stage: "authorization", reason: "unavailable", method },
@@ -143,7 +143,7 @@ export const authorizeWebCommand: NonNullable<
     } catch {
       // Operational logging must not affect authorization.
     }
-  return principal.siteAdmin === true;
+  return allowed === true;
 };
 
 export const { dispatch } = createWebDispatcher(options);

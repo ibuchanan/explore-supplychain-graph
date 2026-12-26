@@ -4,7 +4,7 @@ import {
   type WebtriggerResponse,
 } from "@forge-ahead/rpc/webtrigger";
 import {
-  authenticateWebCaller,
+  authenticate,
   type CommandContext,
   installation,
 } from "./adapters/jira/jira";
@@ -21,13 +21,13 @@ import { isDevelopment } from "./runtime-environment";
 import { exportRemediation } from "./workdown/export-remediation";
 
 const exportRead = new AsyncLocalStorage<{ transient: boolean }>();
-// One admission for every caller; Command authorization requires Site Admin.
+// Verify identity at admission; each Command applies its own authorization.
 const admit = createWebtrigger({
   ...options,
   authorize: authorizeWebCommand,
   audit,
   installation,
-  authenticate: authenticateWebCaller,
+  authenticate,
   context: (installation, principal): CommandContext => {
     const read = exportRead.getStore();
     return {

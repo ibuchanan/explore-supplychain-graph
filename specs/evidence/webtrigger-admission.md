@@ -1,6 +1,6 @@
 # Webtrigger admission evidence
 
-<!-- cspell:words webtrigger webtriggers -->
+<!-- cspell:words mypermissions webtrigger webtriggers workdown -->
 
 Reviewed 2026-12-17. This was a read-only review: no webtrigger requests,
 load tests, deployments, or installation changes were made.
@@ -87,6 +87,23 @@ Local measurement with a stubbed Jira:
   handler.
 
 Deployed latency was not measured.
+
+## Site Admin lookup on demand (2026-12-25)
+
+The local webtrigger harness counted requests to stubbed Jira through both HTTP
+RPC aliases. `document.get`, `publication.status`, and `rpc.discover` each made
+one admission read (`myself`), down from two. A non-admin calling a Site Admin
+Command still made two reads (`myself`, then `mypermissions`) and received
+JSON-RPC `forbidden`. An unavailable permission read still denied authorization
+and logged `workdown.site-admin` with reason `unavailable`.
+
+Discovery remains available to any authenticated active Jira user without
+Command authorization. The app keeps the in-handler Site Admin checks for
+Connections, webhooks, and logs: they also protect entry points that do not
+use web admission and verify the current permission and principal at the
+business boundary. A successful web call to one of these Commands can still
+make additional Jira reads. Admission savings count toward the same 60-request
+cap; deployed latency and request counts were not measured.
 
 **Conclusion:** Jira credential forwarding is Development-only in the checked-in
 handler, and the installations observed were all Development. The untagged

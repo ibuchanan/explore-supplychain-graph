@@ -175,7 +175,6 @@ describe("critical Commands on direct dispatch", () => {
         principal: {
           accountId: "site-admin",
           authorization,
-          siteAdmin: true,
         },
       },
     );

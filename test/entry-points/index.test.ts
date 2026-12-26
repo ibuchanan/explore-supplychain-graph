@@ -1,6 +1,6 @@
 import "../logging/audit-runtime";
-import { publishedDocument } from "@forge-ahead/rpc";
 import * as forge from "@forge/api";
+import { publishedDocument } from "@forge-ahead/rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import document from "../../src/rpc/openrpc.json";
 
@@ -29,11 +29,10 @@ const discover = JSON.stringify({
 
 /**
  * Answer identity and Site Admin status; `undefined` makes the permission read
- * fail. Returns a spy for any other Jira read.
+ * fail. Returns a spy for all Jira reads.
  */
 function stubJira(permissions: unknown) {
-  const unexpected = vi.fn(() => Response.json({}, { status: 500 }));
-  vi.stubGlobal("fetch", async (url: string) => {
+  const jira = vi.fn(async (url: string) => {
     if (url.endsWith("/myself"))
       return Response.json({
         accountId: "test-user",
@@ -44,9 +43,10 @@ function stubJira(permissions: unknown) {
       return permissions === undefined
         ? Response.json({}, { status: 503 })
         : Response.json({ permissions });
-    return unexpected();
+    return Response.json({}, { status: 500 });
   });
-  return unexpected;
+  vi.stubGlobal("fetch", jira);
+  return jira;
 }
 
 describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
@@ -75,24 +75,14 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
   it.each(["document.get", "publication.status"])(
     "admits an authenticated destination reader for %s without Jira admin permission",
     async (method) => {
-      const permissionReads: string[] = [];
-      vi.stubGlobal("fetch", async (url: string) => {
-        if (url.endsWith("/myself"))
-          return Response.json({
-            accountId: "reader",
-            active: true,
-            accountType: "atlassian",
-          });
-        if (url.includes("/mypermissions?")) {
-          permissionReads.push(
-            new URL(url).searchParams.get("permissions") ?? "",
-          );
-          return Response.json({
-            permissions: { ADMINISTER: { havePermission: false } },
-          });
-        }
-        throw new Error("A destination read must not request source data");
-      });
+      const jira = vi.fn(async () =>
+        Response.json({
+          accountId: "reader",
+          active: true,
+          accountType: "atlassian",
+        }),
+      );
+      vi.stubGlobal("fetch", jira);
       const refused = await failure(
         rpc.call(method, { connection: "not-active", document: "unknown" }),
       );
@@ -101,8 +91,10 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
         code: -32010,
         message: "Connection unavailable",
       });
-      // Admission resolves Site Admin status once, whatever the Command.
-      expect(permissionReads).toEqual(["ADMINISTER"]);
+      expect(jira).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/\/myself$/),
+        expect.anything(),
+      );
     },
   );
   it.each(["DEMO-42", "10042"])(
@@ -153,20 +145,21 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
     expect(response.statusCode).toBe(405);
   });
 
-  it.each([true, false])(
-    "admits discovery for any active Jira user (Site Admin: %s)",
-    async (admin) => {
-      stubJira({ ADMINISTER: { havePermission: admin } });
-      expect(await rpc.call("rpc.discover", {})).toEqual(
-        publishedDocument(document),
-      );
-    },
-  );
+  it("admits discovery for any active Jira user without checking Site Admin", async () => {
+    const jira = stubJira(undefined);
+    expect(await rpc.call("rpc.discover", {})).toEqual(
+      publishedDocument(document),
+    );
+    expect(jira).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/myself$/),
+      expect.anything(),
+    );
+  });
 
   it.each([...siteAdminCommands])(
     "denies %s to a non-admin through authorization, not transport",
     async (method) => {
-      const unexpected = stubJira({ ADMINISTER: { havePermission: false } });
+      const jira = stubJira({ ADMINISTER: { havePermission: false } });
       const refused = await failure(rpc.call(method, {}));
       expect(refused.kind).toBe("rpc");
       // Export keeps its access remediation in `data`.
@@ -174,7 +167,9 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
         code: -32001,
         message: "Not permitted",
       });
-      expect(unexpected).not.toHaveBeenCalled();
+      expect(
+        jira.mock.calls.map(([url]) => url.split("/rest/api/3/")[1]),
+      ).toEqual(["myself", "mypermissions?permissions=ADMINISTER"]);
     },
   );
 

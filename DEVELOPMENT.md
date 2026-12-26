@@ -1,7 +1,7 @@
 # Development
 
 <!-- cspell:words Workdown workdown supplychain secretspec openrpc webtrigger -->
-<!-- cspell:words webtriggers Frontmatter readback mypermissions Rovo -->
+<!-- cspell:words fallowrc webtriggers Frontmatter readback mypermissions Rovo -->
 
 Use this guide to change, check, and troubleshoot the current Forge app.
 For a first installation, start with the [README](README.md). For admin UI
@@ -227,9 +227,11 @@ credential against `https://api.atlassian.com/ex/jira/<trusted-cloud-id>/`;
 this is credential forwarding, not Forge `asUser(accountId)`. Never put a
 credential or tenant selector into JSON-RPC parameters.
 
-Every request is admitted the same way: an active Atlassian identity, plus a
-read of the caller's Jira global `ADMINISTER` (Site Admin) status. Command
-authorization then applies that status; the method never selects admission.
+Authentication verifies an active Atlassian identity with one Jira `myself`
+read. Only Site Admin Commands add a Jira global `ADMINISTER` permission read
+at Command authorization. Commands may still perform their own business
+checks, such as a source Project Admin check or an in-handler Site Admin
+check shared with native entry points.
 
 | Operation                                                     | Authorization and execution boundary                                                                          |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
