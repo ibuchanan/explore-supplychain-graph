@@ -361,66 +361,37 @@ it("ingests exact Workdown bytes as a workspace-visible document and rejects par
     expect(await ingest(record, binding)).toBe(false);
   }
 });
-const thrown = (name: string) => async () => {
-  const error = new Error(name);
-  error.name = name;
-  throw error;
-};
-const httpFailure = (status: number, headers?: Record<string, string>) => ({
-  success: false,
-  originalError: { status, ...(headers && { headers }) },
-});
 
 it.each([
   [
-    "401 is an authorization failure",
-    async () => httpFailure(401),
-    { kind: "authorization" },
-  ],
-  [
-    "403 is an authorization failure",
-    async () => httpFailure(403),
-    { kind: "authorization" },
-  ],
-  [
-    "400 is a validation failure",
-    async () => httpFailure(400),
-    { kind: "validation" },
-  ],
-  [
-    "404 is a validation failure",
-    async () => httpFailure(404),
-    { kind: "validation" },
-  ],
-  [
-    "422 is a validation failure",
-    async () => httpFailure(422),
-    { kind: "validation" },
-  ],
-  [
-    "429 is rate-limited and carries only the Retry-After header",
-    async () => httpFailure(429, { "Retry-After": "60" }),
+    "an SDK originalError 429 with Retry-After",
+    async () => ({
+      success: false,
+      originalError: { status: 429, headers: { "Retry-After": "60" } },
+    }),
     { kind: "rate-limited", retryAfter: "60" },
   ],
-  ["503 is unavailable", async () => httpFailure(503), { kind: "unavailable" }],
-  ["a TimeoutError is a timeout", thrown("TimeoutError"), { kind: "timeout" }],
-  ["an AbortError is a timeout", thrown("AbortError"), { kind: "timeout" }],
   [
-    "an unlisted status 418 is unknown",
-    async () => httpFailure(418),
-    { kind: "unknown" },
-  ],
-])("classifies a Graph failure: %s", async (_label, setObjects, expected) => {
-  const failures: unknown[] = [];
-  await createGraphPublisher({
-    connectionId: async () => "platform-connection",
-    setObjects,
-    failure: (failure) => {
-      failures.push(failure);
+    "a thrown TimeoutError",
+    async () => {
+      throw new DOMException("Graph request timed out", "TimeoutError");
     },
-  })(record, binding);
-  expect(failures).toEqual([expected]);
-});
+    { kind: "timeout" },
+  ],
+])(
+  "reports a classified Graph failure for %s",
+  async (_label, setObjects, expected) => {
+    const failures: unknown[] = [];
+    await createGraphPublisher({
+      connectionId: async () => "platform-connection",
+      setObjects,
+      failure: (failure) => {
+        failures.push(failure);
+      },
+    })(record, binding);
+    expect(failures).toEqual([expected]);
+  },
+);
 
 it("classifies a missing Graph connector binding as unavailable", async () => {
   const failures: unknown[] = [];

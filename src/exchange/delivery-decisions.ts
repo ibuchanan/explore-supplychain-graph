@@ -10,7 +10,7 @@ import { isDue, isStopped } from "./retry-stage";
  * What a Source does with a retained candidate: report a settled outcome
  * without sending, or attempt delivery now.
  */
-export type SourceDecision =
+type SourceDecision =
   | {
       kind: "report";
       result: Result<number, "connection-unavailable" | "delivery-unconfirmed">;
