@@ -20,6 +20,10 @@ packages. No extraction, upstream change, or dependency swap is approved here.
 - [Jira sample-data utility](jira-sample-data.md)
 - [Operator-run Workdown verification](operator-run-verification.md)
 
+## Proposed upstream changes
+
+- [RPC error data before handler execution](rpc-pre-handler-error-data.md)
+
 ## UI specifications
 
 - [Automation webhook settings](automation-webhook/UI_SPEC.md)
