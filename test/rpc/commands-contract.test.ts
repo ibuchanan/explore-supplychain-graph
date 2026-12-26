@@ -229,38 +229,9 @@ describe("application Command contract", () => {
     expect(policy).toContain("standard");
   });
 
-  // Schema annotations wait on the upstream profile request (ticket 31), so
-  // set them aside; every other profile rule, including bounds, must hold.
-  it("is accepted by the library generator's bounded profile apart from schema annotations", () => {
-    const annotations = new Set(["title", "description", "examples"]);
-    const strip = (schema: unknown): unknown =>
-      Array.isArray(schema)
-        ? schema.map(strip)
-        : schema && typeof schema === "object"
-          ? Object.fromEntries(
-              Object.entries(schema)
-                .filter(([key]) => !annotations.has(key))
-                .map(([key, value]) => [
-                  key,
-                  ["enum", "const", "required"].includes(key)
-                    ? value
-                    : strip(value),
-                ]),
-            )
-          : schema;
-    const catalog = structuredClone(commands);
-    catalog.components.schemas = strip(
-      catalog.components.schemas,
-    ) as typeof catalog.components.schemas;
-    for (const method of catalog.methods) {
-      for (const param of method.params)
-        param.schema = strip(param.schema) as typeof param.schema;
-      method.result.schema = strip(
-        method.result.schema,
-      ) as typeof method.result.schema;
-    }
+  it("accepts the annotated Command catalog in the library's bounded profile", () => {
     expect(() =>
-      generateLibraryContract(catalog, "src/rpc/openrpc.json"),
+      generateLibraryContract(commands, "src/rpc/openrpc.json"),
     ).not.toThrow();
   });
 

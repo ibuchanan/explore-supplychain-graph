@@ -332,7 +332,8 @@ Test Set, Test Plan, and Test Execution, are not enabled by this profile.
 - Use existing Command authorization and read as the caller. Require a standard
   work type named `Bug` (hierarchy level `0`, not a subtask), a company-managed
   project, and explicit evidence that issue-level security is absent.
-- Return the same `Forbidden` error for missing and unreadable work items.
+- Return the same `forbidden` error (`-32001`, `Not permitted`) for missing and
+  unreadable work items.
   Refuse known secured work items, unknown eligibility, and incomplete or
   invalid required reads without returning a partial document.
 - Emit only the listed content plus required Workdown metadata. Do not query

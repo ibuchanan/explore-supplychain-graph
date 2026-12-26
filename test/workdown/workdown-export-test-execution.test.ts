@@ -131,7 +131,7 @@ it.each([403, 404])(
     vi.stubEnv(env, pin);
     expect(await failure(call({ status, params }))).toMatchObject({
       kind: "rpc",
-      error: { code: -32001, message: "Forbidden" },
+      error: { code: -32001, message: "Not permitted" },
     });
   },
 );

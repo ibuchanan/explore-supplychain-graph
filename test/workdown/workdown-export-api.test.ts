@@ -176,7 +176,7 @@ describe("workdown.export", () => {
       );
       expect(refused.error).toEqual({
         code: -32001,
-        message: "Forbidden",
+        message: "Not permitted",
         data: {
           remediation: {
             action: "check_reference_and_access",

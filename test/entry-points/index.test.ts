@@ -143,7 +143,7 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
       expect(refused.kind).toBe("rpc");
       expect(refused.error).toEqual({
         code: -32001,
-        message: "Forbidden",
+        message: "Not permitted",
       });
     },
   );
