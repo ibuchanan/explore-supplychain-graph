@@ -391,9 +391,9 @@ describe("a signed peer publication on the Destination", () => {
   });
 });
 
-async function deliverRetainedUpdate() {
+it("recovers a lost delivery acknowledgment and retains a later Jira update", async () => {
   let dropped = false;
-  const { invitation, imported, accept, localStore } = await invitePeer({
+  const { invitation, imported, accept } = await invitePeer({
     afterReceive(operation, status) {
       if (operation === "deliver" && !dropped) {
         expect(status).toBe(200);
@@ -568,8 +568,7 @@ async function deliverRetainedUpdate() {
     updateSequenceNumber: 2,
     workdown: expect.stringContaining(summary),
   });
-  return { connection, read, localStore };
-}
+});
 
 const originalConnector = "original-connector";
 const pendingWithdrawal = {
@@ -578,7 +577,27 @@ const pendingWithdrawal = {
 };
 
 async function withdrawalFixture() {
-  const { connection, read, localStore } = await deliverRetainedUpdate();
+  const { invitation, accept, localStore } = await invitePeer();
+  await accept();
+  const connection = invitation.connectionId;
+  const read = { connection, document: transferDocument };
+  peerState.localCloud = sourceCloud;
+  const { sendPeerDelivery } = await import("../../src/exchange/peer-delivery");
+  expect(
+    await sendPeerDelivery(
+      {
+        document: transferDocument,
+        workdown: transferWorkdown(),
+        updateSequenceNumber: 1,
+        peerDelivery: {
+          operationId: crypto.randomUUID(),
+          startedAt: Date.now(),
+        },
+      },
+      { connection, cloudId: sourceCloud },
+    ),
+  ).toEqual(ok(1));
+  peerState.localCloud = destination.cloudId;
   const externalId = graphExternalId(connection, transferDocument);
   const accepted = {
     success: true,
@@ -617,11 +636,12 @@ async function withdrawalFixture() {
       const connectorKey = `workdown-graph:${peerState.localCloud}:development-loopback`;
       localStore().set(connectorKey, originalConnector);
       forge.deleteObjects.mockResolvedValue({ success: true });
-      const ingestion = forge.enqueue.mock.calls
-        .map(([job]) => job.body)
-        .filter((body) => body.stage === "ingestion")
-        .at(-1);
-      await consume(ingestion, "ingest");
+      const [job] =
+        forge.enqueue.mock.calls.find(
+          ([job]) => job.body.stage === "ingestion",
+        ) ?? [];
+      if (!job) throw new Error("Missing retained delivery ingestion job");
+      await consume(job.body, "ingest");
       expect(forge.setObjects).toHaveBeenCalled();
       localStore().set(connectorKey, "replacement-connector");
     },
@@ -659,7 +679,7 @@ async function atWithdrawalRetry(
   }
 }
 
-it("recovers a lost delivery acknowledgment and withdraws without graph publication", async () => {
+it("withdraws a single retained delivery without graph publication", async () => {
   const peer = await withdrawalFixture();
   await peer.revokeDestination();
   await peer.cleanup();
