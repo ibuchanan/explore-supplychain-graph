@@ -16,7 +16,7 @@ import { audit } from "./logging/audit";
 import { observeInvocation } from "./logging/invocation";
 import { withOperationalLogs } from "./logging/logging";
 import { classifyWebtriggerResponse } from "./logging/webtrigger-outcome";
-import { authorizeWebCommand, completeDiscovery, options } from "./rpc";
+import { authorizeWebCommand, options } from "./rpc";
 import { isDevelopment } from "./runtime-environment";
 import { exportRemediation } from "./workdown/export-remediation";
 
@@ -84,11 +84,6 @@ const handle: typeof admit = async (request, context) => {
     return {
       ...response,
       headers: { ...response.headers, "Cache-Control": ["no-store"] },
-    };
-  if (method === "rpc.discover" && response.statusCode === 200)
-    return {
-      ...response,
-      body: JSON.stringify(completeDiscovery(JSON.parse(response.body))),
     };
   return response;
 };

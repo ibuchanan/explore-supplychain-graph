@@ -1,8 +1,4 @@
-import {
-  createWebDispatcher,
-  type OpenRpcDocument,
-  type WebOptions,
-} from "@forge-ahead/rpc";
+import { createWebDispatcher, type WebOptions } from "@forge-ahead/rpc";
 import type { CommandContext } from "../adapters/jira/jira";
 import { isProjectAdmin } from "../adapters/jira/jira";
 import { dispatchPublication, ingestWorkdown } from "../adapters/twg/graph";
@@ -78,7 +74,7 @@ const selection = Object.fromEntries(
 );
 
 export const options: WebOptions<CommandContext> = {
-  catalog: document as unknown as OpenRpcDocument,
+  catalog: document,
   webPolicy,
   handlers: {
     "workdown.export": exportWorkdown,
@@ -150,31 +146,4 @@ export const authorizeWebCommand: NonNullable<
   return principal.siteAdmin === true;
 };
 
-// The dependency's discovery projection drops numeric bounds. Restore the
-// approved public contract only after its authenticated, validated discovery.
-export function completeDiscovery(response: unknown): unknown {
-  if (!response || typeof response !== "object" || !("result" in response))
-    return response;
-  const result = response.result;
-  if (!result || typeof result !== "object" || !("openrpc" in result))
-    return response;
-  return {
-    ...response,
-    result: {
-      ...document,
-      methods: document.methods.map(
-        ({ "x-forge-ahead": _policy, examples: _examples, ...method }) =>
-          method,
-      ),
-    },
-  };
-}
-
-export const dispatch = async (request: unknown, context: CommandContext) =>
-  completeDiscovery(
-    await createWebDispatcher(options).dispatch(request, context),
-  ) as Awaited<
-    ReturnType<
-      ReturnType<typeof createWebDispatcher<CommandContext>>["dispatch"]
-    >
-  >;
+export const { dispatch } = createWebDispatcher(options);

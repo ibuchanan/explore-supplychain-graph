@@ -1,4 +1,5 @@
 import "../logging/audit-runtime";
+import { publishedDocument } from "@forge-ahead/rpc";
 import * as forge from "@forge/api";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import document from "../../src/rpc/openrpc.json";
@@ -156,13 +157,9 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
     "admits discovery for any active Jira user (Site Admin: %s)",
     async (admin) => {
       stubJira({ ADMINISTER: { havePermission: admin } });
-      expect(await rpc.call("rpc.discover", {})).toEqual({
-        ...document,
-        methods: document.methods.map(
-          ({ "x-forge-ahead": _policy, examples: _examples, ...method }) =>
-            method,
-        ),
-      });
+      expect(await rpc.call("rpc.discover", {})).toEqual(
+        publishedDocument(document),
+      );
     },
   );
 

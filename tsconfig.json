@@ -13,6 +13,7 @@
 
     /* Drop Calf policy defaults: enforced on update, though Forge does not force them */
     "strict": true,
+    "exactOptionalPropertyTypes": true,
     "esModuleInterop": true,
     "resolveJsonModule": true,
     "allowJs": true,

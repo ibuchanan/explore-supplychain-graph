@@ -3,8 +3,11 @@ import { isDeepStrictEqual } from "node:util";
 import { expect, it } from "vitest";
 import { parse } from "yaml";
 import { validateWorkdown } from "../../src/workdown/workdown-validation";
-import { createDeployedRpc, loadDeployedScenarios } from "../deployed/harness";
-import { validateOpenRpc } from "./openrpc";
+import {
+  createDeployedRpc,
+  loadDeployedScenarios,
+  requireCurrentDeployment,
+} from "../deployed/harness";
 
 // Validate every scenario before any network request; never silently skip expectations.
 const scenarios = loadDeployedScenarios();
@@ -36,9 +39,7 @@ it.skip.each([
 
 it("authenticates discovery through the deployed Forge webtrigger", async () => {
   expect((await call("rpc.discover", {}, false)).status).toBe(401);
-  const discovery = await call("rpc.discover", {});
-  expect(discovery.status).toBe(200);
-  expect(validateOpenRpc(discovery.result)).toBe(true);
+  await requireCurrentDeployment(call);
 }, 45_000);
 
 it("reads the complete bundled Markdown through the deployed Forge webtrigger", async () => {

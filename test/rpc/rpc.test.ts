@@ -1,24 +1,18 @@
 import { readFileSync } from "node:fs";
+import { publishedDocument } from "@forge-ahead/rpc";
 import { describe, expect, it } from "vitest";
-import contract from "../../src/rpc/openrpc.json";
-
-const document = {
-  ...contract,
-  methods: contract.methods.map(
-    ({ "x-forge-ahead": _policy, examples: _examples, ...method }) => method,
-  ),
-};
-
 import { dispatch as dispatchCommand } from "../../src/rpc";
+import contract from "../../src/rpc/openrpc.json";
 import { admittedInstallation, authorization } from "../support/installation";
+import { validateOpenRpc } from "./openrpc";
+
+const document = publishedDocument(contract);
 
 const dispatch = (request: unknown) =>
   dispatchCommand(request, {
     installation: admittedInstallation,
     principal: { accountId: "reader", authorization },
   });
-
-import { validateOpenRpc } from "./openrpc";
 
 describe("docs.read", () => {
   const read = (params: unknown) =>
