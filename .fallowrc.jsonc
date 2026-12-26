@@ -25,7 +25,12 @@
       "**/__mocks__/**"
     ]
   },
+  "baselines": {
+    "health": "fallow-baselines/health.json"
+  },
   "health": {
+    // An empty map pins static estimates instead of auto-loading local coverage.
+    "coverage": "fallow-baselines/static-coverage.json",
     "ignore": ["src/generated/**", "src/rpc/generated/**"]
   },
   "rules": {

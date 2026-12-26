@@ -1,0 +1,715 @@
+{
+  "version": 4,
+  "health": {
+    "settings": {
+      "mode": "identity",
+      "production": false,
+      "type_aware": false,
+      "thresholds": {
+        "max_cyclomatic": 20,
+        "max_cognitive": 15,
+        "max_crap": 30.0,
+        "max_file_lines": 0,
+        "max_unit_size": 60,
+        "cyclomatic_policy": "standard",
+        "threshold_overrides": [],
+        "ignore": ["src/generated/**", "src/rpc/generated/**"],
+        "crap_coverage": "estimate",
+        "inline_threshold_overrides": true
+      }
+    },
+    "identity_finding_counts": {
+      "scripts/build-docs.mjs\u0000documentation": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "scripts/check-frontend-imports.mjs\u0000check": {
+        "complexity_critical": {
+          "count": 1
+        },
+        "crap_critical": {
+          "count": 1
+        }
+      },
+      "scripts/check-frontend-imports.mjs\u0000visit": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "scripts/schema-type.mjs\u0000schemaType": {
+        "crap_critical": {
+          "count": 1
+        }
+      },
+      "src/adapters/jira/jira-trigger.ts\u0000recover": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/adapters/twg/graph.ts\u0000<arrow>": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/exchange/bug-sharing-resolver.ts\u0000<arrow>": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/exchange/bug-sharing-worker.ts\u0000backfillPage": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/exchange/bug-sharing.ts\u0000get": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/exchange/exchange-commands.ts\u0000<arrow>": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/exchange/exchange-commands.ts\u0000consume": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/exchange/exchange-commands.ts\u0000consumePeerPublication": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/exchange/exchange-commands.ts\u0000sourceStatus": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/exchange/exchange-storage.ts\u0000compareAndSet": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/exchange/jira-events.ts\u0000<arrow>": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/exchange/peer-delivery.ts\u0000acknowledgedSequence": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/exchange/peer-delivery.ts\u0000deliveryRoute": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/exchange/received-workdown-resolver.ts\u0000<arrow>": {
+        "complexity_critical": {
+          "count": 1
+        },
+        "crap_critical": {
+          "count": 1
+        }
+      },
+      "src/exchange/retained-state.ts\u0000<arrow>": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/exchange/source-workdown.ts\u0000deliverCandidate": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/exchange/source-workdown.ts\u0000retainCandidate": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/exchange/source-workdown.ts\u0000retry": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/frontend/connection-workflow.ts\u0000eligibility": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/frontend/index.tsx\u0000inspect": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/frontend/log-viewer.tsx\u0000LogViewer": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "src/frontend/received-workdown.tsx\u0000Snapshot": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/logging/log-resolver.ts\u0000<arrow>": {
+        "crap_high": {
+          "count": 1
+        },
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/logging/logging.ts\u0000captureRecord": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/logging/logging.ts\u0000dataFor": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/logging/logs.ts\u0000canonicalQuery": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/logging/logs.ts\u0000openCursor": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/logging/logs.ts\u0000project": {
+        "complexity_critical": {
+          "count": 1
+        },
+        "crap_critical": {
+          "count": 1
+        }
+      },
+      "src/logging/logs.ts\u0000readLogs": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/peer-connection/connection-commands.ts\u0000accept": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/peer-connection/connection-commands.ts\u0000invitationRefusal": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/peer-connection/connection-commands.ts\u0000list": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/peer-connection/connection-commands.ts\u0000summary": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/peer-connection/handshake-inbound.ts\u0000authenticateHandshake": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/peer-connection/handshake-inbound.ts\u0000finishHandshake": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/peer-connection/handshake-inbound.ts\u0000readAccept": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/peer-connection/handshake-outbound.ts\u0000runOutboundPhase": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/peer-connection/handshake-outbound.ts\u0000sendRecordedHandshake": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/peer-connection/peer-wire.ts\u0000decodeHeaders": {
+        "complexity_moderate": {
+          "count": 1
+        }
+      },
+      "src/peer-handshake.ts\u0000runPeer": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/publication/destination.ts\u0000execute": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/publication/destination.ts\u0000perform": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/publication/publication.ts\u0000<arrow>": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/publication/publication.ts\u0000sdkDiagnostics": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/retry-trigger.ts\u0000handleRetry": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/scout/command-action.ts\u0000<arrow>": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/scout/command-action.ts\u0000commandParams": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/workdown/start-date.ts\u0000catalog": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/workdown/start-date.ts\u0000decodeCatalogPage": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/workdown/workdown-children.ts\u0000classifyChild": {
+        "crap_high": {
+          "count": 1
+        }
+      },
+      "src/workdown/workdown-children.ts\u0000readPage": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/workdown/workdown-description.ts\u0000nodeRenderers": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/workdown/workdown-validation.ts\u0000childrenHeadings": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "src/workdown/workdown.ts\u0000scalarFields": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "test/exchange/exchange-fixtures.ts\u0000compareAndSet": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "test/exchange/exchange-kvs-fake.ts\u0000execute": {
+        "complexity_moderate": {
+          "count": 1
+        },
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "test/exchange/exchange-publication.test.ts\u0000<arrow>": {
+        "complexity_moderate": {
+          "count": 1
+        },
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "test/peer-connection/peer-harness.ts\u0000<arrow>": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "test/rpc/discovery.deployed.test.ts\u0000it(\"starts ${alias} concurrently and reads i...\")": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "test/scout/publication-status-action.test.ts\u0000get": {
+        "crap_moderate": {
+          "count": 1
+        }
+      },
+      "test/workdown/workdown-export-harness.ts\u0000vi.stubGlobal(\"fetch\")": {
+        "crap_moderate": {
+          "count": 1
+        }
+      }
+    },
+    "anchors": {
+      "scripts/build-docs.mjs\u0000documentation": {
+        "cyclomatic": 6,
+        "cognitive": 7,
+        "lines": 11
+      },
+      "scripts/check-frontend-imports.mjs\u0000check": {
+        "cyclomatic": 20,
+        "cognitive": 19,
+        "lines": 41
+      },
+      "scripts/check-frontend-imports.mjs\u0000visit": {
+        "cyclomatic": 14,
+        "cognitive": 15,
+        "lines": 28
+      },
+      "scripts/schema-type.mjs\u0000schemaType": {
+        "cyclomatic": 16,
+        "cognitive": 12,
+        "lines": 38
+      },
+      "src/adapters/jira/jira-trigger.ts\u0000recover": {
+        "cyclomatic": 10,
+        "cognitive": 11,
+        "lines": 43
+      },
+      "src/adapters/twg/graph.ts\u0000<arrow>": {
+        "cyclomatic": 18,
+        "cognitive": 14,
+        "lines": 36
+      },
+      "src/exchange/bug-sharing-resolver.ts\u0000<arrow>": {
+        "cyclomatic": 15,
+        "cognitive": 9,
+        "lines": 42
+      },
+      "src/exchange/bug-sharing-worker.ts\u0000backfillPage": {
+        "cyclomatic": 15,
+        "cognitive": 9,
+        "lines": 53
+      },
+      "src/exchange/bug-sharing.ts\u0000get": {
+        "cyclomatic": 11,
+        "cognitive": 13,
+        "lines": 53
+      },
+      "src/exchange/exchange-commands.ts\u0000<arrow>": {
+        "cyclomatic": 12,
+        "cognitive": 10,
+        "lines": 44
+      },
+      "src/exchange/exchange-commands.ts\u0000consume": {
+        "cyclomatic": 11,
+        "cognitive": 8,
+        "lines": 36
+      },
+      "src/exchange/exchange-commands.ts\u0000consumePeerPublication": {
+        "cyclomatic": 13,
+        "cognitive": 7,
+        "lines": 31
+      },
+      "src/exchange/exchange-commands.ts\u0000sourceStatus": {
+        "cyclomatic": 11,
+        "cognitive": 9,
+        "lines": 49
+      },
+      "src/exchange/exchange-storage.ts\u0000compareAndSet": {
+        "cyclomatic": 10,
+        "cognitive": 11,
+        "lines": 56
+      },
+      "src/exchange/jira-events.ts\u0000<arrow>": {
+        "cyclomatic": 11,
+        "cognitive": 10,
+        "lines": 33
+      },
+      "src/exchange/peer-delivery.ts\u0000acknowledgedSequence": {
+        "cyclomatic": 13,
+        "cognitive": 7,
+        "lines": 32
+      },
+      "src/exchange/peer-delivery.ts\u0000deliveryRoute": {
+        "cyclomatic": 10,
+        "cognitive": 5,
+        "lines": 28
+      },
+      "src/exchange/received-workdown-resolver.ts\u0000<arrow>": {
+        "cyclomatic": 21,
+        "cognitive": 15,
+        "lines": 70
+      },
+      "src/exchange/retained-state.ts\u0000<arrow>": {
+        "cyclomatic": 10,
+        "cognitive": 8,
+        "lines": 12
+      },
+      "src/exchange/source-workdown.ts\u0000deliverCandidate": {
+        "cyclomatic": 10,
+        "cognitive": 8,
+        "lines": 52
+      },
+      "src/exchange/source-workdown.ts\u0000retainCandidate": {
+        "cyclomatic": 15,
+        "cognitive": 14,
+        "lines": 47
+      },
+      "src/exchange/source-workdown.ts\u0000retry": {
+        "cyclomatic": 13,
+        "cognitive": 9,
+        "lines": 32
+      },
+      "src/frontend/connection-workflow.ts\u0000eligibility": {
+        "cyclomatic": 11,
+        "cognitive": 5,
+        "lines": 24
+      },
+      "src/frontend/index.tsx\u0000inspect": {
+        "cyclomatic": 6,
+        "cognitive": 6,
+        "lines": 15
+      },
+      "src/frontend/log-viewer.tsx\u0000LogViewer": {
+        "cyclomatic": 21,
+        "cognitive": 22,
+        "lines": 156
+      },
+      "src/frontend/received-workdown.tsx\u0000Snapshot": {
+        "cyclomatic": 10,
+        "cognitive": 9,
+        "lines": 59
+      },
+      "src/logging/log-resolver.ts\u0000<arrow>": {
+        "cyclomatic": 19,
+        "cognitive": 13,
+        "lines": 77
+      },
+      "src/logging/logging.ts\u0000captureRecord": {
+        "cyclomatic": 16,
+        "cognitive": 12,
+        "lines": 43
+      },
+      "src/logging/logging.ts\u0000dataFor": {
+        "cyclomatic": 13,
+        "cognitive": 14,
+        "lines": 55
+      },
+      "src/logging/logs.ts\u0000canonicalQuery": {
+        "cyclomatic": 10,
+        "cognitive": 8,
+        "lines": 19
+      },
+      "src/logging/logs.ts\u0000openCursor": {
+        "cyclomatic": 15,
+        "cognitive": 8,
+        "lines": 46
+      },
+      "src/logging/logs.ts\u0000project": {
+        "cyclomatic": 27,
+        "cognitive": 15,
+        "lines": 49
+      },
+      "src/logging/logs.ts\u0000readLogs": {
+        "cyclomatic": 11,
+        "cognitive": 11,
+        "lines": 54
+      },
+      "src/peer-connection/connection-commands.ts\u0000accept": {
+        "cyclomatic": 14,
+        "cognitive": 11,
+        "lines": 62
+      },
+      "src/peer-connection/connection-commands.ts\u0000invitationRefusal": {
+        "cyclomatic": 13,
+        "cognitive": 9,
+        "lines": 34
+      },
+      "src/peer-connection/connection-commands.ts\u0000list": {
+        "cyclomatic": 14,
+        "cognitive": 10,
+        "lines": 34
+      },
+      "src/peer-connection/connection-commands.ts\u0000summary": {
+        "cyclomatic": 16,
+        "cognitive": 14,
+        "lines": 50
+      },
+      "src/peer-connection/handshake-inbound.ts\u0000authenticateHandshake": {
+        "cyclomatic": 10,
+        "cognitive": 7,
+        "lines": 40
+      },
+      "src/peer-connection/handshake-inbound.ts\u0000finishHandshake": {
+        "cyclomatic": 13,
+        "cognitive": 14,
+        "lines": 63
+      },
+      "src/peer-connection/handshake-inbound.ts\u0000readAccept": {
+        "cyclomatic": 13,
+        "cognitive": 6,
+        "lines": 30
+      },
+      "src/peer-connection/handshake-outbound.ts\u0000runOutboundPhase": {
+        "cyclomatic": 13,
+        "cognitive": 14,
+        "lines": 58
+      },
+      "src/peer-connection/handshake-outbound.ts\u0000sendRecordedHandshake": {
+        "cyclomatic": 12,
+        "cognitive": 11,
+        "lines": 62
+      },
+      "src/peer-connection/peer-wire.ts\u0000decodeHeaders": {
+        "cyclomatic": 21,
+        "cognitive": 15,
+        "lines": 54
+      },
+      "src/peer-handshake.ts\u0000runPeer": {
+        "cyclomatic": 19,
+        "cognitive": 15,
+        "lines": 42
+      },
+      "src/publication/destination.ts\u0000execute": {
+        "cyclomatic": 10,
+        "cognitive": 7,
+        "lines": 33
+      },
+      "src/publication/destination.ts\u0000perform": {
+        "cyclomatic": 18,
+        "cognitive": 14,
+        "lines": 55
+      },
+      "src/publication/publication.ts\u0000<arrow>": {
+        "cyclomatic": 18,
+        "cognitive": 12,
+        "lines": 70
+      },
+      "src/publication/publication.ts\u0000sdkDiagnostics": {
+        "cyclomatic": 10,
+        "cognitive": 6,
+        "lines": 17
+      },
+      "src/retry-trigger.ts\u0000handleRetry": {
+        "cyclomatic": 11,
+        "cognitive": 4,
+        "lines": 24
+      },
+      "src/scout/command-action.ts\u0000<arrow>": {
+        "cyclomatic": 14,
+        "cognitive": 13,
+        "lines": 52
+      },
+      "src/scout/command-action.ts\u0000commandParams": {
+        "cyclomatic": 12,
+        "cognitive": 9,
+        "lines": 24
+      },
+      "src/workdown/start-date.ts\u0000catalog": {
+        "cyclomatic": 10,
+        "cognitive": 14,
+        "lines": 27
+      },
+      "src/workdown/start-date.ts\u0000decodeCatalogPage": {
+        "cyclomatic": 12,
+        "cognitive": 6,
+        "lines": 24
+      },
+      "src/workdown/workdown-children.ts\u0000classifyChild": {
+        "cyclomatic": 17,
+        "cognitive": 10,
+        "lines": 25
+      },
+      "src/workdown/workdown-children.ts\u0000readPage": {
+        "cyclomatic": 12,
+        "cognitive": 10,
+        "lines": 15
+      },
+      "src/workdown/workdown-description.ts\u0000nodeRenderers": {
+        "cyclomatic": 12,
+        "cognitive": 12,
+        "lines": 19
+      },
+      "src/workdown/workdown-validation.ts\u0000childrenHeadings": {
+        "cyclomatic": 11,
+        "cognitive": 10,
+        "lines": 18
+      },
+      "src/workdown/workdown.ts\u0000scalarFields": {
+        "cyclomatic": 12,
+        "cognitive": 9,
+        "lines": 27
+      },
+      "test/exchange/exchange-fixtures.ts\u0000compareAndSet": {
+        "cyclomatic": 10,
+        "cognitive": 5,
+        "lines": 13
+      },
+      "test/exchange/exchange-kvs-fake.ts\u0000execute": {
+        "cyclomatic": 12,
+        "cognitive": 16,
+        "lines": 35
+      },
+      "test/exchange/exchange-publication.test.ts\u0000<arrow>": {
+        "cyclomatic": 10,
+        "cognitive": 19,
+        "lines": 64
+      },
+      "test/peer-connection/peer-harness.ts\u0000<arrow>": {
+        "cyclomatic": 10,
+        "cognitive": 6,
+        "lines": 31
+      },
+      "test/rpc/discovery.deployed.test.ts\u0000it(\"starts ${alias} concurrently and reads i...\")": {
+        "cyclomatic": 13,
+        "cognitive": 7,
+        "lines": 86
+      },
+      "test/scout/publication-status-action.test.ts\u0000get": {
+        "cyclomatic": 12,
+        "cognitive": 14,
+        "lines": 31
+      },
+      "test/workdown/workdown-export-harness.ts\u0000vi.stubGlobal(\"fetch\")": {
+        "cyclomatic": 10,
+        "cognitive": 9,
+        "lines": 41
+      }
+    },
+    "runtime_coverage_findings": [],
+    "target_keys": [
+      "src/scout/command-action.ts:hidden coupling",
+      "src/adapters/twg/graph.ts:hidden coupling",
+      "src/workdown/workdown-validation.ts:high impact",
+      "src/peer-connection/revocation.ts:hidden coupling",
+      "src/exchange/peer-delivery.ts:hidden coupling",
+      "src/adapters/jira/jira-trigger.ts:hidden coupling",
+      "src/exchange/exchange-registry.ts:high impact",
+      "src/frontend/connection-workflow.ts:hidden coupling",
+      "src/workdown/workdown-children.ts:high impact",
+      "src/workdown/workdown-description.ts:high impact",
+      "src/workdown/start-date.ts:untested risk",
+      "src/logging/logging.ts:hidden coupling",
+      "scripts/check-frontend-imports.mjs:untested risk",
+      "test/scout/scout-package.test.ts:hidden coupling",
+      "src/frontend/connection-wizard.tsx:hidden coupling",
+      "test/peer-connection/connection-operational.test.ts:hidden coupling",
+      "test/frontend/connection-workflow.test.ts:hidden coupling",
+      "test/frontend/connection-wizard.test.tsx:hidden coupling"
+    ]
+  }
+}

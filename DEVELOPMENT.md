@@ -37,6 +37,13 @@ secrets, and audits them with `fallow audit --staged --gate new-only`. It gates
 new findings rather than the existing backlog. Review the staged diff after
 formatting. The pre-push hook runs `npm run check`.
 
+The full Fallow check uses an identity-based health baseline in
+[`fallow-baselines/health.json`](fallow-baselines/health.json). Existing
+findings in the baseline do not block the check; new health errors do. Its
+empty coverage input keeps scoring on static estimates, independent of any
+local Vitest coverage report. Keep the baseline shrinking as findings are
+fixed; don't regenerate it to accept new findings.
+
 ## Configure local tooling without exposing secrets
 
 The `forge:deploy`, `forge:install`, `forge:upgrade`, `forge:uninstall`, and
