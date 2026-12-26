@@ -9,12 +9,6 @@ const connector = "synthetic-graph-connector";
 const target = { cloudId, connector };
 
 describe("parseReplayJob", () => {
-  it("reads a queued job with no phase as the start of loopback replay", () => {
-    expect(
-      parseReplayJob({ kind: "graph-replay", cloudId, connector }),
-    ).toEqual({ ...target, phase: "loopback" });
-  });
-
   const connection = "00000000-0000-4000-8000-0000000000aa";
   const document = `ari:cloud:jira:${cloudId}:issue/10042`;
   it.each([
@@ -51,6 +45,7 @@ describe("parseReplayJob", () => {
       "a non-string cursor on a document",
       { ...target, phase: "document", connection, document, cursor: 3 },
     ],
+    ["no phase", { kind: "graph-replay", ...target }],
     ["an unknown phase", { ...target, phase: "withdrawal" }],
     ["an inventory without a connection", { ...target, phase: "inventory" }],
     [

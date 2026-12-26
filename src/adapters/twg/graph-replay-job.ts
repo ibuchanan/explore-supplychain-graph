@@ -10,7 +10,6 @@ export type ReplayJob = ReplayTarget &
     | { phase: "document"; connection: string; document: string }
   );
 
-// Jobs queued before the phase was required carry no phase; that means "start".
 export function parseReplayJob(
   body: Record<string, unknown>,
 ): ReplayJob | undefined {
@@ -24,7 +23,7 @@ export function parseReplayJob(
     return undefined;
   const target = { cloudId, connector };
   const paged = typeof cursor === "string" ? { cursor } : {};
-  switch (phase ?? "loopback") {
+  switch (phase) {
     case "loopback":
       return { ...target, phase: "loopback", ...paged };
     case "peers":
