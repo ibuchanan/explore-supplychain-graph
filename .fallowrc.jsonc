@@ -35,6 +35,7 @@
   },
   "rules": {
     "unused-dependency": "warn",
+    "test-only-export": "warn",
     // v4 lowered these to warn; keep them as errors so the pre-commit gate
     // still fails on them, as it did under v3.
     "duplicate-export": "error",

@@ -8,11 +8,22 @@
     "src/adapters/jira/jira-trigger.ts",
     "src/adapters/twg/graph.ts",
     "src/automation/read-workdown.ts",
+    "src/exchange/bug-sharing-resolver.ts",
+    "src/exchange/received-workdown-resolver.ts",
     "src/frontend/automation-workdown.tsx",
+    "src/frontend/bug-sharing-settings.tsx",
     "src/frontend/index.tsx",
+    "src/frontend/received-workdown.tsx",
     "src/index.ts",
     "src/logging/log-resolver.ts",
-    "src/retry-trigger.ts"
+    "src/retry-trigger.ts",
+    "src/scout/connections-action.ts",
+    "src/scout/docs-action.ts",
+    "src/scout/exchange-status-action.ts",
+    "src/scout/export-action.ts",
+    "src/scout/logs-action.ts",
+    "src/scout/publication-status-action.ts",
+    "src/scout/received-workdown-action.ts"
   ],
   "usedExports": [
     {
@@ -27,8 +38,38 @@
       "pattern": "src/automation/read-workdown.ts",
       "exports": ["readWorkdown"]
     },
+    {
+      "pattern": "src/exchange/bug-sharing-resolver.ts",
+      "exports": ["handler"]
+    },
+    {
+      "pattern": "src/exchange/received-workdown-resolver.ts",
+      "exports": ["handler"]
+    },
     { "pattern": "src/index.ts", "exports": ["onPeer", "runAsync", "runSync"] },
     { "pattern": "src/logging/log-resolver.ts", "exports": ["handler"] },
-    { "pattern": "src/retry-trigger.ts", "exports": ["onRetry"] }
+    { "pattern": "src/retry-trigger.ts", "exports": ["onRetry"] },
+    {
+      "pattern": "src/scout/connections-action.ts",
+      "exports": ["listConnections"]
+    },
+    { "pattern": "src/scout/docs-action.ts", "exports": ["readDocumentation"] },
+    {
+      "pattern": "src/scout/exchange-status-action.ts",
+      "exports": ["checkExchangeStatus"]
+    },
+    { "pattern": "src/scout/export-action.ts", "exports": ["previewWorkdown"] },
+    {
+      "pattern": "src/scout/logs-action.ts",
+      "exports": ["listOperationalLogs"]
+    },
+    {
+      "pattern": "src/scout/publication-status-action.ts",
+      "exports": ["checkPublicationStatus"]
+    },
+    {
+      "pattern": "src/scout/received-workdown-action.ts",
+      "exports": ["readReceivedWorkdown"]
+    }
   ]
 }
