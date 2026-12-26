@@ -116,7 +116,7 @@ describe("descriptionText", () => {
   it.each([
     ["/a(b)", "[guide](https://example.atlassian.net/a%28b%29)"],
     ["mailto:help@example.org", "[guide](mailto:help@example.org)"],
-    ["https://name:secret@example.org", "guide"],
+    ["https://user:password@example.com", "guide"],
     ["https://example.org/a b", "guide"],
     ["https://example.org/a\u0001b", "guide"],
     ["https://[", "guide"],

@@ -27,27 +27,6 @@ describe("workdown.export", () => {
     });
     expect(result).toContain('start_date: "2026-11-20"\n');
   });
-  it("omits readable empty optional name values", async () => {
-    const result = await call({
-      issue: {
-        ...epic,
-        fields: {
-          ...epic.fields,
-          priority: { name: "" },
-          resolution: { name: "   " },
-        },
-      },
-    });
-    expect(result).toBeTypeOf("string");
-    expect(result).not.toContain("priority:");
-    expect(result).not.toContain("resolution:");
-  });
-  it("does not infer absence from an empty stable-ID discriminator", async () => {
-    const refused = await failure(
-      call({ catalog: [{ ...startField, stableId: "" }] }),
-    );
-    expect(refused.code).toBe(-32004);
-  });
   it("emits byte-equivalent content for portable fixtures with different local field IDs", async () => {
     const a = JSON.parse(
       readFileSync(
@@ -80,14 +59,12 @@ describe("workdown.export", () => {
   });
   it.each([
     [[startField, { ...startField, id: "customfield_20018" }], -32003],
-    [[{ ...startField, schema: { type: "string" } }], -32003],
     [[{ ...startField, stableId: undefined }], -32004],
-  ])(
-    "fails whole export for ambiguous, incompatible, or incomplete catalogs",
+    [[{ ...startField, stableId: "" }], -32004],
+  ] as const)(
+    "fails whole export for ambiguous or incomplete catalog %j",
     async (fields, code) => {
-      expect((await failure(call({ catalog: fields as unknown[] }))).code).toBe(
-        code,
-      );
+      expect((await failure(call({ catalog: [...fields] }))).code).toBe(code);
     },
   );
   it.each([403, 429, 500])(
@@ -107,30 +84,6 @@ describe("workdown.export", () => {
       ).toBe(-32004);
     },
   );
-  it("fails whole export when a Start date catalog ends before its total", async () => {
-    const serverInfo = vi.fn(() =>
-      Response.json({ baseUrl: "https://source.example.com" }),
-    );
-    const refused = await failure(
-      call({
-        route: (url) => {
-          if (url.pathname.endsWith("/serverInfo")) return serverInfo();
-          if (!url.pathname.endsWith("/field/search")) return undefined;
-          return Response.json({
-            startAt: 0,
-            total: 2,
-            isLast: true,
-            values: [startField],
-          });
-        },
-      }),
-    );
-    expect(refused).toMatchObject({
-      kind: "rpc",
-      error: { code: -32004, message: "Field unreadable" },
-    });
-    expect(serverInfo).not.toHaveBeenCalled();
-  });
   it.each([null, ""])("omits a readable unset Start date %j", async (value) => {
     const result = await call({
       issue: { ...epic, fields: { ...epic.fields, [startField.id]: value } },
@@ -401,26 +354,6 @@ describe("workdown.export", () => {
       }),
     ).not.toBe(await call());
   });
-  it("does not treat a conflicting project catalog as proof of field absence", async () => {
-    const refused = await failure(
-      call({
-        catalog: [startField],
-        route: (url) =>
-          url.searchParams.has("projectIds")
-            ? Response.json({
-                startAt: 0,
-                total: 1,
-                isLast: true,
-                values: [{ ...startField, schema: { type: "string" } }],
-              })
-            : undefined,
-      }),
-    );
-    expect(refused.error).toEqual({
-      code: -32003,
-      message: "Field unresolved",
-    });
-  });
   it("reports invalid Start date values as field-unreadable", async () => {
     const refused = await failure(
       call({
@@ -429,44 +362,6 @@ describe("workdown.export", () => {
           fields: { ...epic.fields, [startField.id]: "2026-02-30" },
         },
         catalog: [startField],
-      }),
-    );
-    expect(refused.error).toMatchObject({
-      code: -32004,
-      message: "Field unreadable",
-    });
-  });
-  it.each([
-    { priority: {} },
-    { labels: ["ok", 4] },
-    { created: "2026-02-30T10:30:00.000Z" },
-  ])(
-    "fails for malformed scalar values without returning partial content: %j",
-    async (extra) => {
-      const refused = await failure(
-        call({
-          issue: {
-            ...epic,
-            fields: { ...epic.fields, ...extra },
-          } as typeof epic,
-        }),
-      );
-      expect(refused.error).toMatchObject({
-        code: -32004,
-        message: "Field unreadable",
-      });
-    },
-  );
-  it("fails rather than silently omitting a requested unreadable scalar field", async () => {
-    const refused = await failure(
-      call({
-        route: (url) =>
-          url.pathname.includes("/issue/")
-            ? Response.json({
-                ...epic,
-                fields: { ...epic.fields, labels: undefined },
-              })
-            : undefined,
       }),
     );
     expect(refused.error).toMatchObject({

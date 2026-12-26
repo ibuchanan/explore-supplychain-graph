@@ -106,53 +106,6 @@ describe("workdown.export", () => {
     return { refused, tokens };
   }
 
-  it("caps eligible children across pages without counting excluded children or leaking content", async () => {
-    const children = Array.from({ length: 101 }, (_, index) => ({
-      ...child,
-      id: String(20000 + index),
-    }));
-    const secured = {
-      ...child,
-      id: "99999",
-      fields: { ...child.fields, summary: "RESTRICTED", security: { id: "1" } },
-    };
-    const baseline = await exportPages([children.slice(0, 100)]);
-    const atLimit = await exportPages([
-      children.slice(0, 50),
-      [secured, ...children.slice(50, 100)],
-    ]);
-    expect(atLimit.workdown).toBe(baseline.workdown);
-    expect(validateWorkdown(atLimit.workdown)).toBe(true);
-    const logs = vi.spyOn(console, "info").mockImplementation(() => {});
-    try {
-      const refused = await failure(
-        call({
-          route: (url) => {
-            if (!url.pathname.endsWith("/search/jql")) return undefined;
-            return url.searchParams.has("nextPageToken")
-              ? Response.json({
-                  issues: [secured, children[100]],
-                  isLast: true,
-                })
-              : Response.json({
-                  issues: children.slice(0, 100),
-                  isLast: false,
-                  nextPageToken: "next",
-                });
-          },
-        }),
-      );
-      expect(refused.error).toEqual({
-        code: -32009,
-        message: "Too many children",
-      });
-      expect(JSON.stringify(logs.mock.calls)).not.toMatch(
-        /RESTRICTED|Define availability|"childCount"|"excludedCount"/,
-      );
-    } finally {
-      logs.mockRestore();
-    }
-  });
   it("never discloses secured children, regardless of their number, content or page", async () => {
     await fc.assert(
       fc.asyncProperty(
@@ -203,6 +156,7 @@ describe("workdown.export", () => {
           ...pages.slice(1).map((_, index) => `page-${index + 1}`),
         ]);
         const metadata = parse(paged.workdown.split("---\n")[1] ?? "");
+        expect(metadata).not.toHaveProperty("parent");
         const ids = issues.map((issue) => issue.id).sort();
         expect(
           (metadata.children ?? []).map(
@@ -221,34 +175,6 @@ describe("workdown.export", () => {
         expect(validateWorkdown(paged.workdown)).toBe(true);
       }),
     );
-  });
-  it("exports one direct child with matching sources and an escaped Children table", async () => {
-    const result = await call({
-      route: (url) =>
-        url.pathname.endsWith("/search/jql")
-          ? Response.json({ isLast: true, issues: [child] })
-          : undefined,
-    });
-    const metadata = parse(result.split("---\n")[1] ?? "");
-    expect(metadata.children).toEqual([
-      {
-        source_id: `ari:cloud:jira:${cloudId}:issue/10043`,
-        title: "Define availability response",
-        resource: "https://source.example.com/browse/DEMO-43",
-        work_type: "Story",
-        key: "DEMO-43",
-      },
-    ]);
-    expect(metadata).not.toHaveProperty("parent");
-    expect(metadata.sources[1]).toEqual({
-      id: `ari:cloud:jira:${cloudId}:issue/10043`,
-      resource: "https://source.example.com/browse/DEMO-43",
-      title: "Define availability response",
-    });
-    expect(result).toContain(
-      "\n## Children\n\n| Work item | Type | Status | Resolution |\n| --- | --- | --- | --- |\n| [DEMO\\-43: Define availability response](https://source.example.com/browse/DEMO-43) | Story | — | — |\n",
-    );
-    expect(validateWorkdown(result)).toBe(true);
   });
   it("reads every page as the caller and sorts completed children by lexical native ID", async () => {
     const first = {
@@ -599,12 +525,33 @@ describe("workdown.export", () => {
   ] as const)(
     "reports the %s row correctly after 100 eligible children",
     async (_label, row, error) => {
-      const { refused, tokens } = await refusePages([atChildLimit, [row], []]);
-      expect(refused).toMatchObject({
-        kind: "rpc",
-        error: expect.objectContaining(error),
-      });
-      expect(tokens).toEqual([null, "page-1"]);
+      const secured = {
+        ...child,
+        id: "99999",
+        fields: {
+          ...child.fields,
+          summary: "RESTRICTED",
+          security: { id: "1" },
+        },
+      };
+      const logs = vi.spyOn(console, "info").mockImplementation(() => {});
+      try {
+        const { refused, tokens } = await refusePages([
+          atChildLimit,
+          [secured, row],
+          [],
+        ]);
+        expect(refused).toMatchObject({
+          kind: "rpc",
+          error: expect.objectContaining(error),
+        });
+        expect(tokens).toEqual([null, "page-1"]);
+        expect(JSON.stringify(logs.mock.calls)).not.toMatch(
+          /RESTRICTED|Define availability|"childCount"|"excludedCount"/,
+        );
+      } finally {
+        logs.mockRestore();
+      }
     },
   );
 });

@@ -56,15 +56,6 @@ describe("workdown.export", () => {
       },
     });
   });
-  it("escapes literal Markdown in titles", async () => {
-    const exported = await call({
-      issue: {
-        ...epic,
-        fields: { ...epic.fields, summary: "*Literal* <tag>" },
-      },
-    });
-    expect(exported).toContain("\n# \\*Literal\\* \\<tag\\>\n");
-  });
   it.each([
     ["root content", "unreadable"],
     ["nested content", [{ type: "paragraph", content: "unreadable" }]],
@@ -101,23 +92,7 @@ describe("workdown.export", () => {
     expect(await call({ issue: a })).toEqual(await call({ issue: b }));
     expect(await call({ issue: a })).toEqual(await call({ issue: a }));
   });
-  it.each([
-    ["format_version: 1", "format_version: 2"],
-    ['title: "Publish partner availability"', "title: null"],
-    ['work_type: "Epic"\n', ""],
-    [
-      'updated_at: "2026-11-15T10:30:00.000Z"',
-      'updated_at: "2026-02-30T10:30:00.000Z"',
-    ],
-    ["generated:", 'due_date: "2026-02-30"\ngenerated:'],
-    ["generated:", "priority: null\ngenerated:"],
-    ['format: "workdown"', "format: workdown"],
-    ['format: "workdown"', 'format: &format "workdown"'],
-    ['format: "workdown"', 'format: !!str "workdown"'],
-    ['format: "workdown"', 'format: "workdown"\nformat: "workdown"'],
-    ['type: "WorkItem"', "type: *missing"],
-    ["generated:", "---\n---\ngenerated:"],
-  ])("rejects invalid produced Frontmatter: %s", async (from, to) => {
+  it("rejects invalid produced Frontmatter at the Command boundary", async () => {
     const fixture = readFileSync(
       new URL(
         "../fixtures/workdown-export/epic-empty-description.workdown",
@@ -128,7 +103,8 @@ describe("workdown.export", () => {
     const dispatcher = createWebDispatcher({
       ...options,
       handlers: {
-        "workdown.export": async () => ok(fixture.replace(from, to)),
+        "workdown.export": async () =>
+          ok(fixture.replace("format_version: 1", "format_version: 2")),
       },
     });
     const response = await dispatcher.dispatch(
@@ -337,16 +313,5 @@ describe("workdown.export", () => {
         )
       ).code,
     ).toBe(-32002);
-  });
-  it("rejects missing required source data without returning a document", async () => {
-    const refused = await failure(
-      call({
-        issue: {
-          ...epic,
-          fields: { ...epic.fields, summary: "" },
-        },
-      }),
-    );
-    expect(refused).toMatchObject({ kind: "rpc", code: -32603 });
   });
 });

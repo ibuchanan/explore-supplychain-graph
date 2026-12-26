@@ -71,6 +71,31 @@ describe("validateWorkdown", () => {
     ["missing final newline", (text: string) => text.trimEnd()],
     ["extra final newline", (text: string) => `${text}\n`],
     [
+      "unsupported format version",
+      (text: string) => text.replace("format_version: 1", "format_version: 2"),
+    ],
+    [
+      "null title",
+      (text: string) => text.replace('title: "Parent issue"', "title: null"),
+    ],
+    [
+      "missing work type",
+      (text: string) => text.replace('work_type: "Task"\n', ""),
+    ],
+    [
+      "null priority",
+      (text: string) =>
+        text.replace("generated:", "priority: null\ngenerated:"),
+    ],
+    [
+      "YAML alias",
+      (text: string) => text.replace('type: "WorkItem"', "type: *missing"),
+    ],
+    [
+      "extra YAML document",
+      (text: string) => text.replace("generated:", "---\n---\ngenerated:"),
+    ],
+    [
       "missing closing delimiter",
       (text: string) => text.replace("\n---\n", "\n"),
     ],
@@ -228,6 +253,7 @@ describe("validateWorkdown", () => {
   it.each([
     ["start_date", "2025-02-29"],
     ["due_date", "2024-04-31"],
+    ["updated_at", "2026-02-30T10:30:00.000Z"],
     ["created_at", "2025-02-29T12:00:00.000Z"],
     ["created_at", "2024-02-29T24:00:00.000Z"],
   ])(

@@ -96,7 +96,6 @@ describe("workdown.export", () => {
     ["javascript:alert(1)", "label"],
     ["data:text/html,<script>", "label"],
     ["java\nscript:alert(1)", "label"],
-    ["https://user:password@example.com", "label"],
     ["https://example.com/path", "[label](https://example.com/path)"],
     ["http://example.com/path", "[label](http://example.com/path)"],
     ["//other.example/path", "[label](https://other.example/path)"],

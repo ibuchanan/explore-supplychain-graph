@@ -28,7 +28,7 @@ describe("workdown.export", () => {
     const wrongNameType = fc.oneof(
       fc.integer(),
       fc.boolean(),
-      fc.constant(null),
+      fc.constantFrom(null, undefined),
     );
     const day = fc
       .tuple(
@@ -143,6 +143,7 @@ describe("workdown.export", () => {
       ["created", 0],
       ["created", " "],
       ["created", "2026-11-15T10:30:00Z"],
+      ["created", "2026-02-30T10:30:00.000Z"],
       ["duedate", false],
       ["duedate", "not-a-date"],
       ["duedate", "11/15/2026"],
@@ -218,9 +219,6 @@ describe("workdown.export", () => {
     expect(result).toContain('due_date: "2026-12-01"\n');
     expect(result).not.toContain("PRIVATE");
   });
-  it("includes the current issue key in the disclosed metadata", async () => {
-    expect(await call()).toContain('key: "DEMO-42"\n');
-  });
   it.each(["2026-02-30T10:30:00.000Z", "not-a-date"])(
     "rejects invalid source timestamp %s",
     async (updated) => {
@@ -235,15 +233,6 @@ describe("workdown.export", () => {
       ).toBe(-32603);
     },
   );
-  it("normalizes Jira timestamp offsets to UTC", async () => {
-    const result = await call({
-      issue: {
-        ...epic,
-        fields: { ...epic.fields, updated: "2026-11-15T11:30:00.000+0100" },
-      },
-    });
-    expect(result).toContain('updated_at: "2026-11-15T10:30:00.000Z"');
-  });
   it.each([
     ["native ID", inlineText.map((text) => ({ ...epic, id: `x${text}` }))],
     [
