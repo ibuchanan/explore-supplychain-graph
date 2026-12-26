@@ -5,13 +5,16 @@
 **Status:** Proposed acceptance gates, not an execution record. Use these
 checks to decide whether an approved two-site pilot has demonstrated useful
 remote delivery and Destination-owned Automation. A loopback run, synthetic
-peer, manual story, or simulated receipt cannot pass these gates.
+peer, manual story, or simulated receipt cannot pass these gates. For what a
+cross-site exchange is meant to provide, and what it cannot, read the
+[explanation][why].
 
 ## Before the session
 
 - Confirm both organizations approve the two actual Jira sites and Forge
   installations, app versions, content, audience, and planned side effects.
-  Identify a Site Admin on each site and an authorized Destination reader.
+  Identify a Site Admin on each site and an authorized Destination reader;
+  [Roles and surfaces][roles] lists who does what.
   Real delivery needs only a ready Peer Connection, so creating one is the
   approval to share. This runbook is not approval to deploy, install, or make
   live changes.
@@ -43,7 +46,8 @@ check. Record the observed result and evidence for each check ID.
       **Workdown admin → Connectors** to set up the actual directional Peer
       Connection, following [the handshake guide][handshake]. Expected: both
       approvals, connection readiness on both installations, and setup effort
-      are recorded without invitation bundles.
+      are recorded without invitation bundles. Readiness means **Ready** on
+      both rows; see [Peer Connection statuses][statuses].
       One local Workdown graph connection is insufficient.
 - [ ] **P2 — Actual recipient artifact.** After configuring the webhook, have
       the authorized Source Project Admin start the Exchange for the approved
@@ -51,12 +55,14 @@ check. Record the observed result and evidence for each check ID.
       exclusions verified against the received version, with real recipient-side
       evidence. An authorized recipient reads the retained content in Blue
       through Destination-local `document.get` without source access. Record
-      Blue's graph acknowledgment separately.
+      Blue's graph acknowledgment separately, using the
+      [status available on each site][status-by-site].
 - [ ] **P3 — Destination-owned Automation.** Inspect the configured Blue rule.
       Expected: actual webhook receipt after graph acknowledgment, rule
       execution, and at least one useful Blue-local story without manual
       re-entry. Keep configuration evidence sanitized. An HTTP success alone
-      does not prove rule execution or story creation.
+      does not prove rule execution or story creation. The
+      [notification reference][notification] says when a webhook is sent.
 - [ ] **P4 — Usable traceability.** Open the created story as the receiving user.
       Expected: it identifies the source artifact, version/sequence and business
       package, and offers a reference usable under that user's real permissions.
@@ -81,7 +87,8 @@ check. Record the observed result and evidence for each check ID.
       receipt do not pass P5b. This check is not an exactly-once guarantee.
 - [ ] **P6 — Two-sided accountability.** Both parties inspect their authorized
       local evidence and common identifiers. Expected: failure ownership and
-      escalation are agreed without exposing private internal context.
+      escalation are agreed without exposing private internal context. The
+      [Logs reference][logs] explains which identifiers each site records.
 - [ ] **P7 — Joint value decision.** Both teams confirm the created work is
       actionable and that the exchange reduces manual rebuilding/overhead.
       Expected: feedback and remaining work are recorded; no value claim is
@@ -124,3 +131,9 @@ separately and verify what it removed.
 [connector]: set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site
 [automation]: configure-a-destination-automation-webhook.md
 [handshake]: set-up-a-workdown-connection.md#part-2-establish-the-peer-connection-two-admins
+[why]: ../explanation/why-supplychain-graph-shares-work-packages.md
+[roles]: ../reference/roles-and-surfaces.md
+[statuses]: ../reference/peer-connections.md#status-in-workdown-admin
+[status-by-site]: ../reference/exchange-lifecycle.md#status-by-site
+[notification]: ../reference/publication-and-automation.md#automation-webhook-notification
+[logs]: ../reference/logs.md

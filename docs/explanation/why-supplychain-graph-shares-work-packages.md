@@ -20,7 +20,8 @@ and retest, and it is not proof of compliance.
    Two Site Admins approve a directional [Peer Connection][connection] from
    Green to Blue. It authorizes delivery between those installations, not
    access to Green Jira. The Destination's Teamwork Graph connector is a
-   separate, local binding that makes received content discoverable.
+   separate, local binding that makes received content discoverable. The
+   [connection guide][setup] covers both.
 2. **Choose what can leave Green.** A Green Project Admin opts an eligible
    company-managed project into [Workdown Bug sharing][bug-sharing] for one
    ready outgoing connection. Turning it on queues existing eligible Bugs;
@@ -30,25 +31,27 @@ and retest, and it is not proof of compliance.
    read is not shared. This is a project-level decision, not approval of each
    individual Bug as it arrives.
 3. **Send a versioned snapshot.** The [Bug profile][bug-profile] produces one
-   standalone Workdown document: Markdown with YAML Frontmatter. The app
+   standalone Workdown document: Markdown with YAML Frontmatter, described in
+   the [Workdown format][format]. The app
    sends it through the Exchange, and Blue retains the latest accepted
    version. Changed Workdown advances the sequence; identical content does
    not create a new version. The original issue remains on Green.
 4. **Publish and find it on Blue.** Blue publishes the retained Workdown to
-   Teamwork Graph, which makes the document eligible for discovery in Rovo
-   Search. New peer Bug publications use a Blue-local viewer link. The
-   [viewer][viewer] reads the latest retained copy under Blue permissions and
-   keeps **Open source issue on Green** separate. Existing results are not
-   backfilled just to change their links. The viewer path is locally tested;
-   live Search click-through remains a pilot check.
+   Teamwork Graph, which makes the document eligible for discovery in
+   [Rovo Search][search]. New peer Bug publications use a Blue-local viewer
+   link. The [viewer][viewer] reads the latest retained copy under Blue
+   permissions and keeps **Open issue on Source site**, which opens Green,
+   separate. Existing results are not backfilled just to change their links. The
+   viewer path is locally tested; live Search click-through remains a pilot
+   check.
 5. **Decide and act on Blue.** A recipient can inspect the viewer or ask
    [SCG Scout][scout] about a retained copy using the exact incoming connection
-   ID and document ARI. Blue can also configure an optional [Jira Automation
-webhook][automation] on the incoming connection. After graph acknowledgment,
-   the webhook sends `connection`, `document`, and `updateSequenceNumber`, not
-   the Bug body. A rule can read the content using the Blue-local
-   **Read received Workdown** action. The rule, not Workdown, owns any local issue
-   creation, routing, field mapping, or duplicate handling.
+   ID and document ARI. Blue can also configure an optional
+   [Jira Automation webhook][automation] on the incoming connection. After
+   graph acknowledgment, the webhook sends `connection`, `document`, and
+   `updateSequenceNumber`, not the Bug body. A rule can read the content using
+   the Blue-local **Read received Workdown** action. The rule, not Workdown,
+   owns any local issue creation, routing, field mapping, or duplicate handling.
 
 **Disclosure is a separate decision from delivery.** Source authorization
 controls what can leave Green. Once shared, the document is visible within
@@ -87,6 +90,9 @@ attach a test result to an Xray run.
 | **Local action**         | Automation run history and the actual Blue effect show what the rule did. Webhook HTTP success alone does not. Use the sequence actually read and design for duplicate or stale notifications. |
 | **Return of evidence**   | Green separately records the verification outcome against the relevant test or run. Nothing about receipt, indexing, or a Blue issue proves that this happened.                                |
 
+[Publication and Automation][evidence] lists the status fields behind each
+checkpoint, and [Exchange lifecycle][status] shows which site can read them.
+
 [Operational Logs][logs] help diagnose connection setup and publication
 stages, but they are not a receipt ledger and do not provide the Bug's document
 ARI and sequence. For those, use the viewer, the retained read, or captured
@@ -101,7 +107,8 @@ or undo Automation effects.
 - **Epic sharing** answers a broader planning question: a Project Admin
   explicitly shares one Epic with selected direct-child context. It is not a
   prerequisite for a Bug to cross sites. Epic Search links still lead to the
-  source Epic, and child-only edits do not trigger Epic refresh.
+  source Epic, and child-only edits do not trigger Epic refresh. To try it on
+  one site, follow [Publish your first Workdown][first-workdown].
 - **Standalone exports** let a caller preview eligible Jira Workdown without
   sending anything. The Test, Test Set, Test Plan, and Test Execution profiles
   are [export-only][test-profiles]; they do not carry Xray-specific records,
@@ -109,7 +116,8 @@ or undo Automation effects.
 - **Setup and diagnostic tools** serve different roles. Workdown admin manages
   connections and exposes local logs; Scout can guide setup or read authorized
   local information. Neither tool replaces the recipient view, runs Blue's
-  rule, or establishes a test trace between sites.
+  rule, or establishes a test trace between sites. See
+  [Roles and surfaces][roles] and [SCG Scout Actions][scout-actions].
 
 This explains the choice of a document over issue synchronization. A shared
 snapshot lets each team keep its Jira workflow and authority while agreeing
@@ -125,16 +133,24 @@ Blue can actually find, read, and act on. Evaluate the separate return of
 test evidence before making any claim about end-to-end traceability.
 
 [requirements]: ../../specs/test-traceability.md
-[connection]: ../../specs/peer-connection.md
-[bug-sharing]: ../../specs/UI_SPEC.md
-[bug-profile]: ../../specs/workdown-spec.md#jira-bug-profile
+[connection]: ../reference/peer-connections.md
+[bug-sharing]: ../reference/exchange-lifecycle.md#start-sharing
+[bug-profile]: ../reference/workdown-profiles.md#bug-profile-jira-bug
 [viewer]: ../how-to/inspect-a-received-bug-workdown.md
 [scout]: ../how-to/get-started-with-scg-scout.md#read-received-workdown
 [automation]: ../how-to/configure-a-destination-automation-webhook.md
 [disclosure]: ../../specs/adr/0002-workdown-disclosure-boundary.md
 [visibility]: ../../specs/adr/0001-unrestricted-destination-visibility.md
-[logs]: ../../specs/logging.md
-[withdrawal]: ../../specs/exchange.md#withdrawal
-[test-profiles]: ../../specs/workdown-spec.md#jira-test-work-item-profiles
+[logs]: ../reference/logs.md
+[withdrawal]: ../reference/exchange-lifecycle.md#withdrawal
+[test-profiles]: ../reference/workdown-profiles.md#test-work-item-profiles
 [verification]: ../../specs/evidence/publication.md
 [pilot]: ../how-to/evaluate-a-two-site-workdown-pilot.md
+[setup]: ../how-to/set-up-a-workdown-connection.md
+[format]: ../reference/workdown-format.md
+[search]: ../how-to/find-a-published-workdown-in-rovo-search.md
+[evidence]: ../reference/publication-and-automation.md
+[status]: ../reference/exchange-lifecycle.md#status-by-site
+[first-workdown]: ../tutorials/publish-your-first-workdown.md
+[roles]: ../reference/roles-and-surfaces.md
+[scout-actions]: ../reference/scout-actions.md

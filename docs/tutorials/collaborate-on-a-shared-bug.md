@@ -1,6 +1,6 @@
 # Collaborate on a shared Bug across two Jira sites
 
-<!-- cspell:words Rovo Workdown Xray -->
+<!-- cspell:words Supplychain Rovo Workdown Xray -->
 
 In this tutorial, you will report a sample Bug on one Jira site, inspect it
 on another, and rehearse the handoff back for retest and closure. Call the
@@ -21,16 +21,18 @@ will not synchronize Jira issues or share a test package.
 - Ask a Site Admin on each site to [set up a Peer Connection][connection] from
   Green to Blue. In **Workdown admin → Connectors**, the connection should be
   **Send** on Green and **Receive** on Blue. Follow the setup guide to confirm
-  readiness and the Destination's Workdown connector.
+  readiness and the Destination's Workdown connector. [Peer Connections][peer]
+  explains each status.
 - Agree on where Blue will record triage and how Blue will return a retest
   request. For this exercise, use a local Jira Task on Blue and an approved
   channel for messages between the teams. If you also want Automation to
   create the Task, complete the optional setup below **before** sharing.
 
-> **Check what will be shared.** Saving a route shares all eligible Bugs in
-> the Green project, including existing Bugs, with the Blue workspace. Source
-> Jira permissions are not copied and descriptions are not redacted. Do not
-> enable the route on a project whose existing Bug content is not approved.
+> **Check what will be shared.** Saving a route shares all [eligible
+> Bugs][bug-profile] in the Green project, including existing Bugs, with the
+> Blue workspace. Source Jira permissions are not copied and descriptions are
+> not redacted. Do not enable the route on a project whose existing Bug content
+> is not approved.
 
 ### Optional: Set up a Blue Automation rule
 
@@ -60,7 +62,7 @@ If you skip Automation, create the Task manually in step 3.
 3. Save the Bug in Jira. There is no separate per-Bug send button. If the Bug
    is eligible, Workdown queues it for sharing on the saved route. Use an
    unrestricted Bug in the test project; Bugs with issue-level security are
-   not eligible.
+   not eligible. The [Bug profile][bug-profile] lists the fields Blue receives.
 
 ## 2. Blue: find and inspect the received copy
 
@@ -69,12 +71,13 @@ If you skip Automation, create the Task manually in step 3.
 2. In **Received Workdown**, check the title, description, and source key
    against the Green Bug. The displayed status and priority belong to Green;
    the viewer is not an editable Blue issue. You do not need access to Green
-   to read the received copy. **Open source issue on Green** is a separate
-   link that may require Green permissions.
+   to read the received copy. **Open issue on Source site** is a separate link
+   to Green that may require Green permissions.
 3. Expand **Automation details** if you need to identify the exact copy and
    version. Note **Connection ID**, **Document ARI**, and **Latest retained
    sequence** in your approved rehearsal notes. The retained version may be
-   newer than the Search result or the webhook notification.
+   newer than the Search result or the webhook notification; see
+   [what each piece of evidence proves][evidence].
 
 If the result does not appear yet, follow the [viewer guide][viewer] to check
 publication separately from search indexing. If a link opens Green instead
@@ -124,9 +127,28 @@ to evaluate the live installation before using real Bug data. Turning off
 Bug sharing does not recall Workdown already delivered; agree on cleanup with
 the site owners.
 
+## Learn more
+
+- [How Supplychain Graph supports cross-site Bug traceability][traceability]
+  explains why Blue gets a read-only copy and what does not travel back.
+- [Exchange lifecycle][bug-sharing] describes the Bug sharing route, refresh
+  after Bug updates, and what [withdrawal][withdrawal] can and cannot remove.
+- [Publication and Automation][automation-ref] documents the webhook payload,
+  the **Read received Workdown** smart values, and the viewer.
+- [Roles and surfaces][roles] shows who can use each screen on each site.
+- To ask questions from Jira, [get started with SCG Scout][scout].
+
 [loom]: https://www.loom.com/share/287c64721d82408abc2f348db5d24c88?t=218
 [connection]: ../how-to/set-up-a-workdown-connection.md
 [automation]: ../how-to/configure-a-destination-automation-webhook.md
 [viewer]: ../how-to/inspect-a-received-bug-workdown.md
 [pilot]: ../how-to/evaluate-a-two-site-workdown-pilot.md#verify-the-received-bug-viewer
 [traceability]: ../explanation/why-supplychain-graph-shares-work-packages.md
+[peer]: ../reference/peer-connections.md#status-in-workdown-admin
+[bug-profile]: ../reference/workdown-profiles.md#bug-profile-jira-bug
+[evidence]: ../reference/publication-and-automation.md
+[bug-sharing]: ../reference/exchange-lifecycle.md#start-sharing
+[withdrawal]: ../reference/exchange-lifecycle.md#withdrawal
+[automation-ref]: ../reference/publication-and-automation.md#automation-webhook-notification
+[roles]: ../reference/roles-and-surfaces.md
+[scout]: ../how-to/get-started-with-scg-scout.md

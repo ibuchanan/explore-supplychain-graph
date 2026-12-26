@@ -1,6 +1,6 @@
 # Demo flow: from a shared Epic to useful local work
 
-<!-- cspell:words Workdown workdown Schaeffler Rovo Frontmatter -->
+<!-- cspell:words Supplychain Workdown workdown Schaeffler Rovo Frontmatter -->
 <!-- cspell:words webtrigger timebox -->
 
 **Status:** Proposed facilitator runbook, not an execution record.
@@ -18,21 +18,21 @@ Mode B gates. For a learner-led first run, follow
 | **A: Development rehearsal** | One site's Epic export, loopback publication, Search, and admin logs                 | The local evidence is observed and recorded. This says nothing about remote delivery or Automation. |
 | **B: Two-site pilot**        | Directional Peer Connection, actual remote receipt, and Destination-owned Automation | The two-site checklist passes using evidence from both installations.                               |
 
-Mode A uses `development-loopback`. Mode B uses peer delivery, which is
-implemented but disabled by default; live two-site delivery and rule execution
-are not established by this runbook. Do not present two separate loopback runs
+Mode A uses `development-loopback`. Mode B uses peer delivery, which needs a
+**Ready** Peer Connection; live two-site delivery and rule execution are not
+established by this runbook. Do not present two separate loopback runs
 as a cross-site test.
 
 ## Keep these boundaries clear
 
 - The **Workdown graph connection** in Atlassian Administration is not a
-  directional **Peer Connection** in **Workdown admin → Connectors**.
+  directional [Peer Connection][peer] in **Workdown admin → Connectors**.
 - A Workdown is a read-only document, not a Jira project mirror. Its content
   uses destination-workspace visibility; source Jira permissions are not
   copied. Do not share content that has not been approved for that audience.
 - Matching retained and published sequences show app-recorded ingestion
   acknowledgment. They do not prove Search visibility, remote receipt, or
-  useful recipient work.
+  useful recipient work. See [what each piece of evidence proves][evidence].
 - In this Epic demo, the Search result opens the source Epic. A recipient
   without source access needs an authorized destination-local read.
 - Destination Automation is separate from the connector. A webhook receipt
@@ -79,8 +79,9 @@ claim setup effort was measured live when it was not.
    setup does not publish an Epic.
 3. **Inspect the resource (5 min).** Open the approved Epic, point out its
    package identity and one included child, then have the operator export it.
-   Compare the returned Workdown with the agreed content and exclusions. Export
-   is read-only and does not publish. Allowed text is shared as written; this
+   Compare the returned Workdown with the agreed content and exclusions; the
+   [Epic profile][epic-profile] lists what it includes. Export is read-only
+   and does not publish. Allowed text is shared as written; this
    app is not a redaction service.
 4. **Publish and search (10 min).** With explicit approval, have the operator
    start the loopback Exchange and check Publication status. Require a
@@ -90,11 +91,12 @@ claim setup effort was measured live when it was not.
    issue. Follow the [Search guide][search-guide] for the manual check. If not
    found, record Search as **not yet observed**.
 5. **Discuss what happens next (5–10 min).** Explain that child-only edits do
-   not trigger refresh; the snapshot updates on an Epic update or explicit
-   Exchange. As a Jira global admin, you may show **Workdown admin → Logs**;
-   these stored events are not a complete health report. Ask the participant to
-   describe the package and next action using the artifact. Any manually created
-   local story is a workflow rehearsal, not an app-created integration result.
+   not trigger [refresh][refresh]; the snapshot updates on an Epic update or
+   explicit Exchange. As a Jira global admin, you may show
+   **Workdown admin → Logs**; these stored [events][logs] are not a complete
+   health report. Ask the participant to describe the package and next action
+   using the artifact. Any manually created local story is a workflow
+   rehearsal, not an app-created integration result.
 
 Record observed results and make the Mode A decision in the
 [single-site checklist][acceptance-checklist]. Use its checks rather than
@@ -114,11 +116,30 @@ redacted. Agree whether synthetic artifacts should remain; do not delete source
 issues or disconnect casually. Disconnecting can delete graph-ingested data,
 while deleting a source Epic does not automatically withdraw its Workdown.
 
+## Background for presenters
+
+- [How Supplychain Graph supports cross-site traceability][why] explains the
+  trade-offs to state when participants ask why the app does not synchronize
+  projects.
+- [Roles and surfaces][roles] shows who can do what on each site.
+- [Workdown format][format] helps you walk through the exported document.
+- [Limits][limits] lists the size, child, and retry limits participants often
+  ask about.
+
 [acceptance-checklist]: ../how-to/evaluate-a-shared-workdown-artifact.md
 [scout-setup]: ../how-to/get-started-with-scg-scout.md#find-scout-and-check-chat
 [connector-setup]: ../how-to/set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site
 [search-guide]: ../how-to/find-a-published-workdown-in-rovo-search.md
 [pilot-checklist]: ../how-to/evaluate-a-two-site-workdown-pilot.md
 [tutorial]: publish-your-first-workdown.md
+[peer]: ../reference/peer-connections.md
+[evidence]: ../reference/publication-and-automation.md
+[epic-profile]: ../reference/workdown-profiles.md#epic-profile-jira-epic
+[refresh]: ../reference/exchange-lifecycle.md#refresh-after-jira-changes
+[logs]: ../reference/logs.md
+[why]: ../explanation/why-supplychain-graph-shares-work-packages.md
+[roles]: ../reference/roles-and-surfaces.md
+[format]: ../reference/workdown-format.md
+[limits]: ../reference/limits.md
 [green-brief]: ../../specs/demo-story-green-schaeffler.txt
 [blue-brief]: ../../specs/demo-story-blue-mercedes-benz.txt

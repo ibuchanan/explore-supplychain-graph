@@ -20,10 +20,10 @@ require a Site Admin or Project Admin, without needing to understand JSON-RPC.
 Ship SCG Scout with the Jira Forge app. Make it discoverable in Jira Rovo Chat
 and the primary in-product guide to the installed release. Scout explains
 first-time setup, guides Site Admins through the existing Peer Connection
-workflow, and lets authorized users preview Workdown, start an Exchange, and
-check local progress from chat. It explains what it verified, on which Peer
-Site, and what the user should check next. It does not interpret a missing
-search result as proof of delivery failure.
+workflow, and lets authorized users preview Workdown and check local progress
+from chat. Starting an Exchange stays outside Chat in v1. It explains what it
+verified, on which Peer Site, and what the user should check next. It does
+not interpret a missing search result as proof of delivery failure.
 
 ## User Stories
 
@@ -98,6 +98,10 @@ search result as proof of delivery failure.
     static guidance to get started, so that I can reach Scout or use the
     existing fallback.
 
+Stories 12–15 are deferred. In v1, Scout does not start an Exchange; it routes
+the Project Admin to the authorized workflow outside Chat. See the
+**Start Exchange** decision below.
+
 ## Implementation Decisions
 
 - Register one bundled Forge `rovo:agent` named **SCG Scout**, with description
@@ -122,19 +126,19 @@ search result as proof of delivery failure.
   Scout can explain how an admin enables Jira issue invocation, but cannot
   inspect the setting or confirm it is enabled on the current site. Maintain the
   guidance alongside the behavior it documents.
-- Expose named, allowlisted Actions backed by existing Commands: **Export
-  Workdown** (`workdown.export`, read-only), **Start Exchange**
-  (`exchange.start`, mutation), **Check Exchange status** (`exchange.status`,
+- Expose named, allowlisted, read-only Actions backed by existing Commands:
+  **Read Documentation** (`docs.read`, bundled `docs/` guides), **Export
+  Workdown** (`workdown.export`), **Check Exchange status** (`exchange.status`,
   read-only Source view), **Check Publication status**
   (`publication.status`, read-only Destination view), **Read Received
   Workdown** (`document.get`, latest Destination-retained content and update
   sequence, given the exact incoming Connection ID and document ARI), and two
   read-only Site Admin diagnostics: **List Peer Connections**
   (`connections.list`) and **Read Operational logs** (`logs.list`, fixed to
-  `kind: operational`). Use explicit scalar inputs and appropriate Forge action
-  verbs. Do not expose an arbitrary method selector, generic JSON passthrough,
-  discovery, Audit log access, or
-  mutating admin Commands. The two diagnostics rely on each Command's own Site
+  `kind: operational`). Use explicit scalar inputs and the Forge `GET` action
+  verb. Do not expose an arbitrary method selector, generic JSON passthrough,
+  discovery, Audit log access, or any mutating Command, including
+  `exchange.start`. The two diagnostics rely on each Command's own Site
   Admin (`ADMINISTER`) check with the caller's session; Scout Actions never
   create, import, accept, or revoke an invitation. OpenRPC remains the binding
   business contract; Action metadata describes the chat-facing inputs rather
@@ -153,25 +157,23 @@ search result as proof of delivery failure.
   fallback for a denied caller-scoped read. Maintain each Command's existing
   authority, including current Source Project Admin checks and Destination-local
   reader access.
-- Let users start from a Jira Epic key or link and a recognizable Destination,
-  using current issue context when available. Resolve references on the server
-  against permission-checked, installation-local data. Expose only the minimally
-  necessary connection labels or choices within the permitted workflow; do not
-  expose the Site Admin connection inventory to Project Admins. For status,
-  reuse the reference returned by an earlier call or resolve the user's Workdown
-  reference locally. If no unique match can be established, ask for a
-  human-readable reference or a more specific choice; never guess IDs or probe
-  the other Peer Site. If the current Command data cannot support a lookup
-  safely, say what reference the user needs instead of widening access.
-- Before invoking **Start Exchange**, present the exact Subject, Destination,
-  and the fact that shared Workdown is unrestricted within the Destination
-  site's access boundary; obtain explicit human confirmation of that selection.
-  Changed details require fresh confirmation; a decline or ambiguous reply does
-  not authorize execution. Confirm Forge's supported approval behavior on a
-  deployed site before making the mutation available. Do not treat a
-  model-supplied `confirmed` field as proof. If the platform cannot supply a
-  reliable confirmation flow, keep the mutation disabled and direct users to the
-  existing workflow until the requirement can be met. The Command must still
+- For status and received-Workdown reads, Scout asks for the exact local
+  Connection ID and document ARI. The current Commands cannot safely resolve a
+  Destination label or Jira key to those references without widening access,
+  so Scout says which reference the user needs instead. Never guess IDs, expose
+  the Site Admin connection inventory to Project Admins, or probe the other
+  Peer Site.
+- **Start Exchange is not a Scout Action in v1.** The Forge Action reference
+  describes model-derived inputs and caller context, but documents no trusted
+  human-approval signal bound to the exact Epic and Destination, and no such
+  binding has been verified on an installation. A chat reply or a
+  model-supplied `confirmed` field is not authorization. When asked to start or
+  confirm sharing, Scout says that no Exchange was started and sends a Source
+  Project Admin to the authorized workflow outside Chat, with the exact Epic
+  key or link and an active outbound Peer Connection, to review the selection
+  and the unrestricted Destination audience. Reconsider only if the platform
+  supplies a reliable confirmation flow bound to the exact Subject and
+  Destination, verified on a deployed site; the Command must still
   independently authorize the caller at execution time.
 - State outcomes using the evidence available. `exchange.status` reports
   Source-local progress and delivery acknowledgment; `publication.status`
@@ -201,19 +203,20 @@ search result as proof of delivery failure.
   and that the existing UI and JSON-RPC entry points retain their behavior.
 - Cover caller-scoped read denial, incorrect or missing trusted context, a
   forged site or identity in model input, denied Project Admin authority,
-  pending or reversed Connections, ambiguous Destination choice, a valid local
-  Exchange, and Destination-only status. Verify that read-only export has no
-  publication side effects and that denied or unconfirmed attempts make no
-  Exchange change. Verify allowed result fields and safe errors rather than
+  pending or reversed Connections, missing or ambiguous references, a valid
+  local Exchange, and Destination-only status. Verify that read-only export has
+  no publication side effects and that no Action can start an Exchange or
+  change other state. Verify allowed result fields and safe errors rather than
   testing exact prose.
 - Use one deployed Jira Chat smoke scenario modeled on the repository's
   peer-connection and recipient-discovery exploratory tests. On approved test
-  installations, find Scout, ask a setup question, preview Workdown, decline or
-  redirect a proposed Exchange and observe no change, then confirm the intended
-  Exchange. Check Source progress, switch to Destination Chat, and check
-  Publication. Include a case where Search returns nothing and verify Scout
-  reports the evidence without inventing Search visibility or a timing promise.
-  Record platform confirmation behavior separately from Command audit evidence.
+  installations, find Scout, ask a setup question, and preview Workdown. Ask
+  Scout to start an Exchange and observe that it reports no Exchange was
+  started, routes to the authorized workflow, and changes nothing. Start the
+  Exchange outside Chat, check Source progress, switch to Destination Chat, and
+  check Publication. Include a case where Search returns nothing and verify
+  Scout reports the evidence without inventing Search visibility or a timing
+  promise.
 - Replay a Source **Create invitation** failure with `peer-endpoint-invalid`
   and no Connection row. Scout should lead with local Operational evidence,
   explain that no invitation reached the Destination, and offer a redacted
@@ -228,6 +231,8 @@ search result as proof of delivery failure.
 
 ## Out of Scope
 
+- Starting an Exchange from Chat (stories 12–15) until a trusted confirmation
+  flow exists, as decided above.
 - Creating or administering Peer Connections in chat, handling invitation
   secrets, changing webhooks, or reading Audit logs through Scout. Scout may
   read this site's allowlisted Operational setup events, as a Site Admin, to

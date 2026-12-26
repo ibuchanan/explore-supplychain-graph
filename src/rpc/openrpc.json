@@ -452,7 +452,7 @@
     {
       "name": "exchange.status",
       "summary": "Read source-local delivery progress for an Exchange",
-      "description": "Read source-local prepared sequence and delivery acknowledgment, not destination Publication. Current source Subject Project Admin authority is required before record lookup; missing/unreadable authority is Forbidden. Only active outbound Connection context is accepted. Read-only, installation-scoped, no remote probe, scheduling, credentials or raw diagnostics. Errors match publication.status. Retry and migration rules: specs/workdown-retries.md.",
+      "description": "Read source-local prepared sequence and delivery acknowledgment, not destination Publication. Current source Subject Project Admin authority is required before record lookup; missing/unreadable authority is Forbidden. Only active outbound Connection context is accepted. Read-only, installation-scoped, no remote probe, scheduling, credentials or raw diagnostics. Errors match publication.status. Retry and migration rules: docs/reference/exchange-lifecycle.md.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -724,7 +724,7 @@
     {
       "name": "publication.status",
       "summary": "Read the latest Publication of a retained Workdown at the destination",
-      "description": "Read retained/published sequences and independent ingestion/notification status from a destination-local snapshot, under document.get authentication. No source access is inherited. Read-only; failures are safe categories, never raw diagnostics. Notification means destination-local dispatch, including Automation webhook receipt when configured; it does not attest to Flow execution. Retry and migration rules: specs/workdown-retries.md.",
+      "description": "Read retained/published sequences and independent ingestion/notification status from a destination-local snapshot, under document.get authentication. No source access is inherited. Read-only; failures are safe categories, never raw diagnostics. Notification means destination-local dispatch, including Automation webhook receipt when configured; it does not attest to Flow execution. Retry and migration rules: docs/reference/exchange-lifecycle.md.",
       "paramStructure": "by-name",
       "params": [
         {
@@ -2220,7 +2220,7 @@
       "WithdrawalStageStatus": {
         "type": "object",
         "additionalProperties": false,
-        "description": "Last durably recorded local status, not proof of a running job. Withdrawal never reports `running`: the queue runs one worker per Connection and each run persists only its outcome; the value stays in the enum for compatibility with Publication stage states. A successful storage stage means retained Workdown content has been removed. A successful TWG stage means TWG acknowledged deletion and no in-flight ingestion can still recreate an object after that acknowledgment. Retry ceilings and stop conditions follow specs/workdown-retries.md. No raw diagnostics, document identifiers, or Publication sequences.",
+        "description": "Last durably recorded local status, not proof of a running job. Withdrawal never reports `running`: the queue runs one worker per Connection and each run persists only its outcome; the value stays in the enum for compatibility with Publication stage states. A successful storage stage means retained Workdown content has been removed. A successful TWG stage means TWG acknowledged deletion and no in-flight ingestion can still recreate an object after that acknowledgment. Retry ceilings and stop conditions follow docs/reference/exchange-lifecycle.md. No raw diagnostics, document identifiers, or Publication sequences.",
         "required": ["state", "lastFailure", "nextAttemptAt"],
         "properties": {
           "state": {
@@ -2449,7 +2449,7 @@
             ]
           }
         },
-        "description": "Last recorded local progress, not remote truth or a live-worker claim. attempts is an observed 0–4 policy ordinal, not total network calls. Acknowledged last success survives failure. No enqueue-gap/retention recovery. Legacy unknowns stay null. Invariants and retry policy: specs/workdown-retries.md."
+        "description": "Last recorded local progress, not remote truth or a live-worker claim. attempts is an observed 0–4 policy ordinal, not total network calls. Acknowledged last success survives failure. No enqueue-gap/retention recovery. Legacy unknowns stay null. Invariants and retry policy: docs/reference/exchange-lifecycle.md."
       },
       "LogTimestamp": {
         "title": "Log event timestamp",

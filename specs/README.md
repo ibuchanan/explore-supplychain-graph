@@ -6,14 +6,20 @@ Use these specs to understand what each source package owns today and evaluate
 where reuse would help. The rows follow code ownership, not proposed npm
 packages. No extraction, upstream change, or dependency swap is approved here.
 
-| Area | Source | Current spec |
-| --- | --- | --- |
-| Workdown format and Jira profile | [`src/workdown/`][workdown-src], [Jira adapter][jira-src] | [Workdown][workdown] |
-| Exchange lifecycle | [`src/exchange/`][exchange-src], [`src/exchange/exchange-commands.ts`][exchange-entry] | [Exchange][exchange] |
-| Peer trust and delivery | [`src/peer-connection/`][peer-src], [`src/peer-handshake.ts`][peer-entry] | [Peer Connection][peer] |
-| Graph and Automation | [`src/publication/`][publication-src], [Teamwork Graph adapter][graph-src] | [Publication][publication] |
-| Logs and admin UI | [`src/logging/`][logging-src], [`src/frontend/`][frontend-src] | [Logging][logging], [Forge entry points][forge] |
-| Runtime and API composition | [`src/index.ts`][index-src], [`src/rpc/`][rpc-src], [manifest][manifest] | [Forge entry points][forge] |
+Behavior an operator can observe, such as statuses, limits, log reasons,
+error codes, Workdown fields, and webhook payloads, lives in the
+[reference documentation](../docs/reference/), where SCG Scout can read it.
+Update the reference page with any change to that behavior. The specs keep the
+implementation obligations, evidence, and reuse questions behind it.
+
+| Area | Source | Current spec | Reference |
+| --- | --- | --- | --- |
+| Workdown format and Jira profile | [`src/workdown/`][workdown-src], [Jira adapter][jira-src] | [Workdown][workdown] | [Format][ref-format], [Profiles][ref-profiles] |
+| Exchange lifecycle | [`src/exchange/`][exchange-src], [`src/exchange/exchange-commands.ts`][exchange-entry] | [Exchange][exchange] | [Exchange lifecycle][ref-exchange] |
+| Peer trust and delivery | [`src/peer-connection/`][peer-src], [`src/peer-handshake.ts`][peer-entry] | [Peer Connection][peer] | [Peer Connections][ref-peer] |
+| Graph and Automation | [`src/publication/`][publication-src], [Teamwork Graph adapter][graph-src] | [Publication][publication] | [Publication and Automation][ref-publication] |
+| Logs and admin UI | [`src/logging/`][logging-src], [`src/frontend/`][frontend-src] | [Logging][logging], [Forge entry points][forge] | [Logs][ref-logs], [Roles and surfaces][ref-roles] |
+| Runtime and API composition | [`src/index.ts`][index-src], [`src/rpc/`][rpc-src], [manifest][manifest] | [Forge entry points][forge] | [Scout Actions][ref-scout], [Command errors][ref-errors] |
 
 ## Proposed development and verification tooling
 
@@ -22,11 +28,17 @@ packages. No extraction, upstream change, or dependency swap is approved here.
 
 ## Proposed upstream changes
 
-- [RPC error data before handler execution](rpc-pre-handler-error-data.md)
+- Command runtime extensions for `@forge-ahead/rpc`: proposed in the
+  `forge-ahead-rpc` repository as `specs/rpc-upstream-extensions.md`. It
+  absorbs the earlier proposal for RPC error data before handler execution.
 
-## UI specifications
+## Product specifications
 
-- [Automation webhook settings](automation-webhook/UI_SPEC.md)
+- [SCG Scout](scg-scout.md)
+- [Test traceability mapping](test-traceability.md)
+
+Implemented UI specifications for Bug sharing, the Received Workdown viewer,
+and Automation webhook settings are kept in [design history](design-history/).
 
 ## How to evaluate a move
 
@@ -43,7 +55,8 @@ similar feature is not evidence that an upstream library can replace it.
   is evidence for that installation and version, not a platform guarantee.
   See also [web trigger admission evidence](evidence/webtrigger-admission.md).
 - [Design history](design-history/) preserves earlier scope, UI plans, and prior
-  art. Use the package specs and implementation for current behavior.
+  art. Use the reference documentation, package specs, and implementation for
+  current behavior.
 - [Project explanation](../docs/explanation/why-supplychain-graph-shares-work-packages.md)
   provides the purpose and trade-offs, not an API or deployment reference.
 
@@ -66,3 +79,12 @@ similar feature is not evidence that an upstream library can replace it.
 [publication]: publication.md
 [logging]: logging.md
 [forge]: forge-entry-points.md
+[ref-format]: ../docs/reference/workdown-format.md
+[ref-profiles]: ../docs/reference/workdown-profiles.md
+[ref-exchange]: ../docs/reference/exchange-lifecycle.md
+[ref-peer]: ../docs/reference/peer-connections.md
+[ref-publication]: ../docs/reference/publication-and-automation.md
+[ref-logs]: ../docs/reference/logs.md
+[ref-roles]: ../docs/reference/roles-and-surfaces.md
+[ref-scout]: ../docs/reference/scout-actions.md
+[ref-errors]: ../docs/reference/command-errors.md

@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { withdrawalStageOutcome } from "../../src/exchange/withdrawal-stage";
 
-// Expected outcomes come from specs/exchange.md#withdrawal and the retry
-// policy in specs/exchange.md, not from the implementation.
+// Expected outcomes come from docs/reference/exchange-lifecycle.md#withdrawal
+// and the retry policy in docs/reference/limits.md, not from the
+// implementation.
 const now = Date.parse("2026-12-24T12:00:00.000Z");
 const clock = { now, random: 0.5 };
 const done = { cursor: null, connectorIndex: 0 };

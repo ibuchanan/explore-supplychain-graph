@@ -1,6 +1,6 @@
 # Publish your first Workdown
 
-<!-- cspell:words Workdown workdown Rovo -->
+<!-- cspell:words Supplychain Workdown workdown Rovo -->
 
 In this tutorial, publish one approved Jira Epic to Teamwork Graph, then look
 for its Workdown in Rovo Search. This uses **development loopback**: the same
@@ -11,9 +11,9 @@ or Automation.
 
 - Set up an approved Forge development installation and create its Workdown
   connection. Follow [steps 1–3 of the README setup][install].
-- Choose an eligible Epic whose content is approved for visibility to everyone
-  in the destination workspace. Source Jira permissions are not copied to the
-  Workdown. Do not use restricted or sensitive content.
+- Choose an [eligible Epic][epic-profile] whose content is approved for
+  visibility to everyone in the destination workspace. Source Jira permissions
+  are not copied to the Workdown. Do not use restricted or sensitive content.
 - Note the Epic key and a distinctive phrase from its description. Use a phrase
   unique to this Epic so you can identify its document in Search.
 - Configure the deployed-test inputs for the same site, including
@@ -39,6 +39,8 @@ acknowledgment` with two sequence numbers:
 
 - **`retainedSequence`** — the current version stored by the app.
 - **`publishedSequence`** — the version Teamwork Graph acknowledged.
+
+[Publication and Automation][evidence] lists what each of these proves.
 
 The test passes only when `publishedSequence` is non-null and matches
 `retainedSequence`. That confirms app-recorded ingestion acknowledgment; it does
@@ -69,8 +71,27 @@ For broader content and usability checks, use the
 [single-site evaluation checklist][evaluation]. Cleanup should be agreed with
 the site owner; disconnecting the connector deletes data ingested through it.
 
+## Learn more
+
+- To understand why the app shares curated snapshots instead of synchronizing
+  projects, read [how Supplychain Graph supports cross-site traceability][why].
+- To read the document you found, see the [Workdown format][format] and the
+  [Epic profile][epic-profile] for which Jira fields it includes.
+- To see what happens when the Epic changes, see
+  [refresh after Jira changes][refresh].
+- To share between two sites instead of loopback, follow
+  [Set up a Workdown connection][connection], then try the
+  [shared Bug tutorial][bug-tutorial].
+
 [install]: ../../README.md#set-up-a-development-installation
 [inputs]: ../../DEVELOPMENT.md#configure-deployed-test-inputs
 [troubleshoot]: ../../DEVELOPMENT.md#troubleshoot-retained-but-unpublished-documents
 [search]: ../how-to/find-a-published-workdown-in-rovo-search.md
 [evaluation]: ../how-to/evaluate-a-shared-workdown-artifact.md
+[epic-profile]: ../reference/workdown-profiles.md#epic-profile-jira-epic
+[evidence]: ../reference/publication-and-automation.md
+[why]: ../explanation/why-supplychain-graph-shares-work-packages.md
+[format]: ../reference/workdown-format.md
+[refresh]: ../reference/exchange-lifecycle.md#refresh-after-jira-changes
+[connection]: ../how-to/set-up-a-workdown-connection.md
+[bug-tutorial]: collaborate-on-a-shared-bug.md

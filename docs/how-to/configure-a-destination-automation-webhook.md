@@ -6,7 +6,8 @@ Use these steps as a Destination Site Admin after the incoming Peer Connection
 is active and webhook configuration and rule side effects are approved.
 Use the **Incoming webhook** trigger, not a Forge app event. Development
 loopback never sends Automation notifications. The native read action is
-separate and also works with other Jira Automation triggers.
+separate and also works with other Jira Automation triggers. For where a rule
+fits in the cross-site Bug handoff, see the [explanation][why].
 
 ## Connect the rule in Workdown admin
 
@@ -42,7 +43,8 @@ Development-only authenticated JSON-RPC endpoint. The UI does not need it.
 ## Handle repeat notifications
 
 After graph acknowledgment, the webhook sends `connection`, `document`, and
-`updateSequenceNumber`. Use those fields to identify repeated notifications.
+`updateSequenceNumber`; the [notification reference][notification] gives the
+payload and delivery rules. Use those fields to identify repeated notifications.
 To handle stale notifications, compare the sequence with the latest one
 processed for that connection and document under the rule's policy. If the
 rule needs content, add the native action described below. Use the actual
@@ -67,7 +69,10 @@ Workdown does not guarantee exactly-once rule effects.
 The native action uses the same `document.get` Command without calling the
 Development-only HTTP endpoint. The webhook token authenticates only the
 trigger. An unavailable document or Connection fails the action and stops
-later rule steps.
+later rule steps; see [Command errors][errors]. The
+[action reference][action] lists its inputs and smart values, and
+[Workdown format][format] describes the text in
+`{{fetchedJiraWorkdown.workdown}}`.
 
 To inspect a received Bug's fields and compare the latest retained sequence
 with a webhook receipt, use the [Destination viewer][bug-viewer]. The viewer
@@ -87,3 +92,8 @@ Do not record URLs, tokens, or unapproved content.
 
 [bug-viewer]: inspect-a-received-bug-workdown.md
 [pilot]: evaluate-a-two-site-workdown-pilot.md
+[why]: ../explanation/why-supplychain-graph-shares-work-packages.md#how-the-other-features-fit
+[notification]: ../reference/publication-and-automation.md#automation-webhook-notification
+[errors]: ../reference/command-errors.md#sharing-and-reading-errors
+[action]: ../reference/publication-and-automation.md#read-received-workdown-action
+[format]: ../reference/workdown-format.md

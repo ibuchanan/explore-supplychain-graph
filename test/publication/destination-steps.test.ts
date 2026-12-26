@@ -1,7 +1,8 @@
 // Pins the order of Destination Publication steps for each combination of
 // stored progress and requested stage. Expected traces follow
-// specs/publication.md: a pending older notification blocks newer Publication
-// acknowledgment, and notification retries do not repeat ingestion.
+// docs/reference/publication-and-automation.md: a pending older
+// notification blocks newer Publication acknowledgment, and notification
+// retries do not repeat ingestion.
 import { err, ok } from "@forge-ahead/errors";
 import { describe, expect, it } from "vitest";
 import type { RetainedDocument } from "../../src/exchange/retained-state";

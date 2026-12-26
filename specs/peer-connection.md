@@ -9,16 +9,19 @@ routes inbound peer requests to the handshake, revocation, and
 is the authority for trust and audit. Each side administers its own lifecycle;
 reverse sharing requires a distinct Connection.
 
+Operator-visible behavior is in the reference documentation:
+[Peer Connections](../docs/reference/peer-connections.md) for statuses,
+`connections.list` fields, invitations, and revocation;
+[Limits](../docs/reference/limits.md#peer-connections) for the outgoing
+Connection limit and handshake and revocation windows; and
+[Publication and Automation](../docs/reference/publication-and-automation.md#teamwork-graph-projection)
+for the scoped graph object ID. This file keeps the implementation obligations.
+
 ## Outgoing Connection limit
 
-A site holds at most 10 outgoing Peer Connections that are active or can still
-become active: `active` ones, and `pending` ones whose invitation has not
-expired. Incoming, revoked, and expired Connections do not count.
-`connections.invite` refuses an eleventh with `invalid-params` and the setup
-reason `connection-limit`, and stores nothing. Concurrent invitations can pass
-the check together, so `bugSharing.get` also offers at most 10 Connectors and
-logs a `workdown.bug-sharing` warning when it drops any. To invite another
-Destination, revoke a Connection or let a pending invitation expire.
+`connections.invite` stores nothing when it refuses an invitation over the
+limit. Concurrent invitations can pass the check together, so
+`bugSharing.get` also caps the Connectors it offers.
 [ADR 0004](adr/0004-outgoing-peer-connection-limit.md) records why.
 
 ## Delivery
@@ -38,22 +41,17 @@ revision and commits the operation receipt with the retained record. It queues
 TWG ingestion separately. As with other retry stages, a failure between storage
 commit and enqueue can strand pending work. Exact operation retries use the
 same ID and bytes and a new nonce; they neither retain a second copy nor enqueue
-a second ingestion. The Source stops sending after 24 hours; receipt retention
-covers that window plus ten minutes. An authenticated definitive refusal stops
-retrying; an unverifiable response does not imply refusal or acceptance.
+a second ingestion. An authenticated definitive refusal stops retrying; an
+unverifiable response does not imply refusal or acceptance.
 
-A real Peer Connection uses the existing Destination connector, but its TWG
-external ID is `workdown:v1:` followed by the lowercase SHA-256 digest of the
-UTF-8 JSON array `[connection, document]`. Use the same mapping for withdrawal;
-revoking one Connection must not remove another Connection's copy. The public
+Use the same scoped TWG external ID mapping for ingestion and withdrawal, so
+revoking one Connection never removes another Connection's copy. The public
 document identity and the development-loopback external ID remain unchanged.
 
 ## Delivery requires a ready Connection
 
-There is no installation-level switch. Real delivery needs an active,
-readiness-confirmed Peer Connection with the expected direction and credential
-generation, which two Site Admins created and approved. Without one there is no
-delivery and no fallback to Development loopback. The Workdown graph connector
+Real delivery needs an active, readiness-confirmed Peer Connection with the
+expected direction and credential generation. The Workdown graph connector
 callback is accepted in any environment.
 
 Local tests use synthetic peer identities, Forge adapters, and TWG responses.
@@ -63,15 +61,13 @@ verification of both installation bindings and the scoped TWG acknowledgment.
 
 ## Revocation notification window
 
-The revoking side notifies its peer for ten minutes after local revocation,
-the same period it retains the revocation credential. Only a verified reply
-read before the window closes settles the notification as `acknowledged`; the
-window counts as closed at exactly ten minutes. A reply read later, from the
-first send or a queued retry, never settles it. The notification then reads
-`failed` everywhere, including the revoke Command's own result, and the next
-queued retry stores `failed` without sending again. Verified peer evidence
-after the window is not stronger than the timeout: the credential that could
-verify it is gone, and an Admin who has seen `failed` must not see it change.
+Only a verified reply read before the ten-minute window closes settles the
+notification as `acknowledged`; the window counts as closed at exactly ten
+minutes. A reply read later, from the first send or a queued retry, never
+settles it, and the next queued retry stores `failed` without sending again.
+Verified peer evidence after the window is not stronger than the timeout: the
+credential that could verify it is gone, and an Admin who has seen `failed`
+must not see it change.
 
 ## Lifecycle phase
 
@@ -136,8 +132,9 @@ Connection only through the pure transitions in
 | Either      | `settleNotification`     | `revoked`, pending or first peer receipt |
 | Destination | `advanceWithdrawal`      | `revoked`, withdrawal `in-progress`      |
 
-The budget is one send plus three retries. `settleNotification` applies the window rule above: evidence read at or after
-ten minutes never settles it as `acknowledged`, while `failed` always can.
+The budget is one send plus three retries. `settleNotification` applies the
+window rule above: evidence read at or after ten minutes never settles it as
+`acknowledged`, while `failed` always can.
 `advanceWithdrawal` is given the checkpoints its worker started from, and
 refuses if another worker has advanced them since. Otherwise it keeps any
 notification change made meanwhile. Each stage's outcome comes from

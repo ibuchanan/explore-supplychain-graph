@@ -2,10 +2,13 @@
 
 <!-- cspell:words Workdown Rovo -->
 
-Status: Approved; build the JSON-RPC API before the Project Settings UI.
+Status: Implemented. Current behavior is in
+[Exchange lifecycle](../../docs/reference/exchange-lifecycle.md#start-sharing)
+and [Roles and surfaces](../../docs/reference/roles-and-surfaces.md). This
+record keeps the approved design and its constraints.
 
 The API uses `bugSharing.get` and `bugSharing.set` in the
-[OpenRPC contract](../src/rpc/openrpc.json). The API records the route and
+[OpenRPC contract](../../src/rpc/openrpc.json). The API records the route and
 queues a backfill for the existing Forge worker. Jira create and update events
 queue individual Bugs. In Jira, open **Project settings → Workdown Bug sharing**
 to view or change the project's route.
@@ -54,7 +57,7 @@ of delivery or indexing.
 - Backfill existing Bugs in bounded pages after activation. Handle subsequent
   creation and updates through Jira events. Recheck that each Bug still belongs
   to the configured project and that queued work still matches the active route.
-- Preserve the [Jira Bug profile](workdown-spec.md#jira-bug-profile) allowlist
+- Preserve the [Jira Bug profile](../../docs/reference/workdown-profiles.md#bug-profile-jira-bug) allowlist
   and fail-closed eligibility, including confirmed absence of issue-level
   security. This proposal extends approval from caller-scoped export to
   project-authorized background sharing; it does not broaden the content

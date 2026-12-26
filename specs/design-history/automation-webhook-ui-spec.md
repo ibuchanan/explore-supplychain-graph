@@ -2,7 +2,8 @@
 
 <!-- cspell:words Workdown -->
 
-Status: Approved; local implementation and validation tracked separately.
+Status: Implemented. Current behavior is in
+[Publication and Automation](../../docs/reference/publication-and-automation.md#automation-webhook-notification).
 
 ## Strategy and scope
 

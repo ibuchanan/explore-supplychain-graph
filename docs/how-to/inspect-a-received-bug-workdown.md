@@ -20,8 +20,8 @@ it is a [two-site pilot check][pilot], not a verified installation result.
    on Blue. The viewer reads the latest retained snapshot; it may be newer
    than the Search result.
 3. Read the title, description, source key, status, priority, and last-updated
-   time. These describe the Green Bug, not a local Jira issue. **Open source
-   issue on Green** is a separate link and may require Green permissions.
+   time. These describe the Green Bug, not a local Jira issue. **Open issue on
+   Source site** is a separate link to Green and may require Green permissions.
 
 A result that was already indexed can still open Green. There is no backfill
 or forced re-indexing; a later normal publication can refresh the link. If a
@@ -37,6 +37,7 @@ Expand **Automation details** to see the exact retained Workdown and select
 **Copy Workdown**. Use **Connection ID** and **Document ARI** together to
 identify the received copy. **Latest retained sequence** identifies the version
 you are inspecting; it may differ from the sequence in an earlier webhook.
+The [viewer reference][viewer-ref] lists everything the page shows.
 
 The [Bug profile][profile] includes the source identity and URL, title,
 description, source status, priority, and source modification time when
@@ -44,7 +45,8 @@ present. It does not include Jira comments, attachments, people fields, or
 custom fields. Don't design rules that depend on those fields.
 
 For an automated rule, follow the [webhook setup guide][automation]. The
-webhook carries only `connection`, `document`, and `updateSequenceNumber`.
+webhook carries only `connection`, `document`, and `updateSequenceNumber`; see
+the [notification reference][notification].
 To act on the Bug's contents, add **Read received Workdown** on Blue and use
 its returned sequence. Start with a Blue-local triage action that won't
 create duplicate work on retries.
@@ -57,7 +59,9 @@ and what does not travel back automatically.
 
 [pilot]: evaluate-a-two-site-workdown-pilot.md#verify-the-received-bug-viewer
 [scout]: get-started-with-scg-scout.md#read-received-workdown
-[profile]: ../../specs/workdown-spec.md#jira-bug-profile
+[profile]: ../reference/workdown-profiles.md#bug-profile-jira-bug
 [automation]: configure-a-destination-automation-webhook.md
-[peer]: ../../specs/peer-connection.md
+[peer]: ../reference/peer-connections.md
 [traceability]: ../explanation/why-supplychain-graph-shares-work-packages.md
+[viewer-ref]: ../reference/publication-and-automation.md#received-workdown-viewer
+[notification]: ../reference/publication-and-automation.md#automation-webhook-notification

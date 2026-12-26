@@ -8,13 +8,12 @@ Explore shares curated Jira Epic context across sites.
 [ADR 0001](0001-unrestricted-destination-visibility.md) makes shared content
 unrestricted at the destination, so the Workdown content rules are the only
 control over what leaves the source site. The
-[Workdown specification](../workdown-spec.md) defines the generic work-item
-format; the [Jira Epic profile](../workdown-spec.md#jira-epic-profile) defines
-the app’s source rules.
+[Workdown format][format-ref] defines the generic work-item format; the
+[Jira Epic profile][epic-ref] defines the app’s source rules.
 
 ## Decision
 
-Approve the Explore Jira Epic profile as documented in [the Jira Epic profile](../workdown-spec.md#jira-epic-profile)
+Approve the Explore Jira Epic profile as documented in [the Jira Epic profile][epic-ref]
 as the disclosure boundary, including:
 
 - an explicit allowlist of fields; everything not listed is excluded, with no
@@ -31,7 +30,7 @@ as the disclosure boundary, including:
 The field allowlist is not PII or secret redaction. Text inside an allowed
 description is disclosed as written.
 
-The [Jira Bug profile](../workdown-spec.md#jira-bug-profile) is approved for
+The [Jira Bug profile][bug-ref] is approved for
 caller-scoped, read-only export and opt-in project sharing to one ready outgoing
 Peer Connection. A Project Admin enables the route; background work uses that
 admin's Jira permissions, rechecks project administration, and runs the same
@@ -47,10 +46,7 @@ The description renderer is not a redaction mechanism. This decision does not
 extend Exchange or event-driven refresh to any work type other than the Epic
 and Bug profiles described here.
 
-The [Test](../workdown-spec.md#jira-test-profile),
-[Test Set](../workdown-spec.md#jira-test-set-profile),
-[Test Plan](../workdown-spec.md#jira-test-plan-profile), and
-[Test Execution](../workdown-spec.md#jira-test-execution-profile) profiles are
+The [Test, Test Set, Test Plan, and Test Execution][test-ref] profiles are
 approved for the same single-item allowlist and caller-scoped eligibility as
 Bug. The 2026-12-17 decision replaces the requirement to verify and pin
 Xray-owned issue-type IDs. An exact Jira type name and standard hierarchy are
@@ -74,7 +70,7 @@ extend to the admin UI, Rovo Actions, Exchange, or event-driven refresh.
 - Source Project Admins must understand that the description is shared verbatim.
 - Changing an allowlist, child rule, or eligibility rule requires a new review
   and an update to this ADR and the affected
-  [source profile](../workdown-spec.md#source-profiles).
+  [source profile][profiles-ref].
 - Source permission changes and missed events can leave stale content at the
   destination; withdrawal and freshness limits remain as in the
   [Exchange specification](../exchange.md).
@@ -89,3 +85,9 @@ extend to the admin UI, Rovo Actions, Exchange, or event-driven refresh.
 - [Workdown scope](../design-history/workdown-scope.md)
 - [ADR 0001](0001-unrestricted-destination-visibility.md)
 - [Package specifications](../README.md)
+
+[format-ref]: ../../docs/reference/workdown-format.md
+[profiles-ref]: ../../docs/reference/workdown-profiles.md
+[epic-ref]: ../../docs/reference/workdown-profiles.md#epic-profile-jira-epic
+[bug-ref]: ../../docs/reference/workdown-profiles.md#bug-profile-jira-bug
+[test-ref]: ../../docs/reference/workdown-profiles.md#test-work-item-profiles

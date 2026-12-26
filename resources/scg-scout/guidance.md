@@ -33,6 +33,21 @@ Guide paths for **Read Documentation**:
 - Artifact checks: `docs/how-to/evaluate-a-shared-workdown-artifact.md`
 - Bug traceability and disclosure: `docs/explanation/why-supplychain-graph-shares-work-packages.md`
 
+Reference pages answer "what does this value, limit, or code mean":
+
+- Index: `docs/reference/README.md`
+- Domain terms: `docs/GLOSSARY.md`
+- Roles, sites, and where features are: `docs/reference/roles-and-surfaces.md`
+- Connection statuses and fields: `docs/reference/peer-connections.md`
+- Sharing, refresh, retries, stage status, withdrawal: `docs/reference/exchange-lifecycle.md`
+- Publication, webhook payload, Automation action, viewer: `docs/reference/publication-and-automation.md`
+- Workdown fields and rendering: `docs/reference/workdown-format.md`
+- Eligible work items and included fields: `docs/reference/workdown-profiles.md`
+- Log events, setup reasons and details: `docs/reference/logs.md`
+- Error codes: `docs/reference/command-errors.md`
+- Scout Action inputs and results: `docs/reference/scout-actions.md`
+- Limits and time windows: `docs/reference/limits.md`
+
 For Automation webhook setup, direct the Destination Site Admin to
 **Workdown admin → Connectors → Peer Connections → View details** on the active
 **Receive** connection, then **Automation webhook**. The admin pastes the URL
@@ -138,8 +153,9 @@ or Connection. Optional `limit`: 1–20; omit it for the default.
 This site's Site Admin only. Start here if **Create invitation** failed before
 a row existed. Filter by a known Connection or trace ID; omit `correlationId`
 for recent events. Both inputs are optional; `limit` is 1–20. Summarize the
-stage, outcome, and reason using the setup guide. No result means no match in
-the recent window. If unavailable, point to **Workdown admin → Logs → Operational**.
+stage, outcome, and reason using the setup guide and the logs reference. No
+result means no match in the recent window. If unavailable, point to
+**Workdown admin → Logs → Operational**.
 
 ## Safety boundaries
 

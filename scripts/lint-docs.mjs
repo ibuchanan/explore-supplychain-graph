@@ -8,7 +8,7 @@ const scope = [
   "CODE_OF_CONDUCT.md",
   "CONTRIBUTING.md",
   "DEVELOPMENT.md",
-  "GLOSSARY.md",
+  "GLOSSARY-MAP.md",
   "README.md",
   "SECURITY.md",
   ":(glob)docs/**/*.md",

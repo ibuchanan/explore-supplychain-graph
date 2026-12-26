@@ -19,7 +19,7 @@ connect the Workdown graph connector to ask Scout a setup question.
 For a read-only check, ask Scout to preview an approved work item, for example,
 “Preview `DEMO-42` as Workdown.” Give a Jira issue key or the full `/browse/KEY`
 URL for the current site. Scout uses your permissions to read the work item and
-selects the profile from Jira metadata. The preview does not
+selects the [profile][profiles] from Jira metadata. The preview does not
 store, share, or publish anything. Scout can explain how to share an Epic, but
 it cannot start an Exchange from Chat. Never paste credentials, invitation
 bundles, or webhook URLs into Chat.
@@ -32,7 +32,8 @@ reference or want to ask questions about the retained copy.
 
 On the Destination site, ask Scout to read received Workdown and give the
 exact Destination-local incoming Peer Connection ID and Workdown document ARI.
-A Source Jira link alone is not enough. Scout uses your access on the
+The viewer's **Automation details** show both. A Source Jira link alone is not
+enough. Scout uses your access on the
 Destination; you do not need access to the Source Jira issue.
 
 Scout reports the latest retained update sequence and can answer questions
@@ -65,16 +66,18 @@ Workdown preview rather than assuming Scout received the issue you have open.
 - **Scout is missing in Chat:** Confirm the Jira site, the installed app release,
   and Rovo availability with the app operator. If Chat is unavailable, use the
   [static setup and pilot guides][guides].
-- **Scout replies but cannot preview a work item:** Check that the key and
-  profile match the item, that the item is on the current site, and that your
+- **Scout replies but cannot preview a work item:** Check that the item is a
+  [supported type][profiles], that it is on the current site, and that your
   account can open it in Jira. If access is denied, ask the relevant Jira admin.
+  [Command errors][errors] explains each error code Scout reports.
 - **An invitation, import, or accept did not complete:** If you are a Site
   Admin, tell Scout which step failed and roughly when. Scout can list this
   site's Peer Connection rows and read this site's recent Operational setup
   events, then tell you which admin acts next. It reads only this site, cannot
   create, import, accept, or revoke anything, and cannot see the other site. If
   you are not a Site Admin, Scout will ask you to involve one. Don't paste
-  invitation bundles into Chat.
+  invitation bundles into Chat. The [setup events][setup-events] reference
+  explains each stage and reason.
 - **Chat works but assignment or `@mention` does not:** Use Chat for Scout.
   This is not evidence that the Forge installation, graph connector, or Peer
   Connection is broken.
@@ -82,9 +85,18 @@ Workdown preview rather than assuming Scout received the issue you have open.
   the [connector guide][connector] and [first Workdown tutorial][first-workdown].
   A Chat reply does not verify either step.
 
+[SCG Scout Actions][actions] lists every Action, its inputs, the role it needs,
+and what it returns. [Roles and surfaces][roles] shows which site and role each
+task needs.
+
 [bug-viewer]: inspect-a-received-bug-workdown.md
 [install]: ../../README.md#set-up-a-development-installation
 [guides]: ../../README.md#documentation
 [jira-agents]: https://support.atlassian.com/jira-software-cloud/docs/collaborate-on-work-items-with-ai-agents/
 [connector]: set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site
 [first-workdown]: ../tutorials/publish-your-first-workdown.md
+[profiles]: ../reference/workdown-profiles.md
+[errors]: ../reference/command-errors.md
+[setup-events]: ../reference/logs.md#peer-connection-setup-events
+[actions]: ../reference/scout-actions.md
+[roles]: ../reference/roles-and-surfaces.md

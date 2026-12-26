@@ -2,7 +2,9 @@
 
 <!-- cspell:words Rovo Workdown -->
 
-**Status:** Approved v1 design. Installed click-through remains a pilot check.
+**Status:** Implemented v1 design. Installed click-through remains a pilot
+check. Current behavior is in
+[Publication and Automation](../../docs/reference/publication-and-automation.md#received-workdown-viewer).
 
 ## 1. Strategy and scope
 

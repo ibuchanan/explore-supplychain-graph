@@ -6,15 +6,9 @@
 JSON-RPC webtriggers, peer trigger, Jira event trigger, graph connector, and
 retry consumer. It also registers **SCG Scout** in Jira Rovo Chat on Rovo-enabled
 installations, with [bundled versioned guidance](../resources/scg-scout/guidance.md).
-Scout exposes read-only GET Actions: **Read Documentation** with an exact
-bundled `docs/` path; **Export Workdown** with a local issue key, ID, or verified
-canonical Jira issue URL; **Check Exchange status**, **Check Publication
-status**, and **Read Received Workdown**, each with explicit `connection` and
-`document` strings; and two Site Admin diagnostics, **List Peer Connections**
-and **Read Operational logs** (see [below](#scout-site-admin-diagnostic-actions)).
-Preview does not retain, share, or publish work. Source status reports recorded
-Source progress; Destination status reports local Publication evidence. Neither
-proves Search visibility.
+Scout exposes only read-only GET Actions. Their inputs, roles, and results
+are in the [SCG Scout Actions reference](../docs/reference/scout-actions.md),
+and the error codes in [Command errors](../docs/reference/command-errors.md).
 
 **Start Exchange is not a Scout Action.** The [Forge Action reference][action-reference]
 describes model-derived inputs and caller context, but does not document a trusted
@@ -35,8 +29,9 @@ The manifest exposes **Read received Workdown** through
 result as smart values. The Automation connection's Forge user is verified
 through Jira `myself`; the site comes from the Forge installation, not the rule's
 inputs. Only real incoming Peer Connections are supported. This does not open
-the Development-only HTTP endpoint in other environments. See the
-[Automation setup guide](../docs/how-to/configure-a-destination-automation-webhook.md#read-workdown-in-the-rule).
+the Development-only HTTP endpoint in other environments. Inputs and smart
+values are in the
+[Publication and Automation reference](../docs/reference/publication-and-automation.md#read-received-workdown-action).
 
 ## Received Workdown viewer
 
@@ -107,13 +102,8 @@ so the Commands enforce the current Site Admin check with the caller's session
 and model input never supplies authority. Neither returns invitation bundles,
 secrets, or endpoints, and neither probes the other Peer Site.
 
-- **List Peer Connections** accepts only an optional `limit` (1 to 20) and
-  reads this site's Connection and invitation rows.
-- **Read Operational logs** accepts an optional exact `correlationId` (Connection
-  ID or trace ID) and `limit` (1 to 20). The Action always sends `kind:
-  operational`; there is no input that selects Audit events, which carry account
-  IDs. A filtered read scans a bounded recent window, so an empty result means
-  "not seen recently", not "never happened".
+**Read Operational logs** always sends `kind: operational`; there is no input
+that selects Audit events, which carry account IDs.
 
 [`test/scout/admin-diagnostic-actions.test.ts`](../test/scout/admin-diagnostic-actions.test.ts)
 covers these Actions locally. As with the other Scout Actions, installed Chat

@@ -127,12 +127,14 @@ through the disconnected connector.
   cloud-test boundaries, and troubleshooting.
 - [Get started with SCG Scout][scout-setup]: onboard in Chat and check the
   optional Jira Work item setting.
+- [Reference](docs/reference/README.md): statuses, limits, log reasons, error
+  codes, Workdown fields, and Scout Actions for the installed release.
 - [Admin connection guide][connector-setup]: create and verify UI setup.
 - [JSON-RPC contract](src/rpc/openrpc.json): supported Commands and internal
   `publication.published` notification (`x-notifications`), not Forge App Events.
 - [Package specifications](specs/README.md): source ownership, current
   contracts, evidence, and options to evaluate for library reuse.
-- [Glossary](GLOSSARY.md): domain vocabulary.
+- [Glossary](docs/GLOSSARY.md): domain vocabulary.
 
 ## Contributing and security
 

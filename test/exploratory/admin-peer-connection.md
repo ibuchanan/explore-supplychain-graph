@@ -7,7 +7,7 @@ one admin on each approved site to discover where the handoff or readiness
 signals leave admins unsure what they authorized or who needs to act next.
 
 **Created from:** [Two-site pilot, P1 and P6][pilot] and the
-[Peer Connection specification][peer].
+[Peer Connection reference][peer].
 
 **Target build / SHA:** (tester fills before session)  
 **Time-box:** 90 min  
@@ -61,7 +61,7 @@ Use the [pilot prerequisites][pilot] with two approved installations, one
 admin from each organization, and the agreed aliases Green (Source) and
 Blue (Destination). If prerequisites or approvals are missing, mark the
 session blocked rather than enabling delivery. Compare both sites' displayed
-states with the [Peer Connection specification][peer]. Readiness is not
+states with the [Peer Connection reference][peer]. Readiness is not
 proof of delivery, retention, or Search visibility.
 
 ## Out of scope
@@ -82,4 +82,4 @@ proof of delivery, retention, or Search visibility.
 
 [scout]: ../../docs/how-to/get-started-with-scg-scout.md#find-scout-and-check-chat
 [pilot]: ../../docs/how-to/evaluate-a-two-site-workdown-pilot.md
-[peer]: ../../specs/peer-connection.md
+[peer]: ../../docs/reference/peer-connections.md

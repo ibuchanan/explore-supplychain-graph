@@ -91,12 +91,13 @@ that observation. Label prepared evidence with its original date/version.
 Ask the facilitator/operator to run the [loopback Commands][operator-card].
 
 - [ ] **W1 — Source versus export.** Inspect `workdown.export` for the approved
-      Epic. Expected: useful parent description, supported Frontmatter, and
-      eligible direct-child title snapshots appear. Package, revision, batch,
+      Epic. Expected: useful parent description, supported [Frontmatter][format],
+      and eligible direct-child title snapshots appear. Package, revision, batch,
       and gate are understandable. Arbitrary custom fields are not promised.
       Save a redacted artifact or content comparison as evidence.
 - [ ] **W2 — Controlled disclosure.** Compare the agreed source fields and
-      harmless exclusion markers with the exact exported artifact. Expected:
+      harmless exclusion markers with the exact exported artifact, using the
+      [Epic profile][epic-profile] allowlist. Expected:
       child descriptions, comments, attachments, people fields, and unrelated
       fields are absent; no unrelated Epic is included. Content typed into an
       allowed parent description remains shared. A Search miss does not prove
@@ -107,9 +108,9 @@ Ask the facilitator/operator to run the [loopback Commands][operator-card].
       artifact. Record the returned identifier and sequence privately.
 - [ ] **W4 — Publication acknowledgment.** Inspect `publication.status`.
       Expected: non-null `publishedSequence` equals current `retainedSequence`.
-      Record ingestion and notification status independently. HTTP 200 or a
-      successful start alone is insufficient. Disabled notification delivery
-      does not pass automation acceptance.
+      Record ingestion and notification [stage status][stage-status]
+      independently. HTTP 200 or a successful start alone is insufficient.
+      Disabled notification delivery does not pass automation acceptance.
 - [ ] **W5 — Parent discovery.** Search Rovo using parent-only words and
       **Type: Document**. Expected: the intended Workdown document appears, not
       merely its source Jira issue. Record query, filter, result, and UTC time.
@@ -140,7 +141,8 @@ Ask the facilitator/operator to run the [loopback Commands][operator-card].
       creation, deletion, or moving a child to another Epic do not trigger
       refresh on their own. There is no scheduled refresh, and read-only export
       does not republish. Expected: the team can name how to refresh and
-      recognizes that a child snapshot can stay stale.
+      recognizes that a child snapshot can stay stale. See
+      [refresh after Jira changes][refresh].
 - [ ] **G3 — Explicit refresh (optional, disposable fixture only).** With edit
       approval, change a child title, inspect retained content, then repeat
       `exchange.start` or update the parent Epic. Expected: child-only editing
@@ -153,6 +155,7 @@ Ask the facilitator/operator to run the [loopback Commands][operator-card].
       rows are newest first within the displayed last-hour UTC window. Open an
       event to inspect **Log event details**. Record relevant event IDs,
       timestamps, and correlation IDs if present, with sensitive details removed.
+      The [Logs reference][logs] explains each event type and field.
 - [ ] **G5 — Log navigation.** Select the other tab and use **Refresh**.
       Expected: each starts a fresh one-hour query, not automatic live streaming.
       Use **Load more** if offered; an empty batch can still have continuation.
@@ -245,12 +248,25 @@ one has passed. A manual receiving action tests usefulness only.
 - [Admin graph connection setup][connector-setup]
 - [Manual Rovo Search procedure and evidence limits][search-guide]
 - [Disclosure boundary](../../specs/adr/0002-workdown-disclosure-boundary.md)
+- [Why the app shares curated snapshots][why]
+- Reference: [Workdown format][format], [Epic profile][epic-profile],
+  [Exchange lifecycle][lifecycle], [Publication evidence][evidence],
+  [Logs][logs], and [Limits][limits]
 - [Developer/operator setup and authenticated commands](../../DEVELOPMENT.md)
 - [Current API contract](../../src/rpc/openrpc.json)
 
 [demo-runbook]: ../tutorials/demo-a-shared-epic-in-development.md
 [connector-setup]: set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site
-[operator-card]: ../tutorials/demo-a-shared-epic-in-development.md#operator-card-current-commands-not-end-user-ui
+[operator-card]: ../../DEVELOPMENT.md#understand-authenticated-json-rpc
 [search-guide]: find-a-published-workdown-in-rovo-search.md
 [tutorial]: ../tutorials/publish-your-first-workdown.md
 [pilot]: evaluate-a-two-site-workdown-pilot.md
+[why]: ../explanation/why-supplychain-graph-shares-work-packages.md
+[format]: ../reference/workdown-format.md
+[epic-profile]: ../reference/workdown-profiles.md#epic-profile-jira-epic
+[stage-status]: ../reference/exchange-lifecycle.md#retries-and-stage-status
+[refresh]: ../reference/exchange-lifecycle.md#refresh-after-jira-changes
+[lifecycle]: ../reference/exchange-lifecycle.md
+[evidence]: ../reference/publication-and-automation.md
+[logs]: ../reference/logs.md
+[limits]: ../reference/limits.md

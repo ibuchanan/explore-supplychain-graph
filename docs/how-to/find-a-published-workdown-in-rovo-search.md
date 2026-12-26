@@ -14,7 +14,7 @@ Destination viewer and its live verification status.
 - Find the Workdown using words from the parent issue's description.
 - Find the same document using words unique to an included child's title.
   One Epic document can therefore surface context from its included children.
-- Search for a value submitted in Frontmatter. A Start date query returned
+- Search for a value submitted in [Frontmatter][format]. A Start date query returned
   the document in the observed check; this does not establish structured
   metadata filtering or exact Frontmatter preservation.
 - Open the result to navigate to the source Epic. The app currently supplies
@@ -34,6 +34,7 @@ the Epic is updated or an authorized user explicitly starts/repeats the
 Exchange with `exchange.start`. That command can retain and ingest content;
 a read-only `workdown.export`, `document.get`, or Search query does not refresh
 Publication. Search indexing may lag even after Publication is acknowledged.
+See [refresh after Jira changes][refresh] for every refresh trigger.
 
 ## Before you search
 
@@ -45,12 +46,14 @@ Publication. Search indexing may lag even after Publication is acknowledged.
    The existing test may retain and ingest the configured issue; this is a
    write operation, not a read-only Search check.
 4. Require `publishedSequence` to equal the current `retainedSequence`.
-   That establishes app-recorded ingestion acknowledgment, not indexing.
+   That establishes app-recorded ingestion acknowledgment, not indexing; see
+   [what each piece of evidence proves][evidence].
 
 **Disclosure boundary:** documents have destination-workspace visibility.
 Source Jira restrictions are not replicated. Do not publish restricted
 content simply to test Search. See the
-[disclosure decision](../../specs/adr/0002-workdown-disclosure-boundary.md).
+[disclosure decision](../../specs/adr/0002-workdown-disclosure-boundary.md)
+and the [Epic profile][epic-profile] for which fields are included.
 
 ## Search for the document, not just the issue
 
@@ -89,9 +92,12 @@ the Document filter. That UI behavior is not a failed Workdown ingestion.
 ## Interpret and record the result
 
 Record the query, active filter, expected document, whether it appeared, and
-observation time. Keep screenshots and notes free of credentials and private
-content. A manual UI observation is valid Search evidence; the deployed test
-in this repository does not automate the Rovo Search UI.
+observation time. On the Destination, SCG Scout's
+[**Check Publication status**][scout] reports retention, ingestion, and
+notification for the same document, but not Search visibility. Keep screenshots
+and notes free of credentials and private content. A manual UI observation is
+valid Search evidence; the deployed test in this repository does not automate
+the Rovo Search UI.
 
 Keep these evidence boundaries separate:
 
@@ -120,3 +126,8 @@ for the implementation evidence and remaining checks.
 
 [bug-viewer]: inspect-a-received-bug-workdown.md
 [connector-setup]: set-up-a-workdown-connection.md#part-1-connect-the-graph-connector-each-site
+[format]: ../reference/workdown-format.md#frontmatter-fields
+[refresh]: ../reference/exchange-lifecycle.md#refresh-after-jira-changes
+[evidence]: ../reference/publication-and-automation.md
+[epic-profile]: ../reference/workdown-profiles.md#epic-profile-jira-epic
+[scout]: ../reference/scout-actions.md

@@ -29,14 +29,14 @@ sends the IDs and accepts.
   to follow [development setup](../../README.md#set-up-a-development-installation).
 - You need an organization admin who can manage the site's **Connected apps**
   settings for Part 1, and a Jira Site Admin for Part 2. On each site these
-  can be the same person.
+  can be the same person. See [Roles and surfaces][roles].
 - Use only content approved for visibility to users in the Destination. The
   connector does not copy source Jira permissions. See the
   [disclosure warning](../../specs/adr/0002-workdown-disclosure-boundary.md).
 - A Source site can have up to 10 outgoing Peer Connections, counting pending
   invitations that have not expired. If the Source is at the limit, revoke a
   connection it no longer needs before you create the invitation. See
-  [ADR 0004](../../specs/adr/0004-outgoing-peer-connection-limit.md).
+  [Limits](../reference/limits.md#peer-connections).
 
 ## Part 1: Connect the graph connector (each site)
 
@@ -81,7 +81,9 @@ binding; it does not prove document ingestion. See the
 
 Do not disconnect and reconnect as a diagnostic reset. Atlassian deletes data
 ingested through this connector when it is disconnected. If disconnection is
-needed, agree on the impact and preserve any required evidence first.
+needed, agree on the impact and preserve any required evidence first. After a
+reconnect, the app replays only versions that were already published; see
+[connector replacement][replay].
 
 ## Part 2: Establish the Peer Connection (two admins)
 
@@ -127,14 +129,16 @@ unconfirmed**, or **Readiness unconfirmed** is not a working connection.
 **Readiness unconfirmed** means this site accepted but has not heard
 confirmation from the other, so check the other site's row before repeating
 anything. If the Destination shows **Retry readiness**, use it; do not create a
-new invitation.
+new invitation. [Peer Connections][statuses] lists every status and the
+fields SCG Scout reports for each row.
 
 ### If a step is unconfirmed
 
 Open **Workdown admin → Logs → Operational** on the site where you clicked and
 find the `workdown.connection.setup` event, for example stage `accept-outbound`,
 outcome `unconfirmed`, reason `peer-unconfirmed`. Its `detail` and `peerStatus`
-say why:
+say why. The [setup events reference][setup-events] lists every stage,
+outcome, reason, and detail:
 
 | `detail`             | `peerStatus` | Meaning and next step                                                                                                                                        |
 | -------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
@@ -176,12 +180,24 @@ authenticated.
   raw logs. Include the `peerEndpointIssue` label if present.
 
 SCG Scout can list this site's connections and read these logs for a Site
-Admin, but not create, import, or accept an invitation.
+Admin, but not create, import, or accept an invitation. For the error codes
+these steps can return, see [Peer Connection errors][errors].
 
 ## Next steps
+
+To end a connection later, either admin revokes their own row; see
+[revocation][revocation] for what the other site and the Destination's content
+go through.
 
 To verify publication, use the approved
 [deployed Publication check](../../DEVELOPMENT.md#run-approved-cloud-checks),
 then check Search separately with the
 [Rovo Search guide](find-a-published-workdown-in-rovo-search.md). Those checks
 may publish content; they are not part of connecting.
+
+[roles]: ../reference/roles-and-surfaces.md
+[replay]: ../reference/publication-and-automation.md#connector-replacement
+[statuses]: ../reference/peer-connections.md#status-in-workdown-admin
+[setup-events]: ../reference/logs.md#peer-connection-setup-events
+[errors]: ../reference/command-errors.md#peer-connection-errors
+[revocation]: ../reference/peer-connections.md#revocation

@@ -162,7 +162,7 @@ Delivery is backend-first: business Commands specified with OpenRPC, implemented
 
 ### Related documents and references
 
-- [Domain glossary](../../GLOSSARY.md)
+- [Domain glossary](../../docs/GLOSSARY.md)
 - [Workdown scope and open decisions](workdown-scope.md)
 - [Unrestricted visibility ADR](../adr/0001-unrestricted-destination-visibility.md)
 - [Directional Peer Connection security ADR](../adr/0003-directional-peer-connection-security.md)

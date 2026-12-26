@@ -12,7 +12,7 @@ import {
   succeed,
 } from "../../src/exchange/retry-stage";
 
-// Expected values come from the retry policy in specs/exchange.md:
+// Expected values come from the retry policy in docs/reference/limits.md:
 // four attempts, 5/15/45-second backoff with 0.8–1.2 jitter rounded up,
 // authorization and validation stop, Retry-After honored up to 900 seconds.
 const now = Date.parse("2026-12-24T12:00:00.000Z");
