@@ -128,7 +128,7 @@ or Search visibility.
 | `npm run format:check`        | Check Biome formatting without rewriting files.                                                                                   |
 | `npm run format`              | Apply Biome formatting; review the resulting diff.                                                                                |
 | `npm run test:coverage`       | Run local tests with V8 coverage.                                                                                                 |
-| `npm run size:check`          | Build and check the 128 kB compressed JavaScript budget for `dist/**/*.js`.                                                       |
+| `npm run size:check`          | Build and check the 256 kB compressed JavaScript budget for `dist/**/*.js`.                                                       |
 | `npm run lint:docs`           | Check Markdown style and project spelling; this is separate from `npm run check`.                                                 |
 
 ### Check changed documentation
@@ -181,7 +181,8 @@ changing the schemas. The local build copies that JavaScript unchanged;
 TypeScript uses the generated declarations, and the Forge bundler reads the
 standalone modules from source. After refreshing `@forge-ahead/rpc`, regenerate
 the contract and run `npm run size:check`: generator changes can affect the
-128 kB budget.
+local size budget. The check sums the Brotli-compressed sizes of the emitted
+JavaScript files; it does not measure Forge's deployment bundle.
 
 ### Build the bundled documentation
 
