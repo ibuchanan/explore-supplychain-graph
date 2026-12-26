@@ -51,7 +51,7 @@ export const loopbackConnection = "development-loopback";
 // Replay order: loopback documents, then active incoming peers, then each
 // peer's inventory, then individual documents. Each scan phase fans out one
 // job per item it finds and pages itself; only loopback is followed by another phase.
-export const replayPhases = {
+const replayPhases = {
   loopback: { fansOutTo: "document", followedBy: "peers" },
   peers: { fansOutTo: "inventory" },
   inventory: { fansOutTo: "document" },

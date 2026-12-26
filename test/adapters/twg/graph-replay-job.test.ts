@@ -2,7 +2,6 @@ import { describe, expect, it } from "vitest";
 import {
   parseReplayJob,
   planReplay,
-  replayPhases,
 } from "../../../src/adapters/twg/graph-replay-job";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
@@ -64,17 +63,6 @@ describe("parseReplayJob", () => {
     ],
   ])("drops a body with %s", (_case, body) => {
     expect(parseReplayJob(body)).toBeUndefined();
-  });
-});
-
-describe("replayPhases", () => {
-  it("declares what each phase fans out to and what follows it", () => {
-    expect(replayPhases).toEqual({
-      loopback: { fansOutTo: "document", followedBy: "peers" },
-      peers: { fansOutTo: "inventory" },
-      inventory: { fansOutTo: "document" },
-      document: {},
-    });
   });
 });
 

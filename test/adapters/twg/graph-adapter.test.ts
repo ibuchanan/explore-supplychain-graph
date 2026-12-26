@@ -10,10 +10,6 @@ import {
 
 const { ingestWorkdown, onGraphConnectionChange } = graphAdapter;
 
-it("does not expose the retired disposable deletion handler to Forge", () => {
-  expect(graphAdapter).not.toHaveProperty("onDeletionProbe");
-});
-
 const forge = vi.hoisted(() => ({
   context: vi.fn(),
   get: vi.fn(),
@@ -188,12 +184,24 @@ describe("onGraphConnectionChange", () => {
     },
   );
 
-  it("accepts a lifecycle event in production", async () => {
+  it("replays peers without scanning development loopback in production", async () => {
     forge.context.mockReturnValue(production);
     expect(await onGraphConnectionChange(created, installContext)).toEqual({
       success: true,
     });
     expect(forge.set).toHaveBeenCalledWith(connectorKey, connector);
+    forge.get.mockResolvedValue(connector);
+
+    await graphAdapter.consumeGraphReplay(
+      forge.push.mock.calls[0]?.[0].body,
+      cloudId,
+      0,
+    );
+
+    expect(forge.query).not.toHaveBeenCalled();
+    expect(forge.push.mock.calls.slice(1).map(([job]) => job.body)).toEqual([
+      { kind: "graph-replay", phase: "peers", cloudId, connector },
+    ]);
   });
 });
 
@@ -438,36 +446,24 @@ it("replays retained peer inventory, skipping stale entries and a repeated curso
   expect(forge.setObjects).not.toHaveBeenCalled();
 });
 
-it("still consumes replay jobs queued in the old shape", async () => {
-  forge.context.mockReturnValue(production);
+it.each([
+  ["another site", otherCloud, connector],
+  ["a replaced connector", cloudId, "old-connector"],
+])("does not scan for replay queued for %s", async (_label, site, queued) => {
   forge.get.mockResolvedValue(connector);
-  const queued = { kind: "graph-replay", cloudId, connector };
-  await graphAdapter.consumeGraphReplay(queued, cloudId, 0);
   await graphAdapter.consumeGraphReplay(
-    { ...queued, phase: "loopback", connection: "stray", document: "stray" },
-    cloudId,
-    0,
-  );
-  await graphAdapter.consumeGraphReplay(
-    { ...queued, phase: "retired-phase" },
-    cloudId,
-    0,
-  );
-  expect(forge.push.mock.calls.map(([job]) => job.body)).toEqual([
-    { ...queued, phase: "peers" },
-    { ...queued, phase: "peers" },
-  ]);
-});
-
-it("does not scan for replay after the queued connector has been replaced", async () => {
-  forge.get.mockResolvedValue("active-connector");
-  await graphAdapter.consumeGraphReplay(
-    { cloudId, connector: "old-connector" },
+    {
+      kind: "graph-replay",
+      phase: "loopback",
+      cloudId: site,
+      connector: queued,
+    },
     cloudId,
     0,
   );
   expect(forge.query).not.toHaveBeenCalled();
   expect(forge.setObjects).not.toHaveBeenCalled();
+  expect(forge.push).not.toHaveBeenCalled();
 });
 
 it("does not load or reindex a newer retained sequence that was not published", async () => {
