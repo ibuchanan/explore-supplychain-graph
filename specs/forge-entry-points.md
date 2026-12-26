@@ -38,6 +38,18 @@ inputs. Only real incoming Peer Connections are supported. This does not open
 the Development-only HTTP endpoint in other environments. See the
 [Automation setup guide](../docs/how-to/configure-a-destination-automation-webhook.md#read-workdown-in-the-rule).
 
+## Received Workdown viewer
+
+The Jira Received Workdown page's `readReceivedBug` resolver invokes the fixed
+`document.get` Command directly through the in-process dispatcher rather than
+calling its handler. This applies OpenRPC input and result validation and opens
+one standard audit session per dispatched read, without recording Workdown
+content. The resolver still binds the request to its trusted installation,
+verifies the Jira user against the Forge account, and rejects development
+loopback. It renders only Bugs, derives a safe source URL, and maps Command
+errors to viewer states without exposing diagnostics. It does not use or open
+the Development HTTP endpoint.
+
 ## Bundled documentation
 
 `docs.read` takes one `path` (for example `docs/how-to/set-up-a-workdown-connection.md`)
