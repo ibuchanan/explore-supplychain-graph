@@ -20,12 +20,16 @@ const row = {
   state: "pending",
 };
 const success = <T>(result: T) => ({ ok: true as const, result });
+const listResult = (method: string, page: { connections: unknown[] }) =>
+  method === "connections.overview"
+    ? success({ site: success(site), page: success(page) })
+    : success(page);
 
 it("asks the admin to check for a pending outgoing row when saving is unconfirmed", async () => {
   const call = vi.fn(async (method: string) =>
     method === "connections.invite"
       ? { ok: false, code: -32603 }
-      : success({ connections: [] }),
+      : listResult(method, { connections: [] }),
   );
   const workflow = createConnectionWorkflow({ call: call as PeerCall });
   await workflow.refresh();
@@ -45,7 +49,7 @@ it("serializes invitation authorization and keeps the bundle only until dismissa
   const call = vi.fn(async (method: string, _params: unknown) =>
     method === "connections.invite"
       ? success(bundle)
-      : success({ connections: [] }),
+      : listResult(method, { connections: [] }),
   );
   const workflow = createConnectionWorkflow({ call: call as PeerCall });
   await workflow.refresh();
@@ -79,7 +83,7 @@ it("requires confirmation and reconciles the list after an uncertain revocation"
       revoked = true;
       return { ok: false, code: -32603 };
     }
-    return success({
+    return listResult(method, {
       connections: [{ ...row, state: revoked ? "revoked" : "pending" }],
     });
   });
@@ -94,7 +98,7 @@ it("requires confirmation and reconciles the list after an uncertain revocation"
   workflow.requestRevoke(row.connectionId);
   expect(workflow.accept(row.connectionId)).toBeUndefined();
   await workflow.confirmRevoke();
-  expect(call.mock.calls.slice(2)).toEqual([
+  expect(call.mock.calls.slice(1)).toEqual([
     ["connections.revoke", { connectionId: row.connectionId }],
     ["connections.list", {}],
   ]);
@@ -108,10 +112,12 @@ it("requires confirmation and reconciles the list after an uncertain revocation"
 
 it("retains existing rows and retries the same continuation after a failed page", async () => {
   let attempts = 0;
-  const call = vi.fn(async (method: string, params: { cursor?: string }) => {
-    if (method === "connections.siteDetails") return success(site);
-    if (!params.cursor)
-      return success({ connections: [row], nextCursor: "continuation" });
+  const call = vi.fn(async (method: string, _params: { cursor?: string }) => {
+    if (method === "connections.overview")
+      return success({
+        site: success(site),
+        page: success({ connections: [row], nextCursor: "continuation" }),
+      });
     if (++attempts === 1) return { ok: false, code: -32603 };
     return success({
       connections: [{ ...row, connectionId: "second", state: "revoked" }],
@@ -133,14 +139,17 @@ it("retains existing rows and retries the same continuation after a failed page"
       .getSnapshot()
       .page?.connections.map(({ connectionId }) => connectionId),
   ).toEqual(["first", "second"]);
-  expect(call.mock.calls.filter(([, params]) => params.cursor)).toEqual([
+  expect(call.mock.calls).toEqual([
+    ["connections.overview", {}],
     ["connections.list", { cursor: "continuation" }],
     ["connections.list", { cursor: "continuation" }],
   ]);
 });
 
 it("names which destination ID is invalid and blocks authorization", async () => {
-  const call = vi.fn(async () => success({ connections: [] }));
+  const call = vi.fn(async (method: string) =>
+    listResult(method, { connections: [] }),
+  );
   const workflow = createConnectionWorkflow({
     call: call as PeerCall,
   });
@@ -347,7 +356,7 @@ it("holds one accepting mode that blocks every other action until it settles", a
       await new Promise<void>((resolve) => {
         settle = resolve;
       });
-    return success({ connections: [row] });
+    return listResult(method, { connections: [row] });
   });
   const workflow = createConnectionWorkflow({ call: call as PeerCall });
   await workflow.refresh();
@@ -376,13 +385,11 @@ it("holds one accepting mode that blocks every other action until it settles", a
 it("returns to the open wizard step after a refresh and leaves it only by its own actions", async () => {
   let release = () => {};
   const call = vi.fn(async (method: string) => {
-    if (method === "connections.siteDetails")
+    if (method === "connections.overview")
       await new Promise<void>((resolve) => {
         release = resolve;
       });
-    return method === "connections.siteDetails"
-      ? success(site)
-      : success({ connections: [row] });
+    return listResult(method, { connections: [row] });
   });
   const workflow = createConnectionWorkflow({ call: call as PeerCall });
   const first = workflow.refresh();

@@ -2,7 +2,11 @@ import { randomBytes, randomUUID } from "node:crypto";
 import { getAppContext, webTrigger } from "@forge/api";
 import { err, ok } from "@forge-ahead/errors";
 import { getLogContext } from "@forge-ahead/logging";
-import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
+import {
+  type CommandContext,
+  type Installation,
+  isSameSiteAdmin,
+} from "../adapters/jira/jira";
 import { publishConnectionAudit } from "../logging/audit";
 import {
   connectionSetupLog,
@@ -21,9 +25,9 @@ import {
   type ConnectionRecord,
   insertConnection,
   inspectConnection,
+  type Lifecycle,
   outgoingConnectionLimitReached,
   pageConnections,
-  type Lifecycle,
   readLifecycle,
 } from "./connection-storage";
 import { acceptPeer } from "./handshake-outbound";
@@ -119,14 +123,14 @@ function logPeerEndpointDiagnostic(
   }
 }
 
-function binding(context: CommandContext, stage?: SetupStage) {
+function binding({ cloudId }: Installation, stage?: SetupStage) {
   try {
     const runtime = getAppContext();
     const local = {
       appId: runtime.appAri.appId,
       installationId: runtime.installationAri.installationId,
       environmentId: runtime.environmentAri.environmentId,
-      cloudId: context.installation.cloudId,
+      cloudId,
     };
     if (!Object.values(local).every(isUuid))
       return bindingFailure("runtime-identity-invalid", stage);
@@ -151,7 +155,7 @@ async function authorizedBinding(context: CommandContext, stage?: SetupStage) {
     if (stage) connectionSetupLog(stage, "refused", undefined, "authorization");
     return err("forbidden");
   }
-  return binding(context, stage);
+  return binding(context.installation, stage);
 }
 
 const unknownWithdrawalStage = {
@@ -229,6 +233,42 @@ function summary(
       ? { revocationNotification }
       : {}),
   };
+}
+
+/** Call only after verifying the current caller is a Site Admin. */
+export async function listConnectionsForVerifiedAdmin(
+  params: Commands["connections.list"]["params"],
+  installation: Installation,
+) {
+  const identity = binding(installation);
+  if ("error" in identity) return err(identity.error);
+  const local = JSON.stringify(identity.value);
+  try {
+    const continuation = params.cursor
+      ? await openConnectionCursor(local, params.cursor)
+      : undefined;
+    if (
+      params.cursor &&
+      (!continuation ||
+        (params.limit !== undefined && params.limit !== continuation.limit))
+    )
+      return err("invalid-params" as const);
+    const limit = continuation?.limit ?? params.limit ?? 20;
+    const page = await pageConnections(limit, continuation?.cursor);
+    const next = page.nextCursor
+      ? await sealConnectionCursor(local, limit, page.nextCursor)
+      : undefined;
+    return ok({
+      connections: await Promise.all(
+        page.results.map(async ({ value }) =>
+          summary(await inspectConnection(value)),
+        ),
+      ),
+      ...(next ? { nextCursor: next } : {}),
+    });
+  } catch {
+    return err("storage-unavailable" as const);
+  }
 }
 
 export const connectionCommands = {
@@ -317,35 +357,8 @@ export const connectionCommands = {
     params: Commands["connections.list"]["params"],
     context: CommandContext,
   ) {
-    const identity = await authorizedBinding(context);
-    if ("error" in identity) return err(identity.error);
-    const local = JSON.stringify(identity.value);
-    try {
-      const continuation = params.cursor
-        ? await openConnectionCursor(local, params.cursor)
-        : undefined;
-      if (
-        params.cursor &&
-        (!continuation ||
-          (params.limit !== undefined && params.limit !== continuation.limit))
-      )
-        return err("invalid-params");
-      const limit = continuation?.limit ?? params.limit ?? 20;
-      const page = await pageConnections(limit, continuation?.cursor);
-      const next = page.nextCursor
-        ? await sealConnectionCursor(local, limit, page.nextCursor)
-        : undefined;
-      return ok({
-        connections: await Promise.all(
-          page.results.map(async ({ value }) =>
-            summary(await inspectConnection(value)),
-          ),
-        ),
-        ...(next ? { nextCursor: next } : {}),
-      });
-    } catch {
-      return err("storage-unavailable");
-    }
+    if (!(await isSameSiteAdmin(context))) return err("forbidden");
+    return listConnectionsForVerifiedAdmin(params, context.installation);
   },
   async import(
     { invitation }: Commands["connections.import"]["params"],
@@ -397,7 +410,7 @@ export const connectionCommands = {
       connectionSetupLog("invite", "refused", undefined, "same-site");
       return err("invalid-params");
     }
-    const identity = binding(context, "invite");
+    const identity = binding(context.installation, "invite");
     if ("error" in identity) return err(identity.error);
     const local = identity.value;
     const limitRefusal = await outgoingLimitRefusal();

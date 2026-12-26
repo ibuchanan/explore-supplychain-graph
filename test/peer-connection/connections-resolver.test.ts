@@ -18,6 +18,7 @@ vi.mock("@forge/kvs", async (original) => ({
         },
       }),
     }),
+    query: () => ({ where: () => ({ limit: () => ({ getMany: readPage }) }) }),
     getSecret: async (key: string) => webhook.secrets.get(key),
     setSecret: async (key: string, value: unknown) =>
       webhook.secrets.set(key, value),
@@ -65,12 +66,20 @@ it("does not configure an incoming webhook when its critical audit attempt fails
 });
 
 const read = vi.hoisted(() => vi.fn());
+const readPage = vi.hoisted(() => vi.fn());
+const appContext = vi.hoisted(() =>
+  vi.fn(() => ({
+    appAri: { appId: cloudId },
+    installationAri: { installationId: cloudId },
+    environmentAri: { environmentId },
+  })),
+);
 const publish = vi.hoisted(() => vi.fn());
 const invite = vi.hoisted(() => vi.fn());
 vi.mock("@forge/api", () => ({
   default: { asUser: () => ({ requestJira: read }) },
   assumeTrustedRoute: (path: string) => path,
-  getAppContext: () => ({ environmentAri: { environmentId } }),
+  getAppContext: appContext,
 }));
 vi.mock("../../src/logging/log-events", async (original) => ({
   ...(await original<object>()),
@@ -80,7 +89,8 @@ vi.mock("../../src/logging/log-events", async (original) => ({
   }),
   persistEvent: publish,
 }));
-vi.mock("../../src/peer-connection/connection-commands", () => ({
+vi.mock("../../src/peer-connection/connection-commands", async (original) => ({
+  ...(await original<object>()),
   connectionCommands: { invite },
 }));
 
@@ -219,7 +229,62 @@ it("fails closed if the critical invitation attempt cannot be persisted", async 
   expect(JSON.stringify(publish.mock.calls)).not.toContain(destination.cloudId);
 });
 
-it("returns site details from Forge, not from caller-supplied values", async () => {
+it("keeps the connections page when the site-details read fails", async () => {
+  readPage.mockResolvedValueOnce({ results: [] });
+  appContext.mockImplementationOnce(() => {
+    throw new Error("runtime context temporarily unavailable");
+  });
+  mockAdmin(true);
+  await expect(invoke("connections.overview", {})).resolves.toEqual({
+    ok: true,
+    result: {
+      site: { ok: false, code: -32603 },
+      page: { ok: true, result: { connections: [] } },
+    },
+  });
+});
+
+it("returns no protected data and does not read connections for a non-admin", async () => {
+  mockAdmin(false);
+  readPage.mockClear();
+  appContext.mockClear();
+  await expect(invoke("connections.overview", {})).resolves.toEqual({
+    ok: false,
+    code: -32001,
+  });
+  expect(appContext).not.toHaveBeenCalled();
+  expect(readPage).not.toHaveBeenCalled();
+});
+
+it("keeps site details when connection storage is unavailable", async () => {
+  mockAdmin(true);
+  readPage.mockRejectedValueOnce(new Error("private storage details"));
+  await expect(invoke("connections.overview", {})).resolves.toEqual({
+    ok: true,
+    result: {
+      site: { ok: true, result: { cloudId, environmentId } },
+      page: { ok: false, code: -32012 },
+    },
+  });
+});
+
+function mockAdmin(isAdmin: boolean) {
+  read.mockImplementation(async (path: string) =>
+    Response.json(
+      path.endsWith("myself")
+        ? {
+            accountId: context.accountId,
+            active: true,
+            accountType: "atlassian",
+          }
+        : { permissions: { ADMINISTER: { havePermission: isAdmin } } },
+    ),
+  );
+}
+
+it("loads the admin overview with one permission check and trusted site details", async () => {
+  read.mockClear();
+  readPage.mockResolvedValueOnce({ results: [] });
   read.mockImplementation(async (path: string) =>
     Response.json(
       path.endsWith("myself")
@@ -232,12 +297,20 @@ it("returns site details from Forge, not from caller-supplied values", async () 
     ),
   );
   await expect(
-    invoke("connections.siteDetails", {
+    invoke("connections.overview", {
       cloudId: "untrusted",
       environmentId: "untrusted",
+      cursor: "untrusted",
     }),
   ).resolves.toEqual({
     ok: true,
-    result: { cloudId, environmentId },
+    result: {
+      site: { ok: true, result: { cloudId, environmentId } },
+      page: { ok: true, result: { connections: [] } },
+    },
   });
+  expect(read.mock.calls.map(([path]) => path)).toEqual([
+    expect.stringMatching(/myself$/),
+    expect.stringMatching(/mypermissions/),
+  ]);
 });

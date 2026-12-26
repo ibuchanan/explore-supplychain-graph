@@ -132,6 +132,24 @@ const environmentId = "00000000-0000-4000-8000-000000000002";
 const connectionId = "00000000-0000-4000-8000-000000000003";
 const click = (name: string) =>
   fireEvent.click(screen.getByRole("button", { name }));
+function mockConnections(
+  respond: (
+    method: string,
+    payload: { configuration?: unknown },
+  ) => Promise<unknown>,
+) {
+  invoke.mockImplementation(async (method: string, payload) => {
+    if (method !== "connections.overview") return respond(method, payload);
+    return {
+      ok: true,
+      result: {
+        site: { ok: true, result: { cloudId, environmentId } },
+        page: await respond("connections.list", {}),
+      },
+    };
+  });
+}
+
 afterEach(() => {
   cleanup();
   vi.resetAllMocks();
@@ -140,9 +158,7 @@ afterEach(() => {
 
 it("configures the Automation webhook from an active Receive connection", async () => {
   let configured = false;
-  invoke.mockImplementation(async (method: string) => {
-    if (method === "connections.siteDetails")
-      return { ok: true, result: { cloudId, environmentId } };
+  mockConnections(async (method) => {
     if (method === "webhooks.set") configured = true;
     if (method.startsWith("webhooks."))
       return { ok: true, result: { connection: connectionId, configured } };
@@ -189,30 +205,25 @@ it("configures the Automation webhook from an active Receive connection", async 
 
 it("can replace a saved webhook without revealing its credentials and removes it only after confirmation", async () => {
   let configured = true;
-  invoke.mockImplementation(
-    async (method: string, payload: { configuration?: unknown }) => {
-      if (method === "connections.siteDetails")
-        return { ok: true, result: { cloudId, environmentId } };
-      if (method === "webhooks.set")
-        configured = payload.configuration !== null;
-      if (method.startsWith("webhooks."))
-        return { ok: true, result: { connection: connectionId, configured } };
-      return {
-        ok: true,
-        result: {
-          connections: [
-            {
-              connectionId,
-              peer: { cloudId, environmentId },
-              direction: "incoming",
-              state: "active",
-              readiness: "confirmed",
-            },
-          ],
-        },
-      };
-    },
-  );
+  mockConnections(async (method, payload) => {
+    if (method === "webhooks.set") configured = payload.configuration !== null;
+    if (method.startsWith("webhooks."))
+      return { ok: true, result: { connection: connectionId, configured } };
+    return {
+      ok: true,
+      result: {
+        connections: [
+          {
+            connectionId,
+            peer: { cloudId, environmentId },
+            direction: "incoming",
+            state: "active",
+            readiness: "confirmed",
+          },
+        ],
+      },
+    };
+  });
   render(<ConnectionWizard />);
   await screen.findByText("Ready");
   click("View details");
@@ -257,11 +268,7 @@ it("can replace a saved webhook without revealing its credentials and removes it
 });
 
 it("guides first-time setup and shows site IDs as selectable fields on request", async () => {
-  invoke.mockImplementation(async (method: string) =>
-    method === "connections.siteDetails"
-      ? { ok: true, result: { cloudId, environmentId } }
-      : { ok: true, result: { connections: [] } },
-  );
+  mockConnections(async () => ({ ok: true, result: { connections: [] } }));
   render(<ConnectionWizard />);
 
   expect(screen.getByRole("status")).toBeTruthy();
@@ -292,9 +299,7 @@ it("authorizes an outgoing invitation, keeps it pending, and offers the bundle o
     connectionId,
     bootstrapSecret: "synthetic-one-time-material",
   };
-  invoke.mockImplementation(async (method: string) => {
-    if (method === "connections.siteDetails")
-      return { ok: true, result: { cloudId, environmentId } };
+  mockConnections(async (method) => {
     if (method === "connections.invite") return { ok: true, result: bundle };
     return {
       ok: true,
@@ -366,9 +371,7 @@ it("authorizes an outgoing invitation, keeps it pending, and offers the bundle o
 it.each(["enabled", "disabled", "launch fails"])(
   "explains a confirmed binding failure and offers diagnostics when Rovo is %s",
   async (availability) => {
-    invoke.mockImplementation(async (method: string) => {
-      if (method === "connections.siteDetails")
-        return { ok: true, result: { cloudId, environmentId } };
+    mockConnections(async (method) => {
       if (method === "connections.invite") return { ok: false, code: -32015 };
       return { ok: true, result: { connections: [] } };
     });
@@ -418,9 +421,7 @@ it.each(["enabled", "disabled", "launch fails"])(
 it("imports a masked invitation without accepting until the admin selects the pending row action", async () => {
   const bundle = { bootstrapSecret: "synthetic-incoming-material" };
   let state: "pending" | "active" | undefined;
-  invoke.mockImplementation(async (method: string) => {
-    if (method === "connections.siteDetails")
-      return { ok: true, result: { cloudId, environmentId } };
+  mockConnections(async (method) => {
     if (method === "connections.import") state = "pending";
     if (method === "connections.accept") state = "active";
     return {
@@ -507,9 +508,7 @@ it("shows acceptance in progress and offers safe recovery if it is unconfirmed",
     rejectAcceptance = reject;
   });
   let attempted = false;
-  invoke.mockImplementation(async (method: string) => {
-    if (method === "connections.siteDetails")
-      return { ok: true, result: { cloudId, environmentId } };
+  mockConnections(async (method) => {
     if (method === "connections.accept") {
       attempted = true;
       return acceptance;
@@ -544,9 +543,7 @@ it("shows acceptance in progress and offers safe recovery if it is unconfirmed",
 
 it("requires confirmation before revoking and reports cleanup separately", async () => {
   let revoked = false;
-  invoke.mockImplementation(async (method: string) => {
-    if (method === "connections.siteDetails")
-      return { ok: true, result: { cloudId, environmentId } };
+  mockConnections(async (method) => {
     if (method === "connections.revoke") revoked = true;
     return {
       ok: true,

@@ -15,7 +15,10 @@ export type PeerCommands = Pick<
   | "webhooks.get"
   | "webhooks.set"
 > & {
-  "connections.siteDetails": { params: Record<string, never>; result: Site };
+  "connections.overview": {
+    params: Record<string, never>;
+    result: { site: Result<Site>; page: Result<Page> };
+  };
 };
 
 export type PeerCall = <M extends keyof PeerCommands>(
@@ -293,9 +296,7 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
       update({ mode: settledOf(state.mode) ?? from });
     }
   };
-  const load = async (cursor?: string) => {
-    update({ listError: "" });
-    const response = await call("connections.list", cursor ? { cursor } : {});
+  const applyPage = (response: Result<Page>, cursor?: string) => {
     if (!response.ok) {
       update({
         listError:
@@ -314,6 +315,10 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
             }
           : page,
     });
+  };
+  const load = async (cursor?: string) => {
+    update({ listError: "" });
+    applyPage(await call("connections.list", cursor ? { cursor } : {}), cursor);
   };
   const clearSetup = () =>
     update({
@@ -335,12 +340,11 @@ export function createConnectionWorkflow({ call }: { call: PeerCall }) {
     },
     refresh: () =>
       run(async () => {
-        await Promise.all([
-          load(),
-          call("connections.siteDetails", {}).then((response) => {
-            update({ site: response.ok ? response.result : undefined });
-          }),
-        ]);
+        update({ listError: "" });
+        const response = await call("connections.overview", {});
+        const site = response.ok ? response.result.site : response;
+        update({ site: site.ok ? site.result : undefined });
+        applyPage(response.ok ? response.result.page : response);
       }),
     loadMore: () =>
       run(async () => {

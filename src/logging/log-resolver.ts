@@ -2,9 +2,15 @@ import { randomUUID } from "node:crypto";
 import { getAppContext, webTrigger } from "@forge/api";
 import Resolver from "@forge/resolver";
 import { withLogContext } from "@forge-ahead/logging";
-import { authenticateAdmin, installation } from "../adapters/jira/jira";
+import {
+  authenticateAdmin,
+  type Installation,
+  installation,
+} from "../adapters/jira/jira";
 import { withJiraBudget } from "../adapters/jira/jira-budget";
 import { userJiraReader } from "../adapters/jira/jira-user-reader";
+import { commandErrors } from "../errors/command-errors";
+import { listConnectionsForVerifiedAdmin } from "../peer-connection/connection-commands";
 import {
   peerEndpointHostname,
   peerEndpointIssue,
@@ -72,6 +78,41 @@ async function runEndpointDiagnostic(
   };
 }
 
+function connectionSiteDetails(cloudId: string) {
+  try {
+    return {
+      ok: true,
+      result: {
+        cloudId,
+        environmentId: getAppContext().environmentAri.environmentId,
+      },
+    };
+  } catch {
+    return { ok: false, code: -32603 };
+  }
+}
+
+async function connectionOverview(site: Installation) {
+  const details = connectionSiteDetails(site.cloudId);
+  const page = await listConnectionsForVerifiedAdmin({}, site);
+  return {
+    ok: true,
+    result: {
+      site: details,
+      page:
+        "error" in page
+          ? {
+              ok: false,
+              code:
+                page.error === "invalid-params"
+                  ? -32602
+                  : commandErrors[page.error].code,
+            }
+          : { ok: true, result: page.value },
+    },
+  };
+}
+
 function defineConnectionResolvers(
   resolver: Resolver,
   invoke: typeof invokeCommand,
@@ -80,7 +121,7 @@ function defineConnectionResolvers(
     ...peerCommands,
     "webhooks.get",
     "webhooks.set",
-    "connections.siteDetails",
+    "connections.overview",
     "diagnostics.peerEndpoint.inspect",
     "diagnostics.peerEndpoint.repair",
   ] as const) {
@@ -135,15 +176,8 @@ function defineConnectionResolvers(
                 logInspection?.({ outcome: "denied" });
                 return { ok: false, code: -32001 };
               }
-              if (method === "connections.siteDetails") {
-                return {
-                  ok: true,
-                  result: {
-                    cloudId: site.cloudId,
-                    environmentId: getAppContext().environmentAri.environmentId,
-                  },
-                };
-              }
+              if (method === "connections.overview")
+                return await connectionOverview(site);
               if (mode && runtime && logInspection) {
                 return await runEndpointDiagnostic(
                   mode,
