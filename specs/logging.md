@@ -22,6 +22,45 @@ for trust changes and bounded operational capture. The [UI record][history]
 contains earlier design constraints and dated installed evidence, not proof
 that all event classes or denial paths are verified in the cloud.
 
+## Audit occurrence time and ordering
+
+`time` is the installation's runtime observation of the event, not the time
+Forge KVS stores it or the browser displays it. The pinned `@forge-ahead/rpc`
+implementation samples `new Date().toISOString()` when emitting each phase:
+
+| Phase | Point observed |
+| --- | --- |
+| `authentication` | The runtime records the admission authentication decision. |
+| `authorization` | The runtime records the Command authorization decision. |
+| `attempt` | The critical Command is about to run, subject to the audit write being acknowledged. For a peer-initiated revocation this is sampled before the local mutation. |
+| `outcome` | The Command has returned an outcome or failed to pass its attempt gate. For a peer-initiated revocation this is sampled after the local mutation. |
+| `invitation-created` | The app observes successful persistence of the pending invitation. |
+| `completed` | The app samples the local ready transition and persists that timestamp with the committed state, so retries use the original sample. |
+
+No caller-supplied time overrides these samples. Writes and reads preserve the
+original four-digit-year UTC timestamp (`YYYY-MM-DDTHH:mm:ss.SSSZ`). Invalid
+calendar values, offsets, and missing or extra fractional digits are rejected
+on write or skipped on read, not coerced. Existing valid events need no
+migration. Writes also reject times ahead of the writer's clock or already
+outside retention. Identical duplicate audit writes do not replace the record
+or extend expiry. No separate observed or storage timestamp is exposed.
+
+`logs.list` uses a fixed occurrence-time window **`from` inclusive, `to`
+exclusive**. It reads newest first, breaking equal-time ties by descending
+indexed event ID. The viewer keeps the returned order and displays the same
+UTC milliseconds in rows and details. A continuation uses the same bounds
+and next Forge index position, even when a filtered batch shows no events.
+For an unchanged visible result set this visits each matching event once. A
+fixed window is not a storage snapshot: expiry or events that become visible
+after their position has been passed can require a refresh to see the current
+results. Use the existing correlation ID where available to connect phases;
+the ID tie-breaker is for stable paging, not causal order.
+
+The evidence is the pinned runtime code and controlled-clock local tests; no
+installed Forge clock or write-delay characterization has been run. Millisecond
+formatting does not establish millisecond accuracy, a monotonic wall clock,
+synchronization between invocations or sites, or tamper-proof chronology.
+
 ## Peer Connection creation audit
 
 The Audit viewer shows two installation-local domain outcomes:

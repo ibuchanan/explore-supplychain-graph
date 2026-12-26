@@ -218,6 +218,7 @@ export function LogViewer() {
               <ModalTitle>Log event details</ModalTitle>
             </ModalHeader>
             <ModalBody>
+              <Text>Occurred (UTC): {selectedEvent.time}</Text>
               <CodeBlock
                 text={prettyJson(selectedEvent)}
                 language="json"

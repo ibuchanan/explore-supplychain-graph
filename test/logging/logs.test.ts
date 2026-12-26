@@ -1,6 +1,8 @@
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Principal } from "../../src/adapters/jira/jira";
 import { admittedInstallation } from "../support/installation";
+
+afterEach(() => vi.useRealTimers());
 
 type Stored = {
   key: string;
@@ -88,9 +90,17 @@ vi.mock("@forge/kvs", async (original) => {
                     String((a.value as { timeKey?: string })?.timeKey),
                   ),
                 );
+                const cursor = call["cursor"];
+                const offset =
+                  typeof cursor === "string" && cursor.startsWith("offset:")
+                    ? Number(cursor.slice(7))
+                    : 0;
+                const end = offset + Number(call["limit"]);
                 return {
-                  results: candidates.slice(0, Number(call["limit"])),
-                  nextCursor,
+                  results: candidates.slice(offset, end),
+                  nextCursor:
+                    nextCursor ??
+                    (end < candidates.length ? `offset:${end}` : undefined),
                 };
               },
             };
@@ -357,6 +367,10 @@ describe("logs.list reader", () => {
       stored("audit", auditEvent("ok", "2026-11-22T10:00:00.000Z")),
       stored(
         "audit",
+        auditEvent("extra-precision", "2026-11-22T10:00:00.1234Z"),
+      ),
+      stored(
+        "audit",
         auditEvent("wrong-type", "2026-11-22T09:00:00.000Z", {
           type: "com.workdown.log.info",
         }),
@@ -556,18 +570,34 @@ describe("logs.list reader", () => {
 
   it("uses descending equal-millisecond ID ties and inclusive-from exclusive-to boundaries", async () => {
     const { listLogs } = await import("../../src/logging/logs");
-    const time = "2026-11-22T10:00:00.000Z";
+    vi.setSystemTime(new Date("2026-11-22T12:00:00.000Z"));
+    const time = "2026-11-22T10:00:00.123Z";
+    const to = "2026-11-22T11:00:00.456Z";
+    const a = auditEvent("a", time);
+    const b = auditEvent("b", time);
+    const c = auditEvent("c", time);
     rows.push(
-      stored("audit", auditEvent("a", time)),
-      stored("audit", auditEvent("c", time)),
-      stored("audit", auditEvent("b", time)),
-      stored("audit", auditEvent("to", "2026-11-22T11:00:00.000Z")),
+      stored("audit", a),
+      stored("audit", c),
+      stored("audit", b),
+      stored("audit", auditEvent("newer", "2026-11-22T11:00:00.455Z")),
+      stored("audit", auditEvent("before", "2026-11-22T10:00:00.122Z")),
+      stored("audit", auditEvent("to", to)),
     );
-    const page = await listLogs(
-      { kind: "audit", from: time, to: "2026-11-22T11:00:00.000Z" },
+    const query = { kind: "audit", from: time, to, limit: 2 } as const;
+    const first = await listLogs(query, context());
+    if (!first.isOk() || !first.value.nextCursor) throw Error("Missing page");
+    expect(first.value.events).toEqual([
+      auditEvent("newer", "2026-11-22T11:00:00.455Z"),
+      c,
+    ]);
+    vi.setSystemTime(new Date("2026-11-22T12:01:00.000Z"));
+    const second = await listLogs(
+      { ...query, cursor: first.value.nextCursor },
       context(),
     );
-    if (!page.isOk()) throw Error("Missing page");
-    expect(page.value.events.map((event) => event.id)).toEqual(["c", "b", "a"]);
+    if (!second.isOk()) throw Error("Missing continuation page");
+    expect(second.value.events).toEqual([b, a]);
+    expect(second.value.nextCursor).toBeUndefined();
   });
 });

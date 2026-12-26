@@ -233,13 +233,13 @@ describe("LogViewer", () => {
   });
 
   it("shows both Connection lifecycle outcomes in Audit with Connection details", async () => {
-    const events = (["completed", "invitation-created"] as const).map(
+    const events = (["invitation-created", "completed"] as const).map(
       (outcome): LogPage["events"][number] => ({
         specversion: "1.0",
         id: outcome,
         source: "urn:workdown:audit",
         type: `com.workdown.connection.${outcome}`,
-        time: "2026-11-23T16:30:00.000Z",
+        time: "2026-11-23T16:30:00.123Z",
         data: {
           installationId: "install-1",
           environment: "development",
@@ -254,6 +254,11 @@ describe("LogViewer", () => {
     render(<LogViewer />);
     await screen.findByText("No stored events found in this one-hour window");
     fireEvent.click(screen.getByRole("tab", { name: "Audit" }));
+    const summaries = await screen.findAllByText(/com\.workdown\.connection\./);
+    expect(summaries.map((summary) => summary.textContent)).toEqual([
+      "com.workdown.connection.invitation-created · source: urn:workdown:audit",
+      "com.workdown.connection.completed · source: urn:workdown:audit",
+    ]);
     for (const event of events) {
       const summary = await screen.findByText(
         `${event.type} · source: urn:workdown:audit`,
@@ -263,7 +268,11 @@ describe("LogViewer", () => {
       fireEvent.click(
         within(row).getByRole("button", { name: "View details" }),
       );
-      expect(screen.getByRole("dialog").querySelector("pre")?.textContent).toBe(
+      const dialog = screen.getByRole("dialog");
+      expect(
+        within(dialog).getByText("Occurred (UTC): 2026-11-23T16:30:00.123Z"),
+      ).toBeTruthy();
+      expect(dialog.querySelector("pre")?.textContent).toBe(
         JSON.stringify(event, null, 2),
       );
       fireEvent.click(screen.getByRole("button", { name: "Close" }));

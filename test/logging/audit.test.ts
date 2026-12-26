@@ -50,6 +50,7 @@ import { authorization, failure, harness } from "../support/installation";
 it.each([runSync, runAsync])(
   "persists verified authentication through the production webtrigger",
   async (handler) => {
+    vi.setSystemTime(new Date("2026-11-22T10:00:00.123Z"));
     vi.stubGlobal("fetch", async (url: string) =>
       Response.json(
         url.endsWith("/myself")
@@ -71,6 +72,7 @@ it.each([runSync, runAsync])(
     ).toEqual([
       expect.objectContaining({
         type: "com.forge-ahead.rpc.authentication",
+        time: "2026-11-22T10:00:00.123Z",
         data: expect.objectContaining({
           installationId: "installation-1",
           environment: "environment-1",
@@ -334,12 +336,33 @@ it("audits a non-admin request for an admin-only Command as an authorization den
   ]);
 });
 
+it.each([
+  "2026-11-22T10:00:00Z",
+  "2026-11-22T11:00:00.123+01:00",
+  "2026-02-30T10:00:00.123Z",
+  "2026-11-22T10:00:00.124Z",
+])(
+  "rejects invalid or future occurrence time %s without rewriting it",
+  async (time) => {
+    vi.setSystemTime(new Date("2026-11-22T10:00:00.123Z"));
+    await expect(audit.publish({ ...event, time })).rejects.toThrow();
+    expect(state.records.size).toBe(0);
+  },
+);
+
 it("acknowledges identical duplicates without extending retention and rejects conflicts", async () => {
-  await audit.publish(event);
+  const original = { ...event, time: "2026-11-22T10:00:00.123Z" };
+  vi.setSystemTime(new Date("2026-11-22T10:00:05.000Z"));
+  await audit.publish(original);
   const stored = structuredClone(state.records.get("audit:event-1"));
-  await expect(audit.publish(event)).resolves.toBeUndefined();
+  expect(stored?.value).toMatchObject({
+    event: original,
+    expiresAt: "2027-02-20T10:00:00.123Z",
+  });
+  vi.setSystemTime(new Date("2026-11-22T10:02:00.000Z"));
+  await expect(audit.publish(original)).resolves.toBeUndefined();
   await expect(
-    audit.publish({ ...event, data: { ...event.data, reason: "failed" } }),
+    audit.publish({ ...original, time: event.time }),
   ).rejects.toThrow();
   expect(state.records.get("audit:event-1")).toEqual(stored);
 });
