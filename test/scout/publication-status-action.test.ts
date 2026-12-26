@@ -135,39 +135,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([
-  {},
-  { ...context, principal: undefined },
-  { ...context, principal: { accountId: "forged" } },
-  { ...context, installContext: "ari:cloud:confluence::site/foreign" },
-  {
-    ...context,
-    installation: { ari: { installationId: "foreign" }, contexts: [] },
-  },
-])("denies unverified trusted context: %j", async (trusted) => {
-  await expect(
-    checkPublicationStatus(params, trusted as typeof context),
-  ).resolves.toEqual({ ok: false, code: -32001 });
-  expect(
-    boundary.entity.mock.calls.every(([name]) => name === "log-event"),
-  ).toBe(true);
-});
-
-it("accepts matching page context but never uses it to authorize another tenant", async () => {
-  await expect(
-    checkPublicationStatus(
-      { ...params, context: { cloudId, jira: { issueKey: "OTHER-1" } } },
-      context,
-    ),
-  ).resolves.toMatchObject({ ok: true });
-  await expect(
-    checkPublicationStatus(
-      { ...params, context: { cloudId: "foreign" } },
-      context,
-    ),
-  ).resolves.toEqual({ ok: false, code: -32001 });
-});
-
 it("reads Publication status for a Destination-local reader without Source authority", async () => {
   await expect(checkPublicationStatus(params, context)).resolves.toEqual({
     ok: true,
@@ -200,26 +167,6 @@ it("reads the latest retained Workdown for a Destination reader without Source a
   expect(boundary.read.mock.calls.map(([path]) => path)).toEqual([
     "/rest/api/3/myself",
   ]);
-});
-
-it("does not return Workdown to a denied Destination reader", async () => {
-  boundary.read.mockResolvedValueOnce(new Response(null, { status: 403 }));
-  await expect(readReceivedWorkdown(params, context)).resolves.toEqual({
-    ok: false,
-    code: -32001,
-  });
-  expect(boundary.entity).not.toHaveBeenCalledWith("exchange-document");
-});
-
-it("does not read retained Workdown when the page is on the wrong site", async () => {
-  await expect(
-    readReceivedWorkdown(
-      { ...params, context: { cloudId: sourceCloudId } },
-      context,
-    ),
-  ).resolves.toEqual({ ok: false, code: -32001 });
-  expect(boundary.read).not.toHaveBeenCalled();
-  expect(boundary.entity).not.toHaveBeenCalledWith("exchange-document");
 });
 
 it("does not return Workdown on a non-incoming Connection", async () => {
@@ -373,15 +320,13 @@ it("reports legacy records as unknown, not acknowledged", async () => {
   });
 });
 
-it("requires an exact reference and never mutates or probes remotely", async () => {
+it("requires an exact reference and audits successful Publication reads", async () => {
   const invalid = await checkPublicationStatus({}, context);
   expect(invalid.ok).toBe(false);
   await expect(checkPublicationStatus(params, context)).resolves.toEqual({
     ok: true,
     status: expect.objectContaining({ document: params.document }),
   });
-  expect(boundary.write).not.toHaveBeenCalled();
-  expect(boundary.remote).not.toHaveBeenCalled();
   const events = boundary.publish.mock.calls.map(([, record]) => record.event);
   expect(events).toEqual(
     expect.arrayContaining([

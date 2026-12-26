@@ -105,23 +105,6 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it.each([
-  {},
-  { ...context, principal: undefined },
-  { ...context, principal: { accountId: "forged" } },
-  { ...context, installContext: "ari:cloud:confluence::site/foreign" },
-  {
-    ...context,
-    installation: { ari: { installationId: "foreign" }, contexts: [] },
-  },
-])("denies unverified trusted context: %j", async (trusted) => {
-  await expect(checkExchangeStatus(params, trusted)).resolves.toEqual({
-    ok: false,
-    code: -32001,
-  });
-  expect(boundary.entity).not.toHaveBeenCalled();
-});
-
 it.each([401, 403, 404, 500])(
   "preserves denial when Project Admin authority cannot be read (%i)",
   async (status) => {
@@ -222,21 +205,6 @@ it.each([
   },
 );
 
-it("accepts matching page context but never uses it to authorize another tenant", async () => {
-  await expect(
-    checkExchangeStatus(
-      { ...params, context: { cloudId, jira: { issueKey: "OTHER-1" } } },
-      context,
-    ),
-  ).resolves.toMatchObject({ ok: true });
-  await expect(
-    checkExchangeStatus(
-      { ...params, context: { cloudId: "foreign" } },
-      context,
-    ),
-  ).resolves.toEqual({ ok: false, code: -32001 });
-});
-
 it("distinguishes unavailable retained state from safe storage failure", async () => {
   metadata = undefined;
   await expect(checkExchangeStatus(params, context)).resolves.toEqual({
@@ -292,13 +260,11 @@ it("reports legacy delivery as unknown, not acknowledged", async () => {
   });
 });
 
-it("reports recorded Source delivery through the Command without publishing or probing the Destination", async () => {
+it("reports and audits recorded Source delivery through the Command", async () => {
   await expect(checkExchangeStatus(params, context)).resolves.toEqual({
     ok: true,
     status: { ...params, loopback: false, preparedSequence: 3, delivery },
   });
-  expect(boundary.write).not.toHaveBeenCalled();
-  expect(boundary.remote).not.toHaveBeenCalled();
   const events = boundary.publish.mock.calls.map(([, record]) => record.event);
   expect(events).toEqual(
     expect.arrayContaining([

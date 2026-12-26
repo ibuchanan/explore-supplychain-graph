@@ -91,14 +91,93 @@ it("invokes with the verified caller when the context cloudId matches despite a 
   }
 });
 
-it("still accepts a context matched only by its ARI string", async () => {
+it("accepts an installation matched by its ARI and strips matching page context", async () => {
+  await expect(
+    runReadAction(
+      "connections.list",
+      { context: { cloudId, jira: { issueKey: "OTHER-1" } } },
+      trusted([entry(undefined, installContext)]),
+    ),
+  ).resolves.toMatchObject({ ok: true });
+  expect(boundary.invoke.mock.calls[0]?.slice(0, 2)).toEqual([
+    "connections.list",
+    {},
+  ]);
+});
+
+it.each([
+  ["missing site", { principal: { accountId: "admin" } }],
+  [
+    "non-Jira site",
+    {
+      installContext: "ari:cloud:confluence::site/foreign",
+      principal: { accountId: "admin" },
+    },
+  ],
+  ["missing principal", { installContext }],
+  ["blank principal", { installContext, principal: { accountId: " " } }],
+])(
+  "denies %s without reading Jira or dispatching a Command",
+  async (_, context) => {
+    await expect(
+      runReadAction("connections.list", {}, context),
+    ).resolves.toEqual({
+      ok: false,
+      code: -32001,
+    });
+    expect(boundary.warn).toHaveBeenCalledWith(
+      { gate: 1, method: "connections.list" },
+      "workdown.scout.denied",
+    );
+    expect(boundary.read).not.toHaveBeenCalled();
+    expect(boundary.invoke).not.toHaveBeenCalled();
+  },
+);
+
+it("rejects a page from another site before reading Jira or dispatching a Command", async () => {
+  await expect(
+    runReadAction(
+      "connections.list",
+      { context: { cloudId: "11111111-1111-4111-8111-111111111111" } },
+      trusted([entry(cloudId, installContext)]),
+    ),
+  ).resolves.toEqual({ ok: false, code: -32001 });
+  expect(boundary.warn).toHaveBeenCalledWith(
+    { gate: 3, method: "connections.list" },
+    "workdown.scout.denied",
+  );
+  expect(boundary.read).not.toHaveBeenCalled();
+  expect(boundary.invoke).not.toHaveBeenCalled();
+});
+
+it.each([
+  [
+    "a different Jira account",
+    () =>
+      Response.json({
+        accountId: "other",
+        active: true,
+        accountType: "atlassian",
+      }),
+  ],
+  ["a denied Jira identity read", () => new Response(null, { status: 403 })],
+])("denies %s without dispatching a Command", async (_, response) => {
+  boundary.read.mockResolvedValueOnce(response());
   await expect(
     runReadAction(
       "connections.list",
       {},
-      trusted([entry(undefined, installContext)]),
+      trusted([entry(cloudId, installContext)]),
     ),
-  ).resolves.toMatchObject({ ok: true });
+  ).resolves.toEqual({ ok: false, code: -32001 });
+  expect(boundary.warn).toHaveBeenCalledWith(
+    { gate: 4, method: "connections.list" },
+    "workdown.scout.denied",
+  );
+  expect(boundary.read.mock.calls.map(([path]) => path)).toEqual([
+    "/rest/api/3/myself",
+  ]);
+  expect(boundary.invoke).not.toHaveBeenCalled();
 });
 
 it("refuses when no context names this site, and logs only gate 6", async () => {
@@ -113,6 +192,7 @@ it("refuses when no context names this site, and logs only gate 6", async () => 
     { gate: 6, method: "connections.list" },
     "workdown.scout.denied",
   );
+  expect(boundary.read).not.toHaveBeenCalled();
   expect(boundary.invoke).not.toHaveBeenCalled();
 });
 
@@ -131,6 +211,8 @@ it("refuses a foreign installation and logs gate 2", async () => {
     { gate: 2, method: "connections.list" },
     "workdown.scout.denied",
   );
+  expect(boundary.read).not.toHaveBeenCalled();
+  expect(boundary.invoke).not.toHaveBeenCalled();
 });
 
 it("logs a returned command failure with the Scout request ID, not private error details", async () => {

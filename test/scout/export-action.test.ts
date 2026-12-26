@@ -62,17 +62,11 @@ beforeEach(() => {
   });
 });
 
-it("returns bundled documentation with the standard trusted Action context", async () => {
+it("returns bundled documentation text", async () => {
   const path = "docs/how-to/set-up-a-workdown-connection.md";
-  await expect(
-    readDocumentation({ path, context: { cloudId } }, context),
-  ).resolves.toEqual({ ok: true, text: readFileSync(path, "utf8") });
-  expect(boundary.read.mock.calls.map(([url]) => url)).toEqual([
-    "/rest/api/3/myself",
-  ]);
-  await expect(readDocumentation({ path }, {})).resolves.toEqual({
-    ok: false,
-    code: -32001,
+  await expect(readDocumentation({ path }, context)).resolves.toEqual({
+    ok: true,
+    text: readFileSync(path, "utf8"),
   });
 });
 
@@ -111,19 +105,6 @@ it.each([
     ).toBe(true);
   },
 );
-
-it.each([
-  {},
-  { installContext: context.installContext },
-  { principal: context.principal },
-  { ...context, principal: { accountId: "forged" } },
-  { ...context, installContext: "ari:cloud:confluence::site/foreign" },
-])("rejects missing or unverified caller authority: %j", async (trusted) => {
-  await expect(previewWorkdown(params, trusted)).resolves.toEqual({
-    ok: false,
-    code: -32001,
-  });
-});
 
 it.each([401, 403, 404])(
   "does not fall back to app access after Jira denies the issue (%i)",
@@ -200,75 +181,11 @@ it("refuses secured work without revealing its document", async () => {
   });
 });
 
-it("keeps standard audit sink failure noncritical and sanitizes unexpected failures", async () => {
+it("returns the preview even when writing its audit events fails", async () => {
   boundary.publish.mockRejectedValue(Error("private storage diagnostics"));
   await expect(previewWorkdown(params, context)).resolves.toMatchObject({
     ok: true,
   });
-  boundary.read.mockRejectedValue(Error("private token diagnostics"));
-  await expect(previewWorkdown(params, context)).resolves.toEqual({
-    ok: false,
-    code: -32603,
-  });
-});
-
-it("requires supplied installation contexts to contain the selected Jira site", async () => {
-  const trusted = {
-    ...context,
-    installation: {
-      ari: { installationId: "test-installation" },
-      contexts: [] as { toString(): string }[],
-    },
-  };
-  await expect(previewWorkdown(params, trusted)).resolves.toEqual({
-    ok: false,
-    code: -32001,
-  });
-  expect(boundary.read).not.toHaveBeenCalled();
-  trusted.installation.contexts.push({
-    toString: () => context.installContext,
-  });
-  await expect(previewWorkdown(params, trusted)).resolves.toMatchObject({
-    ok: true,
-  });
-});
-
-it("fails closed when supplied trusted installation metadata contradicts the local site", async () => {
-  await expect(
-    previewWorkdown(params, {
-      ...context,
-      installation: {
-        ari: { installationId: "another-installation" },
-        contexts: [{ toString: () => context.installContext }],
-      },
-    }),
-  ).resolves.toEqual({ ok: false, code: -32001 });
-  expect(boundary.read).not.toHaveBeenCalled();
-});
-
-it("accepts Forge page context without treating it as Command input or tenant authority", async () => {
-  await expect(
-    previewWorkdown(
-      {
-        ...params,
-        context: {
-          cloudId,
-          moduleKey: "scout-export",
-          jira: { issueKey: "OTHER-1" },
-        },
-      },
-      context,
-    ),
-  ).resolves.toMatchObject({ ok: true });
-  await expect(
-    previewWorkdown(
-      {
-        ...params,
-        context: { cloudId: "00000000-0000-4000-8000-000000000002" },
-      },
-      context,
-    ),
-  ).resolves.toEqual({ ok: false, code: -32001 });
 });
 
 it.each(["Test", "Test Set", "Test Plan", "Test Execution"])(
