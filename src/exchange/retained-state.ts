@@ -1,9 +1,9 @@
 import { parse } from "yaml";
-import type { RetryStageStatus } from "../rpc/generated/contract";
 import {
+  type RetryStageStatus,
   validateDocumentId,
   validateRetryStageStatus,
-} from "../rpc/generated/validators.js";
+} from "../rpc/generated/extensions.js";
 import { validateWorkdown } from "../workdown/workdown-validation";
 
 export type Binding = { cloudId: string; connection: string };

@@ -2,7 +2,7 @@
 // notification, and both Destination withdrawal stages. Each transition takes
 // the current status, the outcome, and the time, and returns the next status;
 // callers own storage, queueing, and logging.
-import type { RetryStageStatus as StageStatus } from "../rpc/generated/contract";
+import type { RetryStageStatus as StageStatus } from "../rpc/generated/extensions.js";
 
 export type IngestionFailure = {
   kind:

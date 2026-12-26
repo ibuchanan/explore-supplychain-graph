@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
 import { createForgeLogger, getLogContext } from "@forge-ahead/logging";
-import type { StoredOperationalEvent } from "../rpc/generated/contract";
+import type { StoredOperationalEvent } from "../rpc/generated/extensions.js";
 import { persistEvent, readLogEvent, runtimeIdentity } from "./log-events";
 
 type CapturedEvent = {

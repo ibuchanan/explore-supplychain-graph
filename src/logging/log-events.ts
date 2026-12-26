@@ -4,7 +4,7 @@ import { kvs, MetadataField } from "@forge/kvs";
 import {
   validateStoredAuditEvent,
   validateStoredOperationalEvent,
-} from "../rpc/generated/validators.js";
+} from "../rpc/generated/extensions.js";
 
 export function readLogEvent(kind: "audit" | "operational", event: unknown) {
   const validate =

@@ -25,8 +25,8 @@ import { environmentType } from "../runtime-environment";
 import { exportWorkdown, generateWorkdown } from "../workdown/workdown";
 import { validateWorkdown } from "../workdown/workdown-validation";
 import { readDocs } from "./docs";
-import { webPolicy } from "./generated/policy";
 import { inputValidators, outputValidators } from "./generated/validators.js";
+import { webPolicy } from "./generated/web-policy";
 import document from "./openrpc.json";
 
 export const exchange = createExchangeCommands({

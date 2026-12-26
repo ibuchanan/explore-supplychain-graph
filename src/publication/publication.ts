@@ -2,13 +2,12 @@ import { createHash } from "node:crypto";
 import type { types } from "@forge/teamwork-graph";
 import { ok, type Result } from "@forge-ahead/errors";
 import { parse } from "yaml";
-import type {
-  Binding,
-  PublicationNotification,
-  RetainedDocument,
-} from "../exchange/exchange-commands";
+import type { Binding, RetainedDocument } from "../exchange/exchange-commands";
 import { classifyFailure, type IngestionFailure } from "../exchange/retry";
-import { validatePublicationNotification } from "../rpc/generated/validators.js";
+import {
+  type PublicationNotification,
+  validatePublicationNotification,
+} from "../rpc/generated/extensions.js";
 
 export type { IngestionFailure } from "../exchange/retry";
 export type NotificationResult = Result<
@@ -26,7 +25,7 @@ export function createPublicationDispatcher(
       throw new Error("Invalid Publication notification");
     let delivered = false;
     for (const handler of handlers) {
-      const outcome = await handler(notification as PublicationNotification);
+      const outcome = await handler(notification);
       if ("error" in outcome) return outcome;
       if (outcome.value === "delivered") delivered = true;
     }

@@ -1,8 +1,5 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
-import type {
-  PublicationNotification,
-  StageStatus,
-} from "../exchange/exchange-commands";
+import type { StageStatus } from "../exchange/exchange-commands";
 import {
   type Binding,
   type ExchangeStore,
@@ -28,6 +25,7 @@ import {
   succeed,
 } from "../exchange/retry-stage";
 import { saveStage } from "../exchange/stage-storage";
+import type { PublicationNotification } from "../rpc/generated/extensions.js";
 import type { NotificationResult } from "./publication";
 import { nextPublicationStep, type PublicationStep } from "./publication-step";
 

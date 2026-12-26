@@ -10,6 +10,7 @@
     "build:docs": "node scripts/build-docs.mjs",
     "prebuild": "npm run build:docs",
     "build": "tsc --project tsconfig.json",
+    "postbuild": "cp src/rpc/generated/*.js dist/rpc/generated/",
     "pretest": "npm run build:docs",
     "pretest:coverage": "npm run build:docs",
     "pretest:watch": "npm run build:docs",

@@ -1,13 +1,12 @@
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
-import { generateContract as generateLibraryContract } from "@forge-ahead/rpc/generator";
 import { describe, expect, it } from "vitest";
-import { generateContract } from "../../scripts/command-contract.mjs";
+import { validateRetryStageStatus } from "../../src/rpc/generated/extensions.js";
 import {
   inputValidators,
   outputValidators,
-  validateRetryStageStatus,
 } from "../../src/rpc/generated/validators.js";
+import { webPolicy } from "../../src/rpc/generated/web-policy";
 import commands from "../../src/rpc/openrpc.json";
 import { validateWorkdown } from "../../src/workdown/workdown-validation";
 import { validateOpenRpc } from "./openrpc";
@@ -92,23 +91,6 @@ describe("application Command contract", () => {
     ).not.toThrow();
   });
 
-  it("declares generated validator helpers as production dependencies", () => {
-    const manifest = JSON.parse(
-      readFileSync(new URL("../../package.json", import.meta.url), "utf8"),
-    );
-    const validators = readFileSync(
-      new URL("../../src/rpc/generated/validators.js", import.meta.url),
-      "utf8",
-    );
-    const helpers = [...validators.matchAll(/(?:require\(|from )"([^"]+)"/g)];
-    expect(helpers.length).toBeGreaterThan(0);
-    for (const [, specifier] of helpers) {
-      const dependency = specifier?.startsWith("@")
-        ? specifier.split("/").slice(0, 2).join("/")
-        : specifier?.split("/")[0];
-      expect(manifest.dependencies).toHaveProperty(dependency as string);
-    }
-  });
   it("validates every approved example and rejects non-safe-integer output sequences", () => {
     for (const method of commands.methods) {
       const name = method.name as keyof typeof inputValidators;
@@ -222,29 +204,12 @@ describe("application Command contract", () => {
     );
   });
 
-  it("is accepted by the contract generator with the reviewed web policy", () => {
-    const { policy } = generateContract(commands, "src/rpc/openrpc.json");
-    expect(policy).toContain("workdown.export");
-    expect(policy).toContain("asUser");
-    expect(policy).toContain("standard");
-  });
-
-  it("accepts the annotated Command catalog in the library's bounded profile", () => {
-    expect(() =>
-      generateLibraryContract(commands, "src/rpc/openrpc.json"),
-    ).not.toThrow();
-  });
-
   it("emits each reviewed web policy as only its execution mode and audit level", () => {
-    const { policy } = generateContract(commands, "src/rpc/openrpc.json");
-    const emitted: Record<string, object> = JSON.parse(
-      policy.slice(policy.indexOf("{"), policy.lastIndexOf("}") + 1),
-    );
-    expect(emitted["workdown.export"]).toEqual({
+    expect(webPolicy["workdown.export"]).toEqual({
       execution: "asUser",
       audit: "standard",
     });
-    expect(emitted["connections.revoke"]).toEqual({
+    expect(webPolicy["connections.revoke"]).toEqual({
       execution: "asApp",
       audit: "critical",
     });

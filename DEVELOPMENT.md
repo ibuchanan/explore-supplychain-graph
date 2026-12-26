@@ -144,7 +144,10 @@ Edit the source of truth for the behavior you are changing:
 
 - [OpenRPC contract](src/rpc/openrpc.json): Command schemas and the internal
   JSON-RPC `publication.published` notification (`x-notifications`). Generates
-  types, policy, and standalone validators under `src/rpc/generated/`.
+  Command types, web policy, and standalone validators under
+  `src/rpc/generated/` using `@forge-ahead/rpc/generator`. The app generates
+  `extensions.js` and its declarations separately for stored data and the
+  Publication notification, which are not Commands.
 - [Workdown Frontmatter schema](src/workdown/workdown-frontmatter.schema.json):
   Generates the `Frontmatter` type and validator under `src/generated/`.
 
@@ -167,11 +170,9 @@ package that names itself `forge-ahead-rpc`. When following the library's
 README, translate its imports; for example, `forge-ahead-rpc/testing` becomes
 `@forge-ahead/rpc/testing`.
 
-During `forge deploy`, Babel may note that it disabled styling optimization for
-`src/rpc/generated/validators.js` because the generated file exceeds 500 KB.
-This is an informational code-generation note, not a deployment failure. The
-app uses Ajv standalone JavaScript validators, and the Forge bundler processes
-the generated module as part of normal packaging; this warning is accepted.
+The local build copies the standalone RPC validator JavaScript unchanged.
+TypeScript uses the generated declarations, and the Forge bundler reads the
+standalone modules from source.
 
 ### Build the bundled documentation
 

@@ -6,7 +6,8 @@ import {
   retainedCandidate,
   retryDestination,
 } from "../publication/destination";
-import type { Commands, RetryStageStatus } from "../rpc/generated/contract";
+import type { Commands } from "../rpc/generated/contract";
+import type { RetryStageStatus } from "../rpc/generated/extensions.js";
 import {
   type Binding,
   commitRetainedSnapshot,
@@ -42,16 +43,6 @@ export type {
 } from "./retained-state";
 export type StageStatus = RetryStageStatus;
 export type { Binding } from "./retained-state";
-export type PublicationNotification = {
-  jsonrpc: "2.0";
-  method: "publication.published";
-  params: {
-    connection: string;
-    loopback: boolean;
-    document: string;
-    updateSequenceNumber: number;
-  };
-};
 export type ExchangeRegistration = Binding & {
   document: string;
   accountId: string;

@@ -6,7 +6,7 @@ import type {
   Installation,
   Principal,
 } from "../adapters/jira/jira";
-import { webPolicy } from "../rpc/generated/policy";
+import { webPolicy } from "../rpc/generated/web-policy";
 import { persistEvent, runtimeIdentity } from "./log-events";
 
 const reasons = new Set([

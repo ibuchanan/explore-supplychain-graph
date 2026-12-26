@@ -2,7 +2,6 @@ import { fetch } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { err, ok } from "@forge-ahead/errors";
 import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
-import type { PublicationNotification } from "../exchange/exchange-commands";
 import { classifyFailure } from "../exchange/retry";
 import { logger } from "../logging/logging";
 import {
@@ -11,6 +10,7 @@ import {
 } from "../peer-connection/connection-storage";
 import { uuid } from "../peer-connection/peer-wire";
 import type { Commands } from "../rpc/generated/contract";
+import type { PublicationNotification } from "../rpc/generated/extensions.js";
 import { inputValidators } from "../rpc/generated/validators.js";
 import type { NotificationResult } from "./publication";
 
