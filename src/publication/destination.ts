@@ -25,6 +25,7 @@ import {
   succeed,
 } from "../exchange/retry-stage";
 import { saveStage } from "../exchange/stage-storage";
+import { backgroundLog } from "../logging/logging";
 import type { PublicationNotification } from "../rpc/generated/extensions.js";
 import type { NotificationResult } from "./publication";
 import { nextPublicationStep, type PublicationStep } from "./publication-step";
@@ -67,7 +68,12 @@ type StageOutcome =
   | Result<undefined | GraphAcknowledgment, IngestionFailure>
   | Result<"delivered" | "disabled", IngestionFailure>;
 
-function acknowledgedPublication(sequence: number, outcome: StageOutcome) {
+function acknowledgedPublication(
+  stage: DestinationStage,
+  sequence: number,
+  outcome: StageOutcome,
+) {
+  if (stage === "notification") return { notificationPending: false };
   const value = "value" in outcome ? outcome.value : undefined;
   return {
     publishedSequence: sequence,
@@ -183,8 +189,13 @@ async function runDestination(
         notification: disable(prior?.lastSuccessfulSequence ?? null),
         notificationPending: false,
       };
-      if (!(await saveStage(store, storageKey, record, next, peerFence)))
+      if (
+        !(await saveStage(store, storageKey, record, next, peerFence, {
+          stage,
+        }))
+      )
         return { disabled: undefined };
+      backgroundLog(stage, "disabled");
       return { disabled: (await store.readProgress(storageKey)) ?? next };
     } catch (error) {
       return {
@@ -224,30 +235,51 @@ async function runDestination(
             { now: now(), random: deps.random?.() ?? Math.random() },
           )
         : succeed(sequence, plan.attempts);
-    const succeeded = status.state === "succeeded";
-    const next: RetainedProgress = {
-      ...record,
-      [stage]: status,
-      ...(succeeded &&
-        (stage === "ingestion"
-          ? acknowledgedPublication(sequence, outcome)
-          : { notificationPending: false })),
-    };
-    if (!(await saveStage(store, storageKey, record, next, peerFence))) {
-      deps.reportPublication?.("acknowledgment-storage", "conflict");
+    if (!(await recordOutcome(stage, sequence, status, outcome, plan.attempts)))
       return false;
-    }
-    deps.reportPublicationSummary?.(stage, succeeded ? "succeeded" : "failed");
-    record = (await store.readProgress(storageKey)) ?? next;
-    if (!succeeded && only !== stage)
+    if (status.state === "succeeded") return true;
+    if (only !== stage)
       await scheduleStage(deps, status, {
         connection: binding.connection,
         document: record.document,
         stage,
         sequence,
       });
-    return succeeded;
+    return false;
   }
+
+  async function recordOutcome(
+    stage: DestinationStage,
+    sequence: number,
+    status: ReturnType<typeof fail> | ReturnType<typeof succeed>,
+    outcome: StageOutcome,
+    attempt: number,
+  ) {
+    const succeeded = status.state === "succeeded";
+    const next: RetainedProgress = {
+      ...record,
+      [stage]: status,
+      ...(succeeded && acknowledgedPublication(stage, sequence, outcome)),
+    };
+    if (succeeded) backgroundLog(stage, "acknowledged", { attempt });
+    if (
+      !(await saveStage(store, storageKey, record, next, peerFence, {
+        stage,
+        attempt,
+      }))
+    ) {
+      deps.reportPublication?.("acknowledgment-storage", "conflict");
+      return false;
+    }
+    backgroundLog(stage, status.state, {
+      attempt,
+      ...(status.lastFailure && { reason: status.lastFailure }),
+    });
+    deps.reportPublicationSummary?.(stage, succeeded ? "succeeded" : "failed");
+    record = (await store.readProgress(storageKey)) ?? next;
+    return true;
+  }
+
   async function take(step: Exclude<PublicationStep, { kind: "none" }>) {
     switch (step.kind) {
       case "notify-previous":
@@ -327,6 +359,26 @@ const earlyRetryPolicy = {
   },
 };
 
+async function stopUnauthorizedRetry(
+  store: ExchangeStore,
+  storageKey: string,
+  record: RetainedProgress,
+  stage: DestinationStage,
+  status: Parameters<typeof stop>[0],
+) {
+  const stopped = await saveStage(
+    store,
+    storageKey,
+    record,
+    { ...record, [stage]: stop(status) },
+    undefined,
+    { stage },
+  );
+  backgroundLog(stage, stopped ? "failed" : "skipped", {
+    reason: "authorization",
+  });
+}
+
 // Entry points have already validated the record and resolved their own authority.
 export async function retryDestination(
   store: ExchangeStore,
@@ -347,12 +399,12 @@ export async function retryDestination(
     return status?.sequence === sequence ? { ...status, sequence } : undefined;
   };
   const status = currentStage(record);
-  if (!status || isStopped(status)) return;
+  if (!status || isStopped(status)) {
+    backgroundLog(stage, "skipped", { reason: status ? "stopped" : "stale" });
+    return;
+  }
   if ("authorized" in access && !access.authorized) {
-    await saveStage(store, storageKey, record, {
-      ...record,
-      [stage]: stop(status),
-    });
+    await stopUnauthorizedRetry(store, storageKey, record, stage, status);
     return;
   }
   const now = () => deps.now?.() ?? Date.now();

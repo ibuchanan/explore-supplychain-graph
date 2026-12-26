@@ -369,6 +369,7 @@ describe("a signed peer publication on the Destination", () => {
           document: peer.document,
           sequence: 12,
           stage: "notification",
+          handoffId: expect.any(String),
         },
         delayInSeconds: 60,
       }),

@@ -23,10 +23,16 @@ export type Principal = {
   accountId: string;
   authorization: string | JiraReader;
 };
+type JiraReadFailure = {
+  reason: IngestionFailure["kind"] | "deadline" | "malformed-response";
+  dependencyStatus?: number;
+};
+
 export type CommandContext = {
   installation: Installation;
   principal: Principal;
   onTransientJiraRead?: (failure: IngestionFailure) => void;
+  onJiraReadFailure?: (failure: JiraReadFailure) => void;
 };
 
 export function installation(context: {
@@ -47,6 +53,7 @@ export async function jiraGet(
   authorization: string | JiraReader,
   path: string,
   onTransient?: CommandContext["onTransientJiraRead"],
+  onFailure?: CommandContext["onJiraReadFailure"],
 ): Promise<Pick<Response, "status" | "ok" | "json">> {
   let remaining: number;
   try {
@@ -71,10 +78,11 @@ export async function jiraGet(
       { once: true },
     );
   });
+  let response: Awaited<ReturnType<JiraReader>> | undefined;
   try {
     // Keep the timeout active through body consumption, including SDK readers
     // that do not promptly reject when their AbortSignal is cancelled.
-    const response = await Promise.race([
+    response = await Promise.race([
       typeof authorization === "function"
         ? authorization(path, controller.signal)
         : fetch(`${installation.apiBase}/rest/api/3/${path}`, {
@@ -88,20 +96,27 @@ export async function jiraGet(
       aborted,
     ]);
     if (!response.ok) {
-      if (onTransient) reportTransient(onTransient, classifyFailure(response));
+      if (onTransient || onFailure) {
+        const failure = classifyFailure(response);
+        reportTransient(onTransient, failure);
+        reportJiraFailure(onFailure, failure.kind, response.status);
+      }
       return response;
     }
     const data = await Promise.race([response.json(), aborted]);
     checkJiraDeadline();
     return { status: response.status, ok: response.ok, json: async () => data };
   } catch (error) {
-    if (onTransient) {
-      const failure = classifyFailure(error);
-      reportTransient(
-        onTransient,
-        error instanceof TypeError && failure.kind === "unknown"
-          ? { kind: "unavailable" }
-          : failure,
+    if (onTransient || onFailure) {
+      const failure = classifyJiraReadError(error);
+      reportTransient(onTransient, failure);
+      reportJiraReadError(
+        onFailure,
+        failure,
+        error,
+        response,
+        controller.signal,
+        remaining,
       );
     }
     throw error;
@@ -110,8 +125,38 @@ export async function jiraGet(
   }
 }
 
+function classifyJiraReadError(error: unknown): IngestionFailure {
+  const failure = classifyFailure(error);
+  return error instanceof TypeError && failure.kind === "unknown"
+    ? { kind: "unavailable" }
+    : failure;
+}
+
+function errorStatus(error: unknown): unknown {
+  return error && typeof error === "object" && "status" in error
+    ? error.status
+    : undefined;
+}
+
+function reportJiraReadError(
+  report: CommandContext["onJiraReadFailure"],
+  failure: IngestionFailure,
+  error: unknown,
+  response: Awaited<ReturnType<JiraReader>> | undefined,
+  signal: AbortSignal,
+  remaining: number,
+) {
+  const reason =
+    response && error instanceof SyntaxError
+      ? "malformed-response"
+      : signal.aborted && remaining <= 10_000 && failure.kind === "timeout"
+        ? "deadline"
+        : failure.kind;
+  reportJiraFailure(report, reason, response?.status ?? errorStatus(error));
+}
+
 function reportTransient(
-  report: NonNullable<CommandContext["onTransientJiraRead"]>,
+  report: CommandContext["onTransientJiraRead"],
   failure: IngestionFailure,
 ) {
   if (
@@ -119,7 +164,23 @@ function reportTransient(
     failure.kind === "rate-limited" ||
     failure.kind === "timeout"
   )
-    report(failure);
+    report?.(failure);
+}
+
+function reportJiraFailure(
+  report: CommandContext["onJiraReadFailure"],
+  reason: JiraReadFailure["reason"],
+  status?: unknown,
+) {
+  report?.({
+    reason,
+    ...(typeof status === "number" &&
+    Number.isInteger(status) &&
+    status >= 100 &&
+    status <= 599
+      ? { dependencyStatus: status }
+      : {}),
+  });
 }
 
 export function readSourceJira(context: CommandContext, path: string) {
@@ -128,6 +189,7 @@ export function readSourceJira(context: CommandContext, path: string) {
     context.principal.authorization,
     path,
     context.onTransientJiraRead,
+    context.onJiraReadFailure,
   );
 }
 
@@ -240,7 +302,14 @@ async function checkProjectAdmin(
     if (!response.ok) return false;
     const data =
       (await response.json()) as PermissionResponse<"ADMINISTER_PROJECTS">;
-    return data.permissions?.ADMINISTER_PROJECTS?.havePermission === true;
+    const allowed = data.permissions?.ADMINISTER_PROJECTS?.havePermission;
+    if (allowed === false)
+      reportJiraFailure(
+        context.onJiraReadFailure,
+        "authorization",
+        response.status,
+      );
+    return allowed === true;
   } catch {
     return false;
   }

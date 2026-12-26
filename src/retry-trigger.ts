@@ -1,4 +1,5 @@
 import type { AsyncEvent } from "@forge/events";
+import { withLogContext } from "@forge-ahead/logging";
 import { installation } from "./adapters/jira/jira";
 import {
   WEB_AND_RETRY_JIRA_BUDGET_MS,
@@ -11,9 +12,20 @@ import { consumeBugSharing } from "./exchange/bug-sharing-worker";
 import { findRegistration } from "./exchange/exchange-registry";
 import { consumeWithdrawal } from "./exchange/withdrawal";
 import { observeInvocation } from "./logging/invocation";
-import { withOperationalLogs } from "./logging/logging";
+import {
+  backgroundLog,
+  validHandoffId,
+  withOperationalLogs,
+} from "./logging/logging";
 import { retryPeerRevocation } from "./peer-connection/revocation";
 import { exchange } from "./rpc";
+
+// Forge serializes InvocationError as a plain object in its constructor.
+const requestedRetry = (value: unknown) =>
+  value &&
+  typeof value === "object" &&
+  "_retry" in value &&
+  value._retry === true;
 
 export const onRetry = (
   event: AsyncEvent,
@@ -23,19 +35,25 @@ export const onRetry = (
     observeInvocation(
       "retry",
       () =>
-        withJiraBudget(
-          () => handleRetry(event, context),
-          WEB_AND_RETRY_JIRA_BUDGET_MS,
-        ),
-      // Forge serializes InvocationError as a plain object in its constructor.
+        withJiraBudget(() => {
+          const handoffId = event.body?.["handoffId"];
+          return withLogContext(
+            validHandoffId(handoffId) ? { handoffId } : {},
+            async () => {
+              try {
+                const result = await handleRetry(event, context);
+                if (requestedRetry(result))
+                  backgroundLog("retry", "retry-requested");
+                return result;
+              } catch (error) {
+                backgroundLog("retry", "failed", { reason: "unknown" });
+                throw error;
+              }
+            },
+          );
+        }, WEB_AND_RETRY_JIRA_BUDGET_MS),
       (value: unknown) => ({
-        outcome:
-          value &&
-          typeof value === "object" &&
-          "_retry" in value &&
-          value._retry === true
-            ? "retry-requested"
-            : "success",
+        outcome: requestedRetry(value) ? "retry-requested" : "success",
       }),
     ),
   );
@@ -45,9 +63,13 @@ async function handleRetry(
   context: { installContext?: string },
 ) {
   const site = installation(context);
-  if (!site) return;
+  if (!site)
+    return backgroundLog("retry", "skipped", {
+      reason: "installation-context-unavailable",
+    });
   const body = event.body;
-  if (!body) return;
+  if (!body)
+    return backgroundLog("retry", "skipped", { reason: "invalid-work" });
   const retryCount = event.retryContext?.retryCount ?? 0;
   switch (body["kind"]) {
     case "bug-sharing-backfill":
@@ -74,7 +96,7 @@ async function retryExchange(
     typeof body["connection"] !== "string" ||
     typeof body["document"] !== "string"
   )
-    return;
+    return backgroundLog("retry", "skipped", { reason: "invalid-work" });
   if (
     body["connection"] !== "development-loopback" &&
     body["stage"] !== "delivery"
@@ -85,7 +107,8 @@ async function retryExchange(
     body["connection"],
     body["document"],
   );
-  if (!registration) return;
+  if (!registration)
+    return backgroundLog("retry", "skipped", { reason: "no-registration" });
   return exchange.consume(event, {
     installation: site,
     principal: eventPrincipal(registration.accountId),

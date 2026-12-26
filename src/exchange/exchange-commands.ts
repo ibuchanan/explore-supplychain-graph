@@ -1,6 +1,7 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
 import type { CommandContext } from "../adapters/jira/jira";
 import { publishResourceAudit } from "../logging/audit";
+import { backgroundLog } from "../logging/logging";
 import {
   advanceDestination,
   type PublicationDependencies,
@@ -411,7 +412,8 @@ export function createExchangeCommands(deps: Dependencies) {
     },
     async consume(event: RetryEvent, context: CommandContext) {
       const retry = readRetryBody(event.body);
-      if (!retry) return;
+      if (!retry)
+        return backgroundLog("retry", "skipped", { reason: "invalid-work" });
       const { connection, document, sequence, stage } = retry;
       const binding = { cloudId: context.installation.cloudId, connection };
       const available =

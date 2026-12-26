@@ -140,6 +140,54 @@ Run `npm test -- test/adapters/jira/jira-budget-integration.test.ts` to
 demonstrate the trace through the local Site Admin resolver. This does not
 verify installed Forge queue behavior.
 
+## Background diagnostics
+
+Before this extension, the stored allowlist covered publication detail and
+summary, connection setup, and Jira refresh. Delivery disposition and most
+retry-consumer decisions were never emitted; general Jira invocation summaries,
+retry invocation summaries, and adapter Graph diagnostics went only to Forge
+console. Publication summaries collapsed retry, failure, and storage outcomes
+into success/failure, and first-come capture could drop a later failure. Readback
+continues to validate the stored schema and discard invalid or expired rows.
+
+`workdown.background` records the stage, outcome, and when known an attempt,
+fixed reason, or numeric dependency HTTP status. For exchange stages,
+`acknowledged` means the remote operation reported acceptance; `succeeded`,
+`retrying`, `failed`, `disabled`, `exhausted`, and `retry-delay-unsupported`
+describe persisted stage state. `storage-conflict` and `storage-failed` mean
+that a state write was not confirmed, not that remote effects did not occur.
+Graph acknowledgement is not proof of Search visibility or Automation completion.
+`queued` means Forge acknowledged the push; `enqueue-unconfirmed` does not prove
+that no job exists. `retry-requested` means the consumer returned a native retry
+request. Neither scheduling result guarantees execution. Ordinary skipped work
+is informational; transient degradation is a warning, and terminal or unexpected
+failures are errors. Capture is still bounded to five records, 2 KiB per record
+and 10 KiB total. When full, higher-priority records replace the oldest
+lowest-priority record: errors, warnings, terminal/queued milestones, then
+routine progress. Equal priorities do not displace each other.
+
+Invocation IDs are opaque app-generated UUIDs. Exchange queue acknowledgements
+and resulting invocations share an app-minted per-job correlation UUID, separate
+from the invocation ID. Jira refresh retains its existing correlated recovery
+records. Missing or invalid job correlation does not affect execution. Neither
+ID is an authority, resource identifier, or stable work key; separate jobs and
+unsupported handoffs cannot necessarily be joined. No new resource identity,
+provider trace ID, credential fingerprint, payload, or raw exception is stored.
+Unknown causes remain unknown. Generic command-completion events, other queue
+families without a causal token, and detailed maintainer diagnostics are not
+covered by this stored trace. Console remains available as a separate fallback,
+not a substitute for missing records. The seven-day best-effort log still has
+no delivery guarantee and does not change required audit.
+
+To reproduce the exchange trace locally, run
+`npm test -- test/adapters/jira/jira-budget-integration.test.ts`.
+The Site Admin fixture sees a transient ingestion failure turn into durable
+retry intent. On one path enqueue is unconfirmed; on another the queue record
+and execution join by correlation and the second attempt succeeds. Query the
+same correlation in the existing Operational reader and open event details to
+inspect the attempt and invocation ID. This is local evidence only; it does not
+verify deployment, remote side effects, queue delivery, or Search visibility.
+
 ## Reuse question
 
 - **Keep it local** if only Workdown needs these events. This keeps policy near

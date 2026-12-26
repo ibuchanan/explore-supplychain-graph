@@ -5,6 +5,7 @@ const state = vi.hoisted(() => ({
   records: new Map<string, unknown>(),
   logRows: new Map<string, { expiresAt: string }>(),
   logStorageUnavailable: false,
+  rejectPublicationWrite: false,
   elapsed: 0,
   lookupElapsed: 0,
   lookupUnavailable: false,
@@ -96,8 +97,10 @@ vi.mock("../../../src/exchange/exchange-storage", () => ({
     compareAndSet: async (
       key: string,
       previous: number,
-      value: { updateSequenceNumber: number },
+      value: { updateSequenceNumber: number; publishedSequence?: number },
     ) => {
+      if (state.rejectPublicationWrite && value.publishedSequence)
+        throw Error("private storage diagnostic");
       const current = state.records.get(key) as
         | { updateSequenceNumber: number }
         | undefined;
@@ -205,6 +208,7 @@ beforeEach(() => {
   state.requests = 0;
   state.ingestions = 0;
   state.failNextIngestion = false;
+  state.rejectPublicationWrite = false;
   state.subjectStatus = 200;
   state.summary = "Shared subject";
   state.registrationPresent = true;
@@ -352,6 +356,114 @@ it("delivers an Exchange retry from the RPC queue to the Forge consumer", async 
   });
   expect(state.ingestions).toBe(2);
   expect(state.enqueue).toHaveBeenCalledOnce();
+  vi.advanceTimersByTime(1);
+  const { page } = await operationalLogs();
+  const queuedLog = page.events
+    .map(({ data }) => data)
+    .find(
+      (data) =>
+        "event" in data &&
+        data.event === "workdown.background" &&
+        data.stage === "ingestion" &&
+        data.outcome === "queued",
+    );
+  expect(queuedLog).toMatchObject({
+    correlationId: expect.any(String),
+    invocationId: expect.any(String),
+  });
+  if (!queuedLog || !("correlationId" in queuedLog))
+    throw Error("Missing handoff");
+  const trace = await operationalLogs(queuedLog.correlationId);
+  const completed = trace.page.events
+    .map(({ data }) => data)
+    .find(
+      (data) =>
+        "event" in data &&
+        data.event === "workdown.background" &&
+        data.stage === "ingestion" &&
+        data.outcome === "succeeded",
+    );
+  expect(completed).toMatchObject({
+    correlationId: queuedLog.correlationId,
+    attempt: 2,
+    invocationId: expect.any(String),
+  });
+  expect(completed).not.toMatchObject({
+    invocationId:
+      "invocationId" in queuedLog ? queuedLog.invocationId : undefined,
+  });
+});
+
+it.each(["authorization", "exhausted"] as const)(
+  "shows when an exchange retry stops: %s",
+  async (stop) => {
+    state.failNextIngestion = true;
+    await rpc("exchange.start");
+    const queued = state.enqueue.mock.calls[0]?.[0];
+    if (!queued) throw Error("Missing initial retry");
+    const event = {
+      queueName: "workdown-retries",
+      jobId: "job",
+      eventId: "event",
+      body: queued.body,
+    };
+    await vi.advanceTimersByTimeAsync(queued.delayInSeconds * 1_000);
+    state.sharingAllowed = stop !== "authorization";
+    state.failNextIngestion = true;
+    await onRetry(
+      stop === "exhausted"
+        ? ({ ...event, retryContext: { retryCount: 3 } } as AsyncEvent)
+        : event,
+      context,
+    );
+    vi.advanceTimersByTime(1);
+    const handoffId = queued.body["handoffId"];
+    if (typeof handoffId !== "string") throw Error("Missing handoff ID");
+    const { page } = await operationalLogs(handoffId);
+    expect(page.events.map(({ data }) => data)).toContainEqual(
+      expect.objectContaining(
+        stop === "authorization"
+          ? {
+              stage: "ingestion",
+              outcome: "failed",
+              reason: "authorization",
+            }
+          : {
+              stage: "ingestion",
+              outcome: "exhausted",
+              reason: "rate-limited",
+              attempt: 4,
+            },
+      ),
+    );
+    expect(state.ingestions).toBe(stop === "authorization" ? 1 : 2);
+  },
+);
+
+it("reads back remote acknowledgement without a confirmed publication write", async () => {
+  state.rejectPublicationWrite = true;
+  await rpc("exchange.start");
+  vi.advanceTimersByTime(1);
+  const { page } = await operationalLogs();
+  const details = page.events.map(({ data }) => data);
+  expect(details).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        stage: "ingestion",
+        outcome: "acknowledged",
+        attempt: 1,
+      }),
+      expect.objectContaining({
+        stage: "ingestion",
+        outcome: "storage-failed",
+        attempt: 1,
+      }),
+    ]),
+  );
+  expect(details).not.toContainEqual(
+    expect.objectContaining({ stage: "ingestion", outcome: "succeeded" }),
+  );
+  expect(JSON.stringify(details)).not.toContain("private storage diagnostic");
 });
 
 it("uses the 15-second product-event deadline and preserves the last Publication", async () => {
@@ -427,6 +539,40 @@ function enqueueCorrelation(logs: Awaited<ReturnType<typeof operationalLogs>>) {
   return data.correlationId;
 }
 
+it("distinguishes a durable retry decision from a rejected enqueue", async () => {
+  await rpc("exchange.start");
+  state.summary = "Updated subject";
+  state.failNextIngestion = true;
+  state.enqueue.mockRejectedValueOnce(Error("private queue error"));
+  await onJiraChange(
+    { eventType: "avi:jira:updated:issue", issue: { id: "10042" } },
+    context,
+  );
+
+  vi.advanceTimersByTime(1);
+  const { page } = await operationalLogs();
+  const details = page.events.map(({ data }) => data);
+  expect(details).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({
+        event: "workdown.background",
+        stage: "ingestion",
+        outcome: "retrying",
+        reason: "rate-limited",
+        attempt: 1,
+      }),
+      expect.objectContaining({
+        event: "workdown.background",
+        stage: "ingestion",
+        outcome: "enqueue-unconfirmed",
+      }),
+    ]),
+  );
+  expect(JSON.stringify(details)).not.toMatch(
+    /private queue error|10042|Updated subject/,
+  );
+});
+
 it("lets a Site Admin follow an acknowledged refresh enqueue to its completion", async () => {
   state.subjectStatus = 503;
   await onJiraChange(changeEvent, context);
@@ -435,15 +581,15 @@ it("lets a Site Admin follow an acknowledged refresh enqueue to its completion",
   expect(enqueued).toMatchObject({
     ok: true,
     page: {
-      events: [
-        {
-          data: {
+      events: expect.arrayContaining([
+        expect.objectContaining({
+          data: expect.objectContaining({
             event: "workdown.jira-refresh",
             outcome: "queued",
             correlationId: expect.any(String),
-          },
-        },
-      ],
+          }),
+        }),
+      ]),
     },
   });
   const correlationId = enqueueCorrelation(enqueued);
@@ -484,15 +630,15 @@ it("reports an unconfirmed enqueue without exposing the queue error", async () =
   expect(trace).toMatchObject({
     ok: true,
     page: {
-      events: [
-        {
-          data: {
+      events: expect.arrayContaining([
+        expect.objectContaining({
+          data: expect.objectContaining({
             event: "workdown.jira-refresh",
             outcome: "enqueue-unconfirmed",
             correlationId: expect.any(String),
-          },
-        },
-      ],
+          }),
+        }),
+      ]),
     },
   });
   expect(JSON.stringify(trace)).not.toContain("private queue error");

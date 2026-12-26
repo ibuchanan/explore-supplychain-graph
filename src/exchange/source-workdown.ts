@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { err, ok, type Result } from "@forge-ahead/errors";
+import { backgroundLog } from "../logging/logging";
 import { sourceDeliveryDecision } from "./delivery-decisions";
 import {
   type Binding,
@@ -150,8 +151,19 @@ async function deliverCandidate(
       acceptedSequence: outcome.receipt.value,
     };
   }
-  if (!(await saveStage(deps.store, storageKey, record, next, fence)))
+  if (outcome.kind === "accepted")
+    backgroundLog("delivery", "acknowledged", { attempt: attempts });
+  if (
+    !(await saveStage(deps.store, storageKey, record, next, fence, {
+      stage: "delivery",
+      attempt: attempts,
+    }))
+  )
     return err("delivery-unconfirmed");
+  backgroundLog("delivery", status.state, {
+    attempt: attempts,
+    ...(status.lastFailure && { reason: status.lastFailure }),
+  });
   await scheduleStage(deps, status, {
     connection: binding.connection,
     document: record.document,
@@ -232,16 +244,46 @@ export function createSourceWorkdown(
     const record = await deps.store.read(storageKey);
     if (!record || !valid(record) || record.document !== document) return;
     const status = deliveryStatus(record, sequence);
-    if (!status || isStopped(status)) return;
-    if (!authorized) {
-      await saveStage(deps.store, storageKey, record, {
-        ...record,
-        delivery: stop(status),
+    if (!status || isStopped(status)) {
+      backgroundLog("delivery", "skipped", {
+        reason: status ? "stopped" : "stale",
       });
+      return;
+    }
+    if (!authorized) {
+      await stopUnauthorizedDelivery(storageKey, record, status);
       return;
     }
     const now = deps.now?.() ?? Date.now();
     if (!isDue(status, now)) return nativeRetry(status, now);
+    return retryDelivery(storageKey, record, binding, sequence, retryCount);
+  }
+
+  async function stopUnauthorizedDelivery(
+    storageKey: string,
+    record: RetainedDocument,
+    status: Parameters<typeof stop>[0],
+  ) {
+    const stopped = await saveStage(
+      deps.store,
+      storageKey,
+      record,
+      { ...record, delivery: stop(status) },
+      undefined,
+      { stage: "delivery" },
+    );
+    backgroundLog("delivery", stopped ? "failed" : "skipped", {
+      reason: "authorization",
+    });
+  }
+
+  async function retryDelivery(
+    storageKey: string,
+    record: RetainedDocument,
+    binding: Binding,
+    sequence: number,
+    retryCount: number,
+  ) {
     await deliverCandidate(
       { ...deps, schedule: undefined },
       receive,

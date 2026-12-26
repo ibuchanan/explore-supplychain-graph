@@ -95,6 +95,27 @@ function setupData(
   };
 }
 
+function backgroundData(
+  base: Record<string, string>,
+  record: Record<string, unknown>,
+  requestId: unknown,
+) {
+  const handoff = record["handoffId"] ?? getLogContext()["handoffId"];
+  return {
+    ...base,
+    event: "workdown.background",
+    stage: record["stage"],
+    outcome: record["outcome"],
+    ...(validHandoffId(handoff) && { correlationId: handoff }),
+    ...(validHandoffId(requestId) && { invocationId: requestId }),
+    ...Object.fromEntries(
+      ["reason", "attempt", "dependencyStatus"]
+        .filter((key) => record[key] !== undefined)
+        .map((key) => [key, record[key]]),
+    ),
+  };
+}
+
 function dataFor(
   record: Record<string, unknown>,
   level: string,
@@ -111,7 +132,17 @@ function dataFor(
     level,
   };
   const requestId = getLogContext()["requestId"];
+  if (record["msg"] === "workdown.background")
+    return backgroundData(base, record, requestId);
   if (validCorrelationId(requestId)) base["correlationId"] = requestId;
+  return legacyData(base, record, requestId);
+}
+
+function legacyData(
+  base: Record<string, string>,
+  record: Record<string, unknown>,
+  requestId: unknown,
+) {
   if (record["msg"] === "workdown.jira-refresh")
     return {
       ...base,
@@ -123,6 +154,13 @@ function dataFor(
     };
   if (record["msg"] === "workdown.connection.setup")
     return setupData(base, record, requestId);
+  return legacyPublication(base, record);
+}
+
+function legacyPublication(
+  base: Record<string, string>,
+  record: Record<string, unknown>,
+) {
   if (record["msg"] === "workdown.publication") {
     if (
       publicationStages.has(String(record["stage"])) &&
@@ -183,16 +221,54 @@ function captureRecord(line: string) {
     data,
   };
   const bytes = encodedSize(event);
-  if (bytes > 2048 || state.events.length >= 5 || state.bytes + bytes > 10240)
-    return;
+  if (bytes > 2048) return;
   if (
     (data["event"] === "workdown.connection.setup" ||
-      data["event"] === "workdown.jira-refresh") &&
+      data["event"] === "workdown.jira-refresh" ||
+      data["event"] === "workdown.background") &&
     !readLogEvent("operational", event)
   )
     return;
+  bufferEvent(state, event, bytes);
+}
+
+function bufferEvent(state: BufferState, event: CapturedEvent, bytes: number) {
+  if (state.events.length >= 5 || state.bytes + bytes > 10240) {
+    const rank = capturePriority(event);
+    let index = -1;
+    let lowest = rank;
+    for (const [candidate, previous] of state.events.entries()) {
+      const previousRank = capturePriority(previous);
+      if (previousRank < lowest) {
+        index = candidate;
+        lowest = previousRank;
+      }
+    }
+    const displaced = state.events[index];
+    if (!displaced) return;
+    state.bytes -= encodedSize(displaced);
+    state.events.splice(index, 1);
+  }
   state.events.push(event);
   state.bytes += bytes;
+}
+
+function capturePriority(event: CapturedEvent) {
+  if (event.type.endsWith(".error") || event.type.endsWith(".fatal")) return 3;
+  if (event.type.endsWith(".warn")) return 2;
+  const { event: name, outcome } = event.data;
+  if (name === "workdown.jira-refresh" || name === "workdown.connection.setup")
+    return 1;
+  return name === "workdown.background" &&
+    [
+      "queued",
+      "retry-requested",
+      "succeeded",
+      "completed",
+      "disabled",
+    ].includes(String(outcome))
+    ? 1
+    : 0;
 }
 
 const destination: Destination = {
@@ -290,6 +366,49 @@ export function connectionSetupLog(
     else logger.info(fields, "workdown.connection.setup");
   } catch {
     // Operational logging must not affect Connection setup.
+  }
+}
+
+type BackgroundData = Extract<
+  StoredOperationalEvent["data"],
+  { event: "workdown.background" }
+>;
+
+export const validHandoffId = (value: unknown): value is string =>
+  typeof value === "string" &&
+  /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+    value,
+  );
+
+export function backgroundLog(
+  stage: BackgroundData["stage"],
+  outcome: BackgroundData["outcome"],
+  fields: Pick<BackgroundData, "reason" | "attempt" | "dependencyStatus"> & {
+    handoffId?: string;
+  } = {},
+) {
+  const level =
+    outcome === "storage-failed" ||
+    outcome === "failed" ||
+    outcome === "exhausted" ||
+    outcome === "retry-delay-unsupported"
+      ? "error"
+      : outcome === "retrying" ||
+          outcome === "enqueue-unconfirmed" ||
+          outcome === "storage-conflict" ||
+          outcome === "unavailable" ||
+          outcome === "unconfirmed" ||
+          fields.reason === "authorization"
+        ? "warn"
+        : "info";
+  try {
+    const { reason, attempt, dependencyStatus, handoffId } = fields;
+    logger[level](
+      { stage, outcome, reason, attempt, dependencyStatus, handoffId },
+      "workdown.background",
+    );
+  } catch {
+    // Best-effort diagnostics never affect the work.
   }
 }
 

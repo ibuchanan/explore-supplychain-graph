@@ -110,6 +110,10 @@ export function createGraphPublisher(deps: {
     },
   ) => void;
   failure?: (failure: IngestionFailure) => void;
+  diagnoseFailure?: (
+    reason: IngestionFailure["kind"] | "malformed-response",
+    dependencyStatus?: number,
+  ) => void;
 }) {
   function reject(
     outcome:
@@ -117,34 +121,36 @@ export function createGraphPublisher(deps: {
       | "source-time-unavailable"
       | "not-acknowledged",
     kind: IngestionFailure["kind"],
+    reason: IngestionFailure["kind"] | "malformed-response" = kind,
   ): false {
     deps.report?.(outcome);
     deps.failure?.({ kind });
+    deps.diagnoseFailure?.(reason);
     return false;
   }
 
-  return async (
+  async function prepareRequest(
     record: RetainedDocument,
     binding: Binding,
-  ): Promise<boolean> => {
-    try {
-      const connectionId = await deps.connectionId(binding);
-      if (!connectionId) return reject("connection-unavailable", "unavailable");
-      const metadata = parse(
-        record.workdown.slice(4, record.workdown.indexOf("\n---\n", 4)),
-      ) as {
-        title: string;
-        resource: string;
-        work_type?: string;
-        created_at?: string;
-        updated_at?: string;
-      };
-      const timestamp = metadata.updated_at ?? metadata.created_at;
-      if (!timestamp) return reject("source-time-unavailable", "validation");
-      // Plain text preserves the canonical Markdown and Frontmatter without
-      // claiming Markdown rendering or structured Frontmatter indexing.
-      const externalId = graphExternalId(binding.connection, record.document);
-      const response = await deps.setObjects({
+    connectionId: string,
+  ): Promise<{ externalId: string; request: types.SetObjectsRequest } | false> {
+    const metadata = parse(
+      record.workdown.slice(4, record.workdown.indexOf("\n---\n", 4)),
+    ) as {
+      title: string;
+      resource: string;
+      work_type?: string;
+      created_at?: string;
+      updated_at?: string;
+    };
+    const timestamp = metadata.updated_at ?? metadata.created_at;
+    if (!timestamp) return reject("source-time-unavailable", "validation");
+    // Plain text preserves the canonical Markdown and Frontmatter without
+    // claiming Markdown rendering or structured Frontmatter indexing.
+    const externalId = graphExternalId(binding.connection, record.document);
+    return {
+      externalId,
+      request: {
         connectionId,
         objects: [
           {
@@ -173,23 +179,59 @@ export function createGraphPublisher(deps: {
             },
           },
         ],
-      });
-      if (!response || typeof response !== "object")
-        return reject("not-acknowledged", "unavailable");
-      const { acknowledged, details, originalError } = readAcknowledgment(
+      },
+    };
+  }
+
+  function parseAcknowledgment(response: unknown, externalId: string) {
+    if (!response || typeof response !== "object")
+      return reject("not-acknowledged", "unavailable", "malformed-response");
+    try {
+      return readAcknowledgment(
         response as types.BulkObjectResponse,
         externalId,
       );
-      if (!acknowledged && originalError)
-        deps.failure?.(classifyFailure(originalError));
-      deps.report?.(acknowledged ? "acknowledged" : "not-acknowledged", {
-        ...details,
-        ...sdkDiagnostics(originalError),
-      });
-      return acknowledged;
     } catch (error) {
       deps.report?.("exception");
       deps.failure?.(classifyFailure(error));
+      deps.diagnoseFailure?.("malformed-response");
+      return false;
+    }
+  }
+
+  function reportAcknowledgment(response: unknown, externalId: string) {
+    const acknowledgment = parseAcknowledgment(response, externalId);
+    if (!acknowledgment) return false;
+    const { acknowledged, details, originalError } = acknowledgment;
+    const diagnostic = sdkDiagnostics(originalError);
+    if (!acknowledged) {
+      const failure = classifyFailure(originalError);
+      if (originalError) deps.failure?.(failure);
+      deps.diagnoseFailure?.(failure.kind, diagnostic.httpStatus);
+    }
+    deps.report?.(acknowledged ? "acknowledged" : "not-acknowledged", {
+      ...details,
+      ...diagnostic,
+    });
+    return acknowledged;
+  }
+
+  return async (
+    record: RetainedDocument,
+    binding: Binding,
+  ): Promise<boolean> => {
+    try {
+      const connectionId = await deps.connectionId(binding);
+      if (!connectionId) return reject("connection-unavailable", "unavailable");
+      const prepared = await prepareRequest(record, binding, connectionId);
+      if (!prepared) return false;
+      const response = await deps.setObjects(prepared.request);
+      return reportAcknowledgment(response, prepared.externalId);
+    } catch (error) {
+      deps.report?.("exception");
+      const failure = classifyFailure(error);
+      deps.failure?.(failure);
+      deps.diagnoseFailure?.(failure.kind, sdkDiagnostics(error).httpStatus);
       return false;
     }
   };

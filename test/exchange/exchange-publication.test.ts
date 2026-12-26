@@ -18,6 +18,9 @@ describe("Exchange publication", () => {
   it("reports acknowledgment storage failure without exposing errors or losing retained content", async () => {
     const store = memory();
     const outcomes: unknown[] = [];
+    const consoleError = vi
+      .spyOn(console, "error")
+      .mockImplementation(() => {});
     const commands = createExchangeCommands({
       ...defaults(),
       store: {
@@ -40,6 +43,19 @@ describe("Exchange publication", () => {
     expect(outcomes).toEqual([
       { stage: "acknowledgment-storage", outcome: "exception" },
     ]);
+    expect(
+      consoleError.mock.calls.map(([line]) => JSON.parse(line)),
+    ).toContainEqual(
+      expect.objectContaining({
+        msg: "workdown.background",
+        stage: "ingestion",
+        outcome: "storage-failed",
+        attempt: 1,
+      }),
+    );
+    expect(JSON.stringify(consoleError.mock.calls)).not.toContain(
+      "private-storage-diagnostic",
+    );
     expect(await commands.get(read, context)).toMatchObject({
       value: { workdown },
     });

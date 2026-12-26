@@ -93,6 +93,30 @@ it("caps capture at five events, drops unknown records, and isolates invocations
   expect(state.persisted).toHaveLength(5);
 });
 
+it("keeps a late failure when routine events fill capture", async () => {
+  vi.spyOn(console, "info").mockImplementation(() => {});
+  vi.spyOn(console, "error").mockImplementation(() => {});
+  const { logger, withOperationalLogs } = await import(
+    "../../src/logging/logging"
+  );
+  await withOperationalLogs(async () => {
+    for (let i = 0; i < 6; i++)
+      logger.info(
+        { stage: "ingestion", outcome: "succeeded" },
+        "workdown.publication.summary",
+      );
+    logger.error(
+      { stage: "notification", outcome: "failed" },
+      "workdown.publication.summary",
+    );
+  });
+  expect(state.persisted).toHaveLength(5);
+  expect(state.persisted.at(-1)?.event["data"]).toMatchObject({
+    stage: "notification",
+    outcome: "failed",
+  });
+});
+
 it("flushes partial failures once and returns the business result at the elapsed budget", async () => {
   vi.useFakeTimers();
   vi.spyOn(console, "info").mockImplementation(() => {});

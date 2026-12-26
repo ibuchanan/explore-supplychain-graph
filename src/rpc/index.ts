@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { createWebDispatcher, type WebOptions } from "@forge-ahead/rpc";
 import type { CommandContext } from "../adapters/jira/jira";
 import { isProjectAdmin, readSiteAdmin } from "../adapters/jira/jira";
@@ -9,7 +10,7 @@ import { rememberExchange } from "../exchange/exchange-registry";
 import { exchangeStore } from "../exchange/exchange-storage";
 import { sendPeerDelivery } from "../exchange/peer-delivery";
 import { documentConcurrencyKey, enqueueRetry } from "../exchange/retry-queue";
-import { logger } from "../logging/logging";
+import { backgroundLog, logger } from "../logging/logging";
 import { listLogs } from "../logging/logs";
 import { connectionCommands } from "../peer-connection/connection-commands";
 import {
@@ -55,10 +56,23 @@ export const exchange = createExchangeCommands({
   ingest: ingestWorkdown,
   notify: dispatchPublication,
   schedule: async (body, delayInSeconds) => {
-    await enqueueRetry(body, {
-      delayInSeconds,
-      concurrencyKey: documentConcurrencyKey(body.connection, body.document),
-    });
+    const handoffId = randomUUID();
+    try {
+      await enqueueRetry(
+        { ...body, handoffId },
+        {
+          delayInSeconds,
+          concurrencyKey: documentConcurrencyKey(
+            body.connection,
+            body.document,
+          ),
+        },
+      );
+    } catch (error) {
+      backgroundLog(body.stage, "enqueue-unconfirmed", { handoffId });
+      throw error;
+    }
+    backgroundLog(body.stage, "queued", { handoffId });
   },
   reportPublication: (stage, outcome) =>
     logger.info({ stage, outcome }, "workdown.publication"),

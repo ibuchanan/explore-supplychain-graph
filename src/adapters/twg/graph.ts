@@ -17,6 +17,7 @@ import { enqueueRetry } from "../../exchange/retry-queue";
 import { fail } from "../../exchange/retry-stage";
 import { saveStage } from "../../exchange/stage-storage";
 import { nextReplayDocument } from "../../exchange/withdrawal-inventory";
+import { backgroundLog, withOperationalLogs } from "../../logging/logging";
 import {
   activePeer,
   pageConnections,
@@ -94,24 +95,83 @@ export function createGraphConnectionHandler(deps: {
   };
 }
 async function enqueueReplay(body: ReplayJob) {
-  await enqueueRetry(
-    { kind: "graph-replay", ...body },
-    { concurrencyKey: `graph-replay:${body.cloudId}` },
-  );
+  try {
+    await enqueueRetry(
+      { kind: "graph-replay", ...body },
+      { concurrencyKey: `graph-replay:${body.cloudId}` },
+    );
+    backgroundLog("graph-replay", "queued");
+  } catch (error) {
+    backgroundLog("graph-replay", "enqueue-unconfirmed");
+    throw error;
+  }
 }
 
-export const onGraphConnectionChange = createGraphConnectionHandler({
+const handleGraphConnectionChange = createGraphConnectionHandler({
   replay: (cloudId, connector) =>
     enqueueReplay({ cloudId, connector, phase: "loopback" }),
-  get: (key) => kvs.get<string>(key),
-  set: (key, value) => kvs.set(key, value),
-  remove: (key) => kvs.delete(key),
-  report: (outcome) =>
+  get: (key) => graphConnectionStorage(() => kvs.get<string>(key)),
+  set: async (key, value) => {
+    await graphConnectionStorage(() => kvs.set(key, value));
+    backgroundLog("graph-connection", "bound");
+  },
+  remove: (key) => graphConnectionStorage(() => kvs.delete(key)),
+  report: (outcome) => {
     logger.info(
       { stage: "graph-connection", outcome },
       "workdown.graph.connection",
-    ),
+    );
+    switch (outcome) {
+      case "deleted":
+        backgroundLog("graph-connection", "completed");
+        break;
+      case "deletion-ignored":
+        backgroundLog("graph-connection", "skipped", { reason: "stale" });
+        break;
+      case "binding-conflict":
+        backgroundLog("graph-connection", "storage-conflict", {
+          reason: outcome,
+        });
+        break;
+      case "invalid-context":
+        backgroundLog("graph-connection", "skipped", {
+          reason: "installation-context-unavailable",
+        });
+        break;
+      case "invalid-request":
+        backgroundLog("graph-connection", "skipped", { reason: "validation" });
+        break;
+    }
+  },
 });
+
+export const onGraphConnectionChange: typeof handleGraphConnectionChange = (
+  request,
+  context,
+) => withOperationalLogs(() => handleGraphConnectionChange(request, context));
+
+async function graphConnectionStorage<T>(run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    backgroundLog("graph-connection", "storage-failed");
+    throw error;
+  }
+}
+
+function reportGraphBinding(
+  outcome:
+    | "bound"
+    | "binding-unavailable"
+    | "installation-mismatch"
+    | "installation-context-unavailable"
+    | "inactive-environment-or-connection",
+) {
+  logger.info({ stage: "graph-binding", outcome }, "workdown.graph.binding");
+  if (outcome === "bound") backgroundLog("graph-binding", "bound");
+  else backgroundLog("graph-binding", "unavailable", { reason: outcome });
+}
+
 const publisherDependencies: Parameters<typeof createGraphPublisher>[0] = {
   connectionId: async (binding: Binding) => {
     const runtime = getAppContext();
@@ -119,13 +179,7 @@ const publisherDependencies: Parameters<typeof createGraphPublisher>[0] = {
       binding.connection === "development-loopback" &&
       runtime.environmentType !== "DEVELOPMENT"
     ) {
-      logger.info(
-        {
-          stage: "graph-binding",
-          outcome: "inactive-environment-or-connection",
-        },
-        "workdown.graph.binding",
-      );
+      reportGraphBinding("inactive-environment-or-connection");
       return undefined;
     }
     if (
@@ -133,33 +187,32 @@ const publisherDependencies: Parameters<typeof createGraphPublisher>[0] = {
         (context) => context.cloudId === binding.cloudId,
       )
     ) {
-      logger.info(
-        {
-          stage: "graph-binding",
-          outcome: runtime.installation
-            ? "installation-mismatch"
-            : "installation-context-unavailable",
-        },
-        "workdown.graph.binding",
+      reportGraphBinding(
+        runtime.installation
+          ? "installation-mismatch"
+          : "installation-context-unavailable",
       );
       return undefined;
     }
-    const connectionId = await kvs.get<string>(connectionKey(binding.cloudId));
-    logger.info(
-      {
-        stage: "graph-binding",
-        outcome: connectionId ? "bound" : "binding-unavailable",
-      },
-      "workdown.graph.binding",
-    );
+    let connectionId: string | undefined;
+    try {
+      connectionId = await kvs.get<string>(connectionKey(binding.cloudId));
+    } catch (error) {
+      backgroundLog("graph-binding", "storage-failed");
+      throw error;
+    }
+    reportGraphBinding(connectionId ? "bound" : "binding-unavailable");
     return connectionId;
   },
   setObjects: (request) => graph.setObjects(request),
-  report: ((outcome, details) =>
+  report: (outcome, details) => {
     logger.info(
       { stage: "graph-ingestion", outcome, ...details },
       "workdown.graph.ingestion",
-    )) as NonNullable<Parameters<typeof createGraphPublisher>[0]["report"]>,
+    );
+    if (outcome === "acknowledged")
+      backgroundLog("graph-ingestion", "acknowledged");
+  },
 };
 async function checkReplayDispatch(
   binding: Binding,
@@ -227,6 +280,12 @@ export async function ingestWorkdown(
     failure: (value) => {
       failure = value;
     },
+    diagnoseFailure: (reason, dependencyStatus) =>
+      backgroundLog(
+        "graph-ingestion",
+        dispatchedConnector ? "unconfirmed" : "skipped",
+        { reason, ...(dependencyStatus !== undefined && { dependencyStatus }) },
+      ),
   })(record, binding);
   if (!accepted || !dispatchedConnector)
     return err(failure ?? { kind: "unknown" });
@@ -407,22 +466,32 @@ async function replayDocument(
       { stage: "graph-replay", outcome: status.state },
       "workdown.graph.replay",
     );
-    return nativeRetry(status, now);
+    const retry = nativeRetry(status, now);
+    backgroundLog("graph-replay", retry ? "retry-requested" : status.state, {
+      reason: status.lastFailure,
+    });
+    return retry;
   }
   const { workdown: _workdown, ...current } = record;
-  await saveStage(
-    exchangeStore,
-    key,
-    record,
-    {
-      ...current,
-      graphProjection: {
-        ...outcome.value,
-        sequence: record.updateSequenceNumber,
+  try {
+    const saved = await saveStage(
+      exchangeStore,
+      key,
+      record,
+      {
+        ...current,
+        graphProjection: {
+          ...outcome.value,
+          sequence: record.updateSequenceNumber,
+        },
       },
-    },
-    fence,
-  );
+      fence,
+    );
+    backgroundLog("graph-replay", saved ? "succeeded" : "storage-conflict");
+  } catch (error) {
+    backgroundLog("graph-replay", "storage-failed");
+    throw error;
+  }
   return undefined;
 }
 

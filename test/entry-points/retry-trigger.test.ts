@@ -71,8 +71,17 @@ it("binds native retry requests to trusted installation and retained sharing aut
   });
   state.consume.mockReturnValue(directive);
   expect(await onRetry(event, context)).toBe(directive);
-  expect(info).toHaveBeenCalledTimes(1);
-  const record = JSON.parse(String(info.mock.calls[0]?.[0]));
+  const records = info.mock.calls.map(([line]) => JSON.parse(String(line)));
+  const record = records.find(
+    ({ msg }) => msg === "workdown.retry.retry-requested",
+  );
+  expect(records).toContainEqual(
+    expect.objectContaining({
+      msg: "workdown.background",
+      stage: "retry",
+      outcome: "retry-requested",
+    }),
+  );
   expect(record).toMatchObject({
     msg: "workdown.retry.retry-requested",
     outcome: "retry-requested",
@@ -104,8 +113,15 @@ it("logs and rethrows the original consumer failure", async () => {
   const failure = new TypeError("private exception text");
   state.consume.mockRejectedValue(failure);
   await expect(onRetry(event, context)).rejects.toBe(failure);
-  expect(output).toHaveBeenCalledTimes(1);
-  const record = JSON.parse(String(output.mock.calls[0]?.[0]));
+  const records = output.mock.calls.map(([line]) => JSON.parse(String(line)));
+  const record = records.find(({ msg }) => msg === "workdown.retry.failed");
+  expect(records).toContainEqual(
+    expect.objectContaining({
+      msg: "workdown.background",
+      stage: "retry",
+      outcome: "failed",
+    }),
+  );
   expect(record).toMatchObject({
     msg: "workdown.retry.failed",
     outcome: "failure",

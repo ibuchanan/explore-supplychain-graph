@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as graphAdapter from "../../../src/adapters/twg/graph";
+import { withOperationalLogs } from "../../../src/logging/logging";
 import {
   exchangeDocumentKey,
   registrationDigest,
@@ -23,6 +24,15 @@ const forge = vi.hoisted(() => ({
   push: vi.fn(),
   query: vi.fn(),
   notify: vi.fn(),
+  persistEvent: vi.fn(),
+}));
+vi.mock("../../../src/logging/log-events", async (original) => ({
+  ...(await original<typeof import("../../../src/logging/log-events")>()),
+  runtimeIdentity: () => ({
+    installationId: "test-installation",
+    environment: "development",
+  }),
+  persistEvent: forge.persistEvent,
 }));
 vi.mock("@forge/api", async (original) => ({
   ...(await original<typeof import("@forge/api")>()),
@@ -126,6 +136,28 @@ describe("onGraphConnectionChange", () => {
           "other-connector",
         ],
       ]),
+    );
+  });
+
+  it("stores the binding even when replay enqueue is unconfirmed", async () => {
+    const queueError = new Error("private queue failure");
+    forge.push.mockRejectedValue(queueError);
+
+    await expect(onGraphConnectionChange(created, installContext)).rejects.toBe(
+      queueError,
+    );
+    expect(forge.set).toHaveBeenCalledWith(connectorKey, connector);
+    expect(
+      forge.persistEvent.mock.calls.map(([, event]) => event.data),
+    ).toEqual([
+      expect.objectContaining({ stage: "graph-connection", outcome: "bound" }),
+      expect.objectContaining({
+        stage: "graph-replay",
+        outcome: "enqueue-unconfirmed",
+      }),
+    ]);
+    expect(JSON.stringify(forge.persistEvent.mock.calls)).not.toContain(
+      queueError.message,
     );
   });
 
@@ -268,6 +300,77 @@ it("restores an acknowledged Workdown unchanged without notifying again", async 
     forge.setObjects.mock.calls[0]?.[0].objects,
   );
   expect(forge.notify).not.toHaveBeenCalled();
+});
+
+it("stores Graph rate limiting separately from the native replay retry decision", async () => {
+  givenAcknowledgedPublication();
+  const traceId = "ABCDEF0123456789ABCDEF0123456789";
+  forge.setObjects.mockResolvedValue({
+    success: false,
+    originalError: {
+      status: 429,
+      traceId,
+      headers: { "Retry-After": "15" },
+      message: "private Graph diagnostic",
+    },
+  });
+
+  const replay = await withOperationalLogs(() =>
+    graphAdapter.consumeGraphReplay(
+      {
+        cloudId,
+        connector,
+        phase: "document",
+        connection: binding.connection,
+        document: record.document,
+      },
+      cloudId,
+      0,
+    ),
+  );
+
+  expect(replay).toMatchObject({ _retry: true });
+  expect(forge.persistEvent.mock.calls).toEqual([
+    [
+      "operational",
+      expect.objectContaining({
+        data: expect.objectContaining({
+          stage: "graph-binding",
+          outcome: "bound",
+        }),
+      }),
+    ],
+    [
+      "operational",
+      expect.objectContaining({
+        data: expect.objectContaining({
+          stage: "graph-ingestion",
+          outcome: "unconfirmed",
+          reason: "rate-limited",
+          dependencyStatus: 429,
+        }),
+      }),
+    ],
+    [
+      "operational",
+      expect.objectContaining({
+        data: expect.objectContaining({
+          stage: "graph-replay",
+          outcome: "retry-requested",
+          reason: "rate-limited",
+        }),
+      }),
+    ],
+  ]);
+  const stored = JSON.stringify(forge.persistEvent.mock.calls);
+  for (const hidden of [
+    connector,
+    record.document,
+    traceId,
+    "private Graph diagnostic",
+    "Retry-After",
+  ])
+    expect(stored).not.toContain(hidden);
 });
 
 it("replays retained peer inventory, skipping stale entries and a repeated cursor", async () => {

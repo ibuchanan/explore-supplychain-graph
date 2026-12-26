@@ -2762,6 +2762,108 @@
         "maxLength": 36,
         "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"
       },
+      "BackgroundLogData": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "installationId",
+          "environment",
+          "level",
+          "event",
+          "stage",
+          "outcome"
+        ],
+        "properties": {
+          "installationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "environment": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "level": { "type": "string", "enum": ["info", "warn", "error"] },
+          "event": { "type": "string", "enum": ["workdown.background"] },
+          "stage": {
+            "type": "string",
+            "enum": [
+              "delivery",
+              "ingestion",
+              "notification",
+              "jira-change",
+              "jira-refresh",
+              "retry",
+              "graph-binding",
+              "graph-ingestion",
+              "graph-connection",
+              "graph-replay",
+              "bug-sharing",
+              "withdrawal",
+              "peer-revocation"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "succeeded",
+              "completed",
+              "processed",
+              "retrying",
+              "failed",
+              "exhausted",
+              "retry-delay-unsupported",
+              "disabled",
+              "acknowledged",
+              "unconfirmed",
+              "storage-conflict",
+              "storage-failed",
+              "queued",
+              "enqueue-unconfirmed",
+              "retry-requested",
+              "skipped",
+              "bound",
+              "unavailable"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "authorization",
+              "validation",
+              "rate-limited",
+              "unavailable",
+              "timeout",
+              "unknown",
+              "request-budget",
+              "deadline",
+              "malformed-response",
+              "no-registration",
+              "invalid-work",
+              "stopped",
+              "stale",
+              "binding-unavailable",
+              "binding-conflict",
+              "installation-mismatch",
+              "installation-context-unavailable",
+              "inactive-environment-or-connection"
+            ]
+          },
+          "attempt": { "type": "integer", "minimum": 1, "maximum": 4 },
+          "dependencyStatus": {
+            "type": "integer",
+            "minimum": 100,
+            "maximum": 599
+          },
+          "correlationId": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          },
+          "invocationId": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
+          }
+        }
+      },
       "StoredOperationalEvent": {
         "type": "object",
         "additionalProperties": false,
@@ -2795,6 +2897,7 @@
           },
           "data": {
             "oneOf": [
+              { "$ref": "#/components/schemas/BackgroundLogData" },
               {
                 "type": "object",
                 "additionalProperties": false,

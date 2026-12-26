@@ -3,6 +3,7 @@ import type { StageStatus } from "./exchange-commands";
 import { type IngestionFailure, secondsUntilDue } from "./retry-stage";
 
 export type { IngestionFailure } from "./retry-stage";
+
 type FailureKind = IngestionFailure["kind"];
 const failureKinds: readonly FailureKind[] = [
   "authorization",
@@ -99,7 +100,7 @@ export async function scheduleStage(
       Math.max(1, secondsUntilDue(status, deps.now?.() ?? Date.now())),
     );
   } catch {
-    /* Enqueue gaps are an accepted limit; status is not a queue receipt. */
+    // Persisted retry state is not a queue receipt.
   }
 }
 export function retryDirective(status: StageStatus, now: number) {
