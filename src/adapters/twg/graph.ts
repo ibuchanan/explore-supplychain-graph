@@ -236,6 +236,21 @@ async function checkReplayDispatch(
     throw { kind: "unavailable" };
 }
 
+type GraphDispatch =
+  { kind: "prepared" } | { kind: "dispatched"; connector: string };
+
+type GraphIngestionPhase =
+  GraphDispatch | { kind: "acknowledged"; connector: string };
+
+function settleDispatch(
+  phase: GraphDispatch,
+  accepted: boolean,
+): GraphIngestionPhase {
+  return phase.kind === "dispatched" && accepted
+    ? { kind: "acknowledged", connector: phase.connector }
+    : phase;
+}
+
 export async function ingestWorkdown(
   record: Parameters<ReturnType<typeof createGraphPublisher>>[0],
   binding: Binding,
@@ -245,7 +260,7 @@ export async function ingestWorkdown(
   Result<{ connector: string; receivedBugViewer?: true }, IngestionFailure>
 > {
   let failure: IngestionFailure | undefined;
-  let dispatchedConnector: string | undefined;
+  const attempt: { phase: GraphDispatch } = { phase: { kind: "prepared" } };
   let receivedBugViewer: true | undefined;
   const key = exchangeDocumentKey("destination", binding, record.document);
   const accepted = await createGraphPublisher({
@@ -274,7 +289,7 @@ export async function ingestWorkdown(
           fence,
           ...(replayConnector && { retainedRevision: record.revision }),
         });
-      dispatchedConnector = request.connectionId;
+      attempt.phase = { kind: "dispatched", connector: request.connectionId };
       return graph.setObjects(request);
     },
     failure: (value) => {
@@ -283,21 +298,21 @@ export async function ingestWorkdown(
     diagnoseFailure: (reason, dependencyStatus) =>
       backgroundLog(
         "graph-ingestion",
-        dispatchedConnector ? "unconfirmed" : "skipped",
+        attempt.phase.kind === "prepared" ? "skipped" : "unconfirmed",
         { reason, ...(dependencyStatus !== undefined && { dependencyStatus }) },
       ),
   })(record, binding);
-  if (!accepted || !dispatchedConnector)
-    return err(failure ?? { kind: "unknown" });
+  const phase = settleDispatch(attempt.phase, accepted);
+  if (phase.kind !== "acknowledged") return err(failure ?? { kind: "unknown" });
   if (fence) {
     // Keep an ambiguous journal entry conservative without retrying an upsert
     // the provider already acknowledged.
-    await recordGraphWrite(key, dispatchedConnector, {
+    await recordGraphWrite(key, phase.connector, {
       operation: "complete",
     }).catch(() => undefined);
   }
   return ok({
-    connector: dispatchedConnector,
+    connector: phase.connector,
     ...(receivedBugViewer && { receivedBugViewer }),
   });
 }

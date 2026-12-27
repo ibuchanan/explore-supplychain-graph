@@ -5,6 +5,7 @@ import * as graphAdapter from "../../../src/adapters/twg/graph";
 import { withOperationalLogs } from "../../../src/logging/logging";
 import {
   exchangeDocumentKey,
+  graphExternalId,
   registrationDigest,
 } from "../../support/exchange-keys";
 
@@ -17,6 +18,9 @@ const forge = vi.hoisted(() => ({
   delete: vi.fn(),
   setObjects: vi.fn(),
   entityGet: vi.fn(),
+  executeTransaction: vi.fn(),
+  setEntity: vi.fn(),
+  receivedUrl: vi.fn(),
   push: vi.fn(),
   query: vi.fn(),
   notify: vi.fn(),
@@ -43,10 +47,14 @@ vi.mock("@forge/kvs", async (original) => ({
     query: forge.query,
     entity: () => ({ get: forge.entityGet }),
     transact: () => ({
-      set() {
+      check() {
         return this;
       },
-      execute: async () => {},
+      set(key: string, value: unknown) {
+        forge.setEntity(key, value);
+        return this;
+      },
+      execute: async () => forge.executeTransaction(),
     }),
   },
 }));
@@ -58,6 +66,9 @@ vi.mock("@forge/events", async (original) => ({
 }));
 vi.mock("../../../src/publication/automation-webhook", () => ({
   notifyAutomation: forge.notify,
+}));
+vi.mock("../../../src/adapters/jira/received-workdown-url", () => ({
+  receivedWorkdownUrl: forge.receivedUrl,
 }));
 vi.mock("@forge/teamwork-graph", () => ({
   graph: { setObjects: forge.setObjects },
@@ -308,6 +319,40 @@ it("restores an acknowledged Workdown unchanged without notifying again", async 
     forge.setObjects.mock.calls[0]?.[0].objects,
   );
   expect(forge.notify).not.toHaveBeenCalled();
+});
+
+it("skips replay ingestion if the connector changes before dispatch", async () => {
+  givenAcknowledgedPublication();
+  forge.get
+    .mockResolvedValueOnce(connector)
+    .mockResolvedValueOnce(connector)
+    .mockResolvedValueOnce("replacement-connector");
+
+  await withOperationalLogs(() =>
+    graphAdapter.consumeGraphReplay(
+      {
+        cloudId,
+        connector,
+        phase: "document",
+        connection: binding.connection,
+        document: record.document,
+      },
+      cloudId,
+      0,
+    ),
+  );
+
+  expect(forge.setObjects).not.toHaveBeenCalled();
+  expect(forge.persistEvent).toHaveBeenCalledWith(
+    "operational",
+    expect.objectContaining({
+      data: expect.objectContaining({
+        stage: "graph-ingestion",
+        outcome: "skipped",
+        reason: "unavailable",
+      }),
+    }),
+  );
 });
 
 it("stores Graph rate limiting separately from the native replay retry decision", async () => {
@@ -564,6 +609,142 @@ describe("ingestWorkdown", () => {
     expect(forge.get).toHaveBeenCalledExactlyOnceWith(connectorKey);
     expect(forge.setObjects).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ["journal unavailable", "skipped", 0, [], false],
+    ["dispatch throws", "unconfirmed", 1, [1], false],
+    ["not acknowledged", "unconfirmed", 1, [1], false],
+    ["acknowledged", "acknowledged", 1, [1, 0], true],
+    ["completion fails", "acknowledged", 1, [1, 0], true],
+  ] as const)(
+    "settles fenced peer ingestion when %s",
+    async (scenario, logOutcome, sends, journalWrites, accepted) => {
+      const peer = { ...binding, connection: "synthetic-peer" };
+      const fence = { connection: peer.connection, revision: "peer-revision" };
+      const key = `withdrawal-item:${exchangeDocumentKey(cloudId, peer.connection, "destination", record.document)}`;
+      const inventory = { version: "initial", payload: { graph: {} } };
+      let stored: unknown = inventory;
+      forge.get.mockResolvedValue(connector);
+      forge.entityGet.mockImplementation(async (id) =>
+        id === key && scenario !== "journal unavailable" ? stored : undefined,
+      );
+      forge.executeTransaction.mockImplementation(async () => {
+        if (scenario === "completion fails" && stored !== inventory)
+          throw new Error("completion unavailable");
+        stored = forge.setEntity.mock.lastCall?.[1];
+      });
+      if (scenario === "dispatch throws") {
+        forge.setObjects.mockRejectedValue(new Error("Graph unavailable"));
+      } else {
+        forge.setObjects.mockResolvedValue({
+          success: true,
+          results: {
+            accepted: [
+              {
+                entityType: "atlassian:document",
+                entityId: {
+                  id: accepted
+                    ? graphExternalId(peer.connection, record.document)
+                    : "other-document",
+                },
+              },
+            ],
+          },
+        });
+      }
+
+      const outcome = await withOperationalLogs(() =>
+        ingestWorkdown(record, peer, fence),
+      );
+
+      expect(outcome).toEqual(
+        accepted ? ok({ connector }) : err({ kind: "unknown" }),
+      );
+      expect(forge.setObjects).toHaveBeenCalledTimes(sends);
+      expect(forge.setEntity.mock.calls).toEqual(
+        journalWrites.map((count) => [
+          key,
+          expect.objectContaining({
+            payload: { graph: { [connector]: count } },
+          }),
+        ]),
+      );
+      if (journalWrites.length) {
+        expect(stored).toMatchObject({
+          payload: {
+            graph: {
+              [connector]:
+                scenario === "completion fails" ? 1 : journalWrites.at(-1),
+            },
+          },
+        });
+      }
+      expect(forge.persistEvent).toHaveBeenCalledWith(
+        "operational",
+        expect.objectContaining({
+          data: expect.objectContaining({
+            stage: "graph-ingestion",
+            outcome: logOutcome,
+          }),
+        }),
+      );
+    },
+  );
+
+  it.each([
+    ["delivery", undefined, false, true],
+    ["legacy replay", connector, false, false],
+    ["viewer replay", connector, true, true],
+  ] as const)(
+    "records the received Bug viewer only when used during %s",
+    async (_scenario, replayConnector, previouslyUsedViewer, usesViewer) => {
+      const peer = { ...binding, connection: "synthetic-peer" };
+      const viewer = "https://destination.example.com/jira/apps/app/env";
+      const bug = {
+        ...record,
+        workdown: record.workdown.replace(
+          'work_type: "Epic"',
+          'work_type: "Bug"',
+        ),
+        ...(previouslyUsedViewer && {
+          graphProjection: {
+            connector: "old-connector",
+            sequence: 7,
+            receivedBugViewer: true as const,
+          },
+        }),
+      };
+      forge.get.mockResolvedValue(connector);
+      forge.entityGet.mockResolvedValue({ version: "7", payload: {} });
+      forge.receivedUrl.mockResolvedValue(viewer);
+      forge.setObjects.mockResolvedValue({
+        success: true,
+        results: {
+          accepted: [
+            {
+              entityType: "atlassian:document",
+              entityId: { id: graphExternalId(peer.connection, bug.document) },
+            },
+          ],
+        },
+      });
+
+      expect(
+        await ingestWorkdown(
+          bug,
+          peer,
+          { connection: peer.connection, revision: "peer-revision" },
+          replayConnector,
+        ),
+      ).toEqual(
+        ok({ connector, ...(usesViewer && { receivedBugViewer: true }) }),
+      );
+      expect(forge.setObjects.mock.lastCall?.[0].objects[0].url).toEqual(
+        usesViewer ? viewer : expect.stringContaining("/browse/"),
+      );
+      expect(forge.receivedUrl).toHaveBeenCalledTimes(usesViewer ? 1 : 0);
+    },
+  );
 
   it("returns a bounded retryable failure when Graph declines a write", async () => {
     forge.get.mockResolvedValue(connector);
