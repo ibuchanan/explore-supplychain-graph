@@ -8,8 +8,7 @@ import {
   retainedCandidate,
   retryDestination,
 } from "../publication/destination";
-import type { Commands } from "../rpc/generated/contract";
-import type { RetryStageStatus } from "../rpc/generated/extensions.js";
+import type { Commands, RetryStageStatus } from "../rpc/generated/contract";
 import {
   type Binding,
   commitRetainedSnapshot,

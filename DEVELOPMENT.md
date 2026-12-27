@@ -150,12 +150,13 @@ Edit the source of truth for the behavior you are changing:
 
 - [OpenRPC contract](src/rpc/openrpc.json): Command schemas and the internal
   JSON-RPC `publication.published` notification (`x-notifications`). Generates
-  Command types, web policy, and standalone validators under
-  `src/rpc/generated/` using `@forge-ahead/rpc/generator`. The app generates
-  `extensions.js` and its declarations separately for stored data and the
-  Publication notification, which are not Commands.
+  Command types, web policy, remediation, and standalone validators under
+  `src/rpc/generated/`. The same validator module contains the notification
+  validator and the selected component guards for retained data and logs.
 - [Workdown Frontmatter schema](src/workdown/workdown-frontmatter.schema.json):
-  Generates the `Frontmatter` type and validator under `src/generated/`.
+  Generates the `Frontmatter` type and standalone guard under `src/generated/`.
+
+Both use `@forge-ahead/rpc/generator`.
 
 Regenerate and check drift; do not hand-edit the outputs:
 
@@ -164,7 +165,8 @@ npm run contract:generate
 npm run lint:check:contract
 ```
 
-The drift check is included in linting. Runtime validators are distinct from
+The drift check is included in linting. The generator reports all missing or
+changed artifacts without rewriting them. Runtime validators are distinct from
 OpenRPC lint and the meta-schema checks in the local contract tests.
 
 The generated `webPolicy` holds only each web Command's `execution` and
@@ -176,13 +178,13 @@ package that names itself `forge-ahead-rpc`. When following the library's
 README, translate its imports; for example, `forge-ahead-rpc/testing` becomes
 `@forge-ahead/rpc/testing`.
 
-Contract generation minifies the standalone validator JavaScript without
-changing the schemas. The local build copies that JavaScript unchanged;
-TypeScript uses the generated declarations, and the Forge bundler reads the
-standalone modules from source. After refreshing `@forge-ahead/rpc`, regenerate
-the contract and run `npm run size:check`: generator changes can affect the
-local size budget. The check sums the Brotli-compressed sizes of the emitted
-JavaScript files; it does not measure Forge's deployment bundle.
+The library emits standalone validator JavaScript without minification. The
+local build copies it unchanged; TypeScript uses the generated declarations,
+and the Forge bundler reads the standalone modules from source. After
+refreshing `@forge-ahead/rpc`, regenerate the contract and run
+`npm run size:check`: generator changes can affect the local size budget. The
+check sums the Brotli-compressed sizes of the emitted JavaScript files; it does
+not measure Forge's deployment bundle.
 
 ### Build the bundled documentation
 

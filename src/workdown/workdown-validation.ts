@@ -84,6 +84,7 @@ function matchesSource(
 function sourcesMatch(data: Frontmatter): boolean {
   const [primary, ...sources] = data.sources;
   if (
+    !primary ||
     !matchesSource(data, primary) ||
     primary.last_modified !== data.updated_at
   )

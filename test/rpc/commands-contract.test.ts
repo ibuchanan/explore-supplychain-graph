@@ -1,9 +1,9 @@
 import { execFileSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { validateRetryStageStatus } from "../../src/rpc/generated/extensions.js";
 import {
   inputValidators,
   outputValidators,
+  validateRetryStageStatus,
 } from "../../src/rpc/generated/validators.js";
 import { webPolicy } from "../../src/rpc/generated/web-policy";
 import commands from "../../src/rpc/openrpc.json";
@@ -36,7 +36,12 @@ describe("application Command contract", () => {
           "--input-type=module",
           "-e",
           `import assert from 'node:assert/strict';
-           import { outputValidators } from './src/rpc/generated/validators.js';
+           import { validateFrontmatter } from './src/generated/frontmatter.js';
+           import { outputValidators, validateDocumentId } from './src/rpc/generated/validators.js';
+           const document = '😀'.repeat(1024);
+           assert.equal(validateDocumentId(document), true);
+           assert.equal(validateDocumentId(document + 'x'), false);
+           assert.equal(validateFrontmatter({}), false);
            const result = { connection: 'development-loopback', loopback: true,
              document: '😀', updateSequenceNumber: 1, workdown: '😀' };
            assert.equal(outputValidators['document.get'](result), true);

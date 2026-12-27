@@ -60,8 +60,7 @@ function document({
 it("validates parsed frontmatter and guarantees a primary source", () => {
   const data: unknown = parse(document().split("---\n")[1] ?? "");
   if (!validateFrontmatter(data)) throw Error("Expected valid frontmatter");
-  const primaryId: string = data.sources[0].id;
-  expect(primaryId).toBe(source.id);
+  expect(data.sources[0]?.id).toBe(source.id);
   expect(validateFrontmatter({ ...data, sources: [] })).toBe(false);
 });
 

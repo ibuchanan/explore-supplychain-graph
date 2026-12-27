@@ -68,7 +68,6 @@
     "@forge/react": "^12.6",
     "@forge/resolver": "^2.0",
     "@forge/teamwork-graph": "^5.5",
-    "ajv": "^8.20",
     "react": "^18.3",
     "react-dom": "^18.3",
     "yaml": "^2.9"
@@ -88,6 +87,7 @@
     "@types/react-dom": "^18.3",
     "@vitest/coverage-v8": "^5.1",
     "agent-skills-toolkit": "github:ibuchanan/agent-skills-toolkit",
+    "ajv": "^8.20",
     "cspell": "^10.7",
     "fallow": "^4.0",
     "fast-check": "^5.0",
@@ -98,7 +98,6 @@
     "markdown-it": "^15.2",
     "markdownlint-cli2": "^0.25",
     "npm-run-all2": "^9.1",
-    "rolldown": "^1.6.0",
     "size-limit": "^14.3",
     "skill-wrangler": "github:ibuchanan/ranch-hand-skill-wrangler.git",
     "typescript": "^5.9",
