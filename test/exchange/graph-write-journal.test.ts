@@ -155,14 +155,18 @@ it("does not settle withdrawal while a graph write remains unresolved", async ()
   seedGraph(0);
   await recordGraphWrite("graph-record", "connector", beginWrite);
   const remove = vi.fn(async () => ok(undefined));
-  const checkpoint = { cursor: graphCursor };
+  const position = {
+    kind: "at-item",
+    cursor: graphCursor,
+    connectorIndex: 0,
+  } as const;
   const pending = await nextWithdrawalTarget(
     graphConnection,
     "twg",
-    checkpoint,
+    position,
     remove,
   );
-  expect(await pending._unsafeUnwrap()?.clean()).toEqual({
+  expect(await (pending.kind === "target" && pending.clean())).toEqual({
     outcome: { error: { kind: "unknown" } },
     didWork: true,
   });
@@ -170,10 +174,10 @@ it("does not settle withdrawal while a graph write remains unresolved", async ()
   const settled = await nextWithdrawalTarget(
     graphConnection,
     "twg",
-    checkpoint,
+    position,
     remove,
   );
-  expect(await settled._unsafeUnwrap()?.clean()).toEqual({
+  expect(await (settled.kind === "target" && settled.clean())).toEqual({
     outcome: { value: undefined },
     didWork: true,
   });

@@ -13,7 +13,10 @@ import { enqueueRetry } from "./retry-queue";
 import { nextWithdrawalTarget } from "./withdrawal-inventory";
 import {
   hasQueuedWithdrawalWork,
+  readWithdrawalCoverage,
+  readWithdrawalPosition,
   type StageStep,
+  type WithdrawalPosition,
   withdrawalStageOutcome,
 } from "./withdrawal-stage";
 
@@ -39,25 +42,27 @@ type Checkpoint = NonNullable<Progress[Stage]>;
 async function stageStep(
   connection: string,
   stage: Stage,
-  checkpoint: Checkpoint,
+  position: WithdrawalPosition,
 ): Promise<StageStep> {
   const target = await nextWithdrawalTarget(
     connection,
     stage,
-    checkpoint,
+    position,
     removeWorkdownObject,
   );
-  if ("error" in target) return { didWork: false, failure: target.error };
-  if (!target.value)
-    return { position: { cursor: null, connectorIndex: 0 }, didWork: false };
-  const position = target.value.next;
+  const { resolved } = target;
+  if (target.kind === "failed")
+    return { resolved, didWork: false, failure: target.failure };
+  if (target.kind === "exhausted")
+    return { resolved, next: target.resolved, didWork: false };
+  const { next } = target;
   try {
-    const { outcome, didWork } = await target.value.clean();
+    const { outcome, didWork } = await target.clean();
     return "error" in outcome
-      ? { position, didWork, failure: outcome.error }
-      : { position, didWork };
+      ? { resolved, next, didWork, failure: outcome.error }
+      : { resolved, next, didWork };
   } catch (error) {
-    return { position, didWork: false, failure: classifyFailure(error) };
+    return { resolved, next, didWork: false, failure: classifyFailure(error) };
   }
 }
 
@@ -68,14 +73,9 @@ async function cleanStage(
   tracked: boolean | undefined,
 ) {
   const next = { attempts: 0, ...checkpoint };
-  const step = await stageStep(connection, stage, next).catch(
-    (error: unknown): StageStep => ({
-      didWork: false,
-      failure: classifyFailure(error),
-    }),
-  );
+  const step = await stageStep(connection, stage, readWithdrawalPosition(next));
   return withdrawalStageOutcome(next, step, {
-    tracked,
+    coverage: readWithdrawalCoverage(tracked),
     now: Date.now(),
     random: Math.random(),
   });

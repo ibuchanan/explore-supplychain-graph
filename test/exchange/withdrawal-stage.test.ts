@@ -2,24 +2,33 @@ import { describe, expect, it } from "vitest";
 import { withdrawalStageOutcome } from "../../src/exchange/withdrawal-stage";
 
 // Expected outcomes come from docs/reference/exchange-lifecycle.md#withdrawal
-// and the retry policy in docs/reference/limits.md, not from the
-// implementation.
+// and the retry policy in docs/reference/limits.md, not from the implementation.
 const now = Date.parse("2026-12-24T12:00:00.000Z");
-const clock = { now, random: 0.5 };
+const tracked = { now, random: 0.5, coverage: "tracked" } as const;
+const unknown = { ...tracked, coverage: "unknown" } as const;
+const exhausted = { kind: "exhausted" } as const;
 const done = { cursor: null, connectorIndex: 0 };
+const current = { kind: "at-item", cursor: "c1", connectorIndex: 0 } as const;
+const following = { kind: "at-item", cursor: "c2", connectorIndex: 0 } as const;
+const storedCurrent = { cursor: "c1", connectorIndex: 0 };
 const settled = (state: string) => ({
   state,
   lastFailure: null,
   nextAttemptAt: null,
 });
+const authorization = {
+  state: "failed",
+  lastFailure: "authorization",
+  nextAttemptAt: null,
+} as const;
 
 describe("withdrawalStageOutcome after a clean step", () => {
   it("is not-required when a complete inventory had no targets", () => {
     expect(
       withdrawalStageOutcome(
         { attempts: 0 },
-        { position: done, didWork: false },
-        { tracked: true, ...clock },
+        { resolved: exhausted, next: exhausted, didWork: false },
+        tracked,
       ),
     ).toEqual({
       checkpoint: { attempts: 0, ...done },
@@ -30,9 +39,9 @@ describe("withdrawalStageOutcome after a clean step", () => {
   it("succeeds once a complete inventory had targets removed", () => {
     expect(
       withdrawalStageOutcome(
-        { attempts: 0, didWork: true, cursor: "c1", connectorIndex: 1 },
-        { position: done, didWork: false },
-        { tracked: true, ...clock },
+        { attempts: 0, didWork: true, ...storedCurrent },
+        { resolved: current, next: exhausted, didWork: false },
+        tracked,
       ).status,
     ).toEqual(settled("succeeded"));
   });
@@ -40,9 +49,9 @@ describe("withdrawalStageOutcome after a clean step", () => {
   it("is unknown when the inventory predates tracking, even after work", () => {
     expect(
       withdrawalStageOutcome(
-        { attempts: 0 },
-        { position: done, didWork: true },
-        { tracked: undefined, ...clock },
+        { attempts: 0, ...storedCurrent },
+        { resolved: current, next: exhausted, didWork: true },
+        unknown,
       ).status,
     ).toEqual(settled("unknown"));
   });
@@ -50,9 +59,13 @@ describe("withdrawalStageOutcome after a clean step", () => {
   it("stays pending and resets attempts while targets remain", () => {
     expect(
       withdrawalStageOutcome(
-        { attempts: 2, cursor: "c1", connectorIndex: 0 },
-        { position: { cursor: "c2", connectorIndex: 1 }, didWork: true },
-        { tracked: true, ...clock },
+        { attempts: 2, ...storedCurrent },
+        {
+          resolved: current,
+          next: { ...following, connectorIndex: 1 },
+          didWork: true,
+        },
+        tracked,
       ),
     ).toEqual({
       checkpoint: {
@@ -65,42 +78,32 @@ describe("withdrawalStageOutcome after a clean step", () => {
     });
   });
 
-  it("reports a kept terminal failure once the inventory is exhausted", () => {
-    const failure = {
-      state: "failed",
-      lastFailure: "authorization",
-      nextAttemptAt: null,
-    } as const;
+  it("reports a kept terminal failure before unknown coverage once exhausted", () => {
     expect(
       withdrawalStageOutcome(
-        { attempts: 0, didWork: true, failure },
-        { position: done, didWork: false },
-        { tracked: true, ...clock },
+        { attempts: 0, didWork: true, failure: authorization },
+        { resolved: exhausted, next: exhausted, didWork: false },
+        unknown,
       ).status,
-    ).toEqual(failure);
+    ).toEqual(authorization);
   });
 });
 
 describe("withdrawalStageOutcome after a failed step", () => {
-  const authorization = {
-    state: "failed",
-    lastFailure: "authorization",
-    nextAttemptAt: null,
-  } as const;
-
   it("retries a transient failure without advancing the checkpoint", () => {
     expect(
       withdrawalStageOutcome(
-        { attempts: 0, cursor: "c1", connectorIndex: 0 },
+        { attempts: 0, ...storedCurrent },
         {
-          position: { cursor: "c2", connectorIndex: 0 },
+          resolved: current,
+          next: following,
           didWork: false,
           failure: { kind: "unavailable" },
         },
-        { tracked: true, ...clock },
+        tracked,
       ),
     ).toEqual({
-      checkpoint: { attempts: 1, cursor: "c1", connectorIndex: 0 },
+      checkpoint: { attempts: 1, ...storedCurrent },
       status: {
         state: "retrying",
         lastFailure: "unavailable",
@@ -112,13 +115,14 @@ describe("withdrawalStageOutcome after a failed step", () => {
   it("exhausts on the fourth attempt and keeps it for the end", () => {
     expect(
       withdrawalStageOutcome(
-        { attempts: 3, cursor: "c1", connectorIndex: 0 },
+        { attempts: 3, ...storedCurrent },
         {
-          position: { cursor: "c2", connectorIndex: 0 },
+          resolved: current,
+          next: following,
           didWork: false,
           failure: { kind: "timeout" },
         },
-        { tracked: true, ...clock },
+        tracked,
       ),
     ).toEqual({
       checkpoint: {
@@ -135,16 +139,17 @@ describe("withdrawalStageOutcome after a failed step", () => {
     });
   });
 
-  it("keeps a stopped target's failure and moves on to other targets", () => {
+  it("keeps a stopped target's failure after advancing past the last target", () => {
     expect(
       withdrawalStageOutcome(
-        { attempts: 0, cursor: "c1", connectorIndex: 0 },
+        { attempts: 0, ...storedCurrent },
         {
-          position: done,
+          resolved: current,
+          next: exhausted,
           didWork: true,
           failure: { kind: "authorization" },
         },
-        { tracked: true, ...clock },
+        tracked,
       ),
     ).toEqual({
       checkpoint: {
@@ -161,9 +166,14 @@ describe("withdrawalStageOutcome after a failed step", () => {
     const first = { ...authorization, lastFailure: "validation" } as const;
     expect(
       withdrawalStageOutcome(
-        { attempts: 0, failure: first },
-        { position: done, didWork: false, failure: { kind: "authorization" } },
-        { tracked: true, ...clock },
+        { attempts: 0, ...storedCurrent, failure: first },
+        {
+          resolved: current,
+          next: exhausted,
+          didWork: false,
+          failure: { kind: "authorization" },
+        },
+        tracked,
       ).status,
     ).toEqual(first);
   });
@@ -171,15 +181,14 @@ describe("withdrawalStageOutcome after a failed step", () => {
   it("reports the failure when the inventory itself could not be read", () => {
     expect(
       withdrawalStageOutcome(
-        { attempts: 0, cursor: "c1", connectorIndex: 0 },
-        { didWork: false, failure: { kind: "validation" } },
-        { tracked: true, ...clock },
+        { attempts: 0, ...storedCurrent },
+        { resolved: current, didWork: false, failure: { kind: "validation" } },
+        tracked,
       ),
     ).toEqual({
       checkpoint: {
         attempts: 1,
-        cursor: "c1",
-        connectorIndex: 0,
+        ...storedCurrent,
         failure: { ...authorization, lastFailure: "validation" },
       },
       status: { ...authorization, lastFailure: "validation" },

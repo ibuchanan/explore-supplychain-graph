@@ -4,7 +4,12 @@ import { graphExternalId } from "../publication/publication";
 import { baseKey, entity, entityName, type Stored } from "./exchange-entity";
 import { retainedMetadata } from "./retained-metadata";
 import { type Binding, exchangeDocumentKey } from "./retained-state";
-import type { IngestionFailure } from "./retry";
+import { classifyFailure, type IngestionFailure } from "./retry";
+import {
+  type ResolvedWithdrawalPosition,
+  type WithdrawalPosition,
+  withdrawalPositionAt,
+} from "./withdrawal-stage";
 
 export type InventoryItem = {
   next: string | null;
@@ -44,62 +49,81 @@ async function removeRetainedDestination(base: string) {
   await transaction.execute();
 }
 
-type WithdrawalPosition = { cursor: string | null; connectorIndex: number };
-type WithdrawalTarget = {
-  next: WithdrawalPosition;
-  clean(): Promise<{
-    outcome: Result<void, IngestionFailure>;
-    didWork: boolean;
-  }>;
-};
+type AtItem = Extract<WithdrawalPosition, { kind: "at-item" }>;
+type WithdrawalLookup =
+  | {
+      kind: "exhausted";
+      resolved: Extract<WithdrawalPosition, { kind: "exhausted" }>;
+    }
+  | { kind: "failed"; resolved: WithdrawalPosition; failure: IngestionFailure }
+  | {
+      kind: "target";
+      resolved: AtItem;
+      next: ResolvedWithdrawalPosition;
+      clean(): Promise<{
+        outcome: Result<void, IngestionFailure>;
+        didWork: boolean;
+      }>;
+    };
 
-// A checkpoint starts at the inventory head only once. Keep the resolved cursor
-// even if reading or cleaning the target fails and the worker must retry.
+// Return the resolved head even when the item cannot be read, so a retry
+// never goes back to the head once it has been resolved.
 export async function nextWithdrawalTarget(
   connection: string,
   stage: "storage" | "twg",
-  checkpoint: { cursor?: string | null; connectorIndex?: number },
+  position: Readonly<WithdrawalPosition>,
   removeObject: (
     connector: string,
     externalId: string,
   ) => Promise<Result<void, IngestionFailure>>,
-): Promise<Result<WithdrawalTarget | null, IngestionFailure>> {
-  if (checkpoint.cursor === undefined)
-    checkpoint.cursor = await withdrawalHead(connection);
-  const cursor = checkpoint.cursor;
-  if (cursor === null) return ok(null);
-  const item = await withdrawalItem(cursor);
-  if (!item) return err({ kind: "unknown" });
-  const next = { cursor: item.next, connectorIndex: 0 };
-  if (stage === "storage")
-    return ok({
-      next,
-      async clean() {
-        await removeRetainedDestination(cursor);
-        return { outcome: ok(undefined), didWork: true };
-      },
-    });
-
-  const targets = Object.entries(item.graph ?? {}).sort(([a], [b]) =>
-    a.localeCompare(b),
-  );
-  const index = checkpoint.connectorIndex ?? 0;
-  const target = targets[index];
-  return ok({
-    next:
-      targets.length > index + 1 ? { cursor, connectorIndex: index + 1 } : next,
-    async clean() {
-      if (!target) return { outcome: ok(undefined), didWork: false };
-      const [connector, unresolved] = target;
-      const deletion = await removeObject(connector, item.externalId);
-      if ("error" in deletion) return { outcome: deletion, didWork: false };
-      // An acknowledged delete cannot settle an unresolved ingestion write.
+): Promise<WithdrawalLookup> {
+  let resolved = position;
+  try {
+    if (resolved.kind === "not-started")
+      resolved = withdrawalPositionAt(await withdrawalHead(connection));
+    if (resolved.kind === "exhausted") return { kind: "exhausted", resolved };
+    const { cursor, connectorIndex } = resolved;
+    const item = await withdrawalItem(cursor);
+    if (!item)
+      return { kind: "failed", resolved, failure: { kind: "unknown" } };
+    const next = withdrawalPositionAt(item.next);
+    if (stage === "storage")
       return {
-        outcome: unresolved > 0 ? err({ kind: "unknown" }) : deletion,
-        didWork: true,
+        kind: "target",
+        resolved,
+        next,
+        async clean() {
+          await removeRetainedDestination(cursor);
+          return { outcome: ok(undefined), didWork: true };
+        },
       };
-    },
-  });
+
+    const targets = Object.entries(item.graph ?? {}).sort(([a], [b]) =>
+      a.localeCompare(b),
+    );
+    const target = targets[connectorIndex];
+    return {
+      kind: "target",
+      resolved,
+      next:
+        targets.length > connectorIndex + 1
+          ? withdrawalPositionAt(cursor, connectorIndex + 1)
+          : next,
+      async clean() {
+        if (!target) return { outcome: ok(undefined), didWork: false };
+        const [connector, unresolved] = target;
+        const deletion = await removeObject(connector, item.externalId);
+        if ("error" in deletion) return { outcome: deletion, didWork: false };
+        // An acknowledged delete cannot settle an unresolved ingestion write.
+        return {
+          outcome: unresolved > 0 ? err({ kind: "unknown" }) : deletion,
+          didWork: true,
+        };
+      },
+    };
+  } catch (error) {
+    return { kind: "failed", resolved, failure: classifyFailure(error) };
+  }
 }
 
 export async function addToWithdrawalInventory(
