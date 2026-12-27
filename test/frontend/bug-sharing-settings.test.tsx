@@ -126,22 +126,41 @@ it("lets the admin turn off an unavailable saved Connector", async () => {
     target: { value: "off" },
   });
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  expect(screen.getByText(/No outgoing Connectors are ready/)).toBeTruthy();
   expect(await screen.findByText("Saved setting: Off")).toBeTruthy();
+  expect(
+    screen.queryByText(/saved Connector is no longer available/),
+  ).toBeNull();
+  expect(screen.getByText(/No outgoing Connectors are ready/)).toBeTruthy();
   expect(invoke).toHaveBeenLastCalledWith("bugSharing.set", {
     connectionId: null,
   });
 });
 
 it("selects a Connector without writing until Save, then says the settings were saved", async () => {
-  invoke
-    .mockResolvedValueOnce(loaded)
-    .mockResolvedValueOnce({ ok: true, result: { projectId, connectionId } });
+  let resolveSave: (response: unknown) => void = () => {};
+  const pendingSave = new Promise((resolve) => {
+    resolveSave = resolve;
+  });
+  invoke.mockResolvedValueOnce(loaded).mockReturnValueOnce(pendingSave);
   render(<BugSharingSettings />);
-  const select = await screen.findByLabelText("Connector");
+  const select = await screen.findByLabelText<HTMLSelectElement>("Connector");
+  const button = screen.getByRole<HTMLButtonElement>("button", {
+    name: "Save",
+  });
+  expect(button.disabled).toBe(true);
   expect(screen.getByText(/including existing Bugs/)).toBeTruthy();
+  expect(screen.queryByText(/No outgoing Connectors are ready/)).toBeNull();
   fireEvent.change(select, { target: { value: connectionId } });
+  expect(button.disabled).toBe(false);
   expect(invoke).toHaveBeenCalledTimes(1);
-  fireEvent.click(screen.getByRole("button", { name: "Save" }));
+  fireEvent.click(button);
+  expect(screen.getByRole("button", { name: "Saving…" })).toBe(button);
+  expect(button.disabled).toBe(true);
+  expect(select.disabled).toBe(true);
+  fireEvent.click(button);
+  expect(invoke).toHaveBeenCalledTimes(2);
+  resolveSave({ ok: true, result: { projectId, connectionId } });
   await waitFor(() =>
     expect(invoke).toHaveBeenLastCalledWith("bugSharing.set", { connectionId }),
   );

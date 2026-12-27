@@ -6,16 +6,28 @@ import ForgeReconciler, {
   Stack,
   Text,
 } from "@forge/react";
-import { useEffect, useState } from "react";
+import { useEffect, useReducer } from "react";
 import type { Commands } from "../rpc/generated/contract";
 import { invoke } from "./bridge";
+import {
+  bugSharingViewReducer,
+  canSaveBugSharing,
+  type BugSharingSettingsResult as Settings,
+} from "./bug-sharing-settings-state";
+import type { Result } from "./connection-workflow";
 
-type Settings = Commands["bugSharing.get"]["result"];
 type Saved = Commands["bugSharing.set"]["result"];
-type Result<T> = { ok: true; result: T } | { ok: false; code: number };
-type Page =
-  | { kind: "loading" | "denied" | "error" }
-  | { kind: "ready"; settings: Settings; selected: string | null };
+
+async function callSettings<T>(
+  call: () => ReturnType<typeof invoke<Result<T>>>,
+): Promise<Result<T> | undefined> {
+  try {
+    const response = await call();
+    return response && "ok" in response ? response : undefined;
+  } catch {
+    return undefined;
+  }
+}
 const off = { value: "off", label: "Off" };
 const label = ({
   connectionId,
@@ -24,36 +36,33 @@ const label = ({
   `${destinationCloudId} · Connector ${connectionId}`;
 
 export function BugSharingSettings() {
-  const [page, setPage] = useState<Page>({ kind: "loading" });
-  const [saving, setSaving] = useState(false);
-  const [feedback, setFeedback] = useState<"saved" | "failed" | null>(null);
+  const [page, dispatch] = useReducer(bugSharingViewReducer, {
+    kind: "loading",
+  });
+  const saving = page.kind === "ready" && page.save === "saving";
+  const pendingConnector = saving ? page.selected : undefined;
 
   useEffect(() => {
     if (page.kind !== "loading") return;
     let mounted = true;
-    void invoke<Result<Settings>>("bugSharing.get").then(
-      (result) => {
-        if (!mounted) return;
-        if (!result || !("ok" in result)) {
-          setPage({ kind: "error" });
-          return;
-        }
-        if (result.ok)
-          setPage({
-            kind: "ready",
-            settings: result.result,
-            selected: result.result.connectionId,
-          });
-        else setPage({ kind: result.code === -32001 ? "denied" : "error" });
-      },
-      () => {
-        if (mounted) setPage({ kind: "error" });
+    void callSettings(() => invoke<Result<Settings>>("bugSharing.get")).then(
+      (response) => {
+        if (mounted) dispatch({ type: "loaded", response });
       },
     );
     return () => {
       mounted = false;
     };
   }, [page.kind]);
+
+  useEffect(() => {
+    if (pendingConnector === undefined) return;
+    void callSettings(() =>
+      invoke<Result<Saved>>("bugSharing.set", {
+        connectionId: pendingConnector,
+      }),
+    ).then((response) => dispatch({ type: "saved", response }));
+  }, [pendingConnector]);
 
   if (page.kind === "loading")
     return <Text>Loading Bug sharing settings…</Text>;
@@ -71,7 +80,7 @@ export function BugSharingSettings() {
         <SectionMessage appearance="error">
           <Text>Bug sharing settings couldn’t be loaded.</Text>
         </SectionMessage>
-        <Button onClick={() => setPage({ kind: "loading" })}>Retry</Button>
+        <Button onClick={() => dispatch({ type: "retry" })}>Retry</Button>
       </Stack>
     );
 
@@ -91,33 +100,6 @@ export function BugSharingSettings() {
   const selectedOption = options.find(
     ({ value }) => value === (selected ?? off.value),
   ) ?? { value: selected ?? off.value, label: "Unavailable Connector" };
-
-  async function save() {
-    if (saving || selected === settings.connectionId) return;
-    setSaving(true);
-    setFeedback(null);
-    try {
-      const response = await invoke<Result<Saved>>("bugSharing.set", {
-        connectionId: selected,
-      });
-      if (!response || !("ok" in response)) {
-        setFeedback("failed");
-      } else if (response.ok) {
-        const connectionId = response.result.connectionId;
-        setPage({
-          kind: "ready",
-          settings: { ...settings, connectionId },
-          selected: connectionId,
-        });
-        setFeedback("saved");
-      } else if (response.code === -32001) setPage({ kind: "denied" });
-      else setFeedback("failed");
-    } catch {
-      setFeedback("failed");
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return (
     <Stack space="space.150">
@@ -161,28 +143,26 @@ export function BugSharingSettings() {
           isDisabled={saving}
           onChange={(option) => {
             if (!option) return;
-            setPage({
-              kind: "ready",
-              settings,
-              selected: option.value === off.value ? null : option.value,
+            dispatch({
+              type: "selected",
+              connectionId: option.value === off.value ? null : option.value,
             });
-            setFeedback(null);
           }}
         />
       </Stack>
       <Button
         appearance="primary"
-        isDisabled={saving || selected === settings.connectionId}
-        onClick={save}
+        isDisabled={!canSaveBugSharing(page)}
+        onClick={() => dispatch({ type: "save" })}
       >
         {saving ? "Saving…" : "Save"}
       </Button>
-      {feedback === "saved" && (
+      {page.save === "saved" && (
         <SectionMessage appearance="success">
           <Text>Bug sharing settings saved.</Text>
         </SectionMessage>
       )}
-      {feedback === "failed" && (
+      {page.save === "failed" && (
         <SectionMessage appearance="error">
           <Text>
             Bug sharing settings couldn’t be saved. Try again or reopen the page
