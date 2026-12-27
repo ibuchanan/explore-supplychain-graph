@@ -3,7 +3,14 @@ import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import { validateWorkdown } from "../../src/workdown/workdown-validation";
-import { call, child, cloudId, epic, failure } from "./workdown-export-harness";
+import {
+  call,
+  callResult,
+  child,
+  cloudId,
+  epic,
+  failure,
+} from "./workdown-export-harness";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -102,7 +109,7 @@ describe("workdown.export", () => {
 
   async function refusePages(pages: unknown[][]) {
     const tokens: (string | null)[] = [];
-    const refused = await failure(call(routePages(pages, tokens)));
+    const refused = await failure(callResult(routePages(pages, tokens)));
     return { refused, tokens };
   }
 
@@ -229,7 +236,7 @@ describe("workdown.export", () => {
     async function expectFailedPage(validPages: number, fail: () => Response) {
       const tokens: (string | null)[] = [];
       const refused = await failure(
-        call({
+        callResult({
           route: (url) => {
             if (!url.pathname.endsWith("/search/jql")) return undefined;
             const index = tokens.length;
@@ -402,7 +409,7 @@ describe("workdown.export", () => {
     "fails closed on an indeterminate or invalid child (case %#)",
     async (fields) => {
       const refused = await failure(
-        call({
+        callResult({
           route: (url) =>
             url.pathname.endsWith("/search/jql")
               ? Response.json({
@@ -425,7 +432,7 @@ describe("workdown.export", () => {
     "rejects duplicate, primary-equal or invalid child identities (case %#)",
     async (...issues) => {
       const refused = await failure(
-        call({
+        callResult({
           route: (url) =>
             url.pathname.endsWith("/search/jql")
               ? Response.json({ isLast: true, issues })
@@ -482,7 +489,7 @@ describe("workdown.export", () => {
   it("rejects an invalid page envelope before processing an overflowing row", async () => {
     const tokens: (string | null)[] = [];
     const refused = await failure(
-      call({
+      callResult({
         route: (url) => {
           if (!url.pathname.endsWith("/search/jql")) return undefined;
           tokens.push(url.searchParams.get("nextPageToken"));

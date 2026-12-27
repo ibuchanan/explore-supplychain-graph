@@ -92,7 +92,13 @@ it("runs the Command with the Forge project ID and audits the verified account",
 });
 
 it("returns only the Command error code for a failed settings update", async () => {
-  invoke.mockResolvedValue(err({ code: -32010, message: "not available" }));
+  invoke.mockResolvedValue(
+    err({
+      kind: "connection-unavailable",
+      code: -32010,
+      message: "not available",
+    }),
+  );
   await expect(
     call("bugSharing.set", { connectionId: "connection" }),
   ).resolves.toEqual({

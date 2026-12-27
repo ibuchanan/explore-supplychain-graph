@@ -280,12 +280,7 @@ async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
     return succeed();
   }
   if (!phase.canCommit()) return refuse();
-  const attempt = peerAuditEvent(
-    "attempt",
-    "connections.accept",
-    operationId,
-    "started",
-  );
+  const attempt = peerAuditEvent("attempt", "connections.accept", operationId);
   try {
     await audit.publish(attempt);
   } catch (error) {

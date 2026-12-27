@@ -7,7 +7,13 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { options } from "../../src/rpc";
 import { descriptionText } from "../../src/workdown/workdown-description";
 import { authorization } from "../support/installation";
-import { call, cloudId, epic, failure } from "./workdown-export-harness";
+import {
+  call,
+  callResult,
+  cloudId,
+  epic,
+  failure,
+} from "./workdown-export-harness";
 
 const checkReference = {
   remediation: {
@@ -23,7 +29,7 @@ afterEach(() => {
 
 describe("workdown.export", () => {
   it("returns corrective guidance without changing the invalid params envelope", async () => {
-    const refused = await failure(call({ params: { issue: "DEMO-42" } }));
+    const refused = await failure(callResult({ params: { issue: "DEMO-42" } }));
     expect(refused.kind).toBe("rpc");
     expect(refused.error).toEqual({
       code: -32602,
@@ -39,7 +45,7 @@ describe("workdown.export", () => {
   });
   it("distinguishes profile mismatch from invalid params without asserting a cause", async () => {
     const refused = await failure(
-      call({
+      callResult({
         params: { issue: "DEMO-42", profile: "jira-bug" },
       }),
     );
@@ -67,7 +73,7 @@ describe("workdown.export", () => {
       descriptionText(description, "https://example.atlassian.net"),
     ).toEqual(err("invalid-description"));
     const refused = await failure(
-      call({
+      callResult({
         issue: {
           ...epic,
           fields: {
@@ -127,14 +133,15 @@ describe("workdown.export", () => {
   });
   it.each(["", "   "])("rejects a blank issue %j", async (issue) => {
     expect(
-      (await failure(call({ params: { profile: "jira-epic", issue } }))).code,
+      (await failure(callResult({ params: { profile: "jira-epic", issue } })))
+        .code,
     ).toBe(-32602);
   });
   it("rejects an unknown profile", async () => {
     expect(
       (
         await failure(
-          call({ params: { profile: "unknown", issue: "DEMO-42" } }),
+          callResult({ params: { profile: "unknown", issue: "DEMO-42" } }),
         )
       ).code,
     ).toBe(-32602);
@@ -143,7 +150,7 @@ describe("workdown.export", () => {
     "does not reveal an unreadable or missing issue (%s)",
     async (status) => {
       const refused = await failure(
-        call({
+        callResult({
           route: (url) =>
             url.pathname.includes("/issue/")
               ? new Response("private Jira diagnostics", { status })
@@ -167,7 +174,7 @@ describe("workdown.export", () => {
     const output = vi.spyOn(console, "info").mockImplementation(() => {});
     try {
       const refused = await failure(
-        call({
+        callResult({
           issue: {
             ...epic,
             fields: {
@@ -193,7 +200,7 @@ describe("workdown.export", () => {
     "fails closed when security is absent or ambiguous (case %#)",
     async (security) => {
       const refused = await failure(
-        call({
+        callResult({
           issue: {
             ...epic,
             fields: { ...epic.fields, security },
@@ -228,7 +235,7 @@ describe("workdown.export", () => {
     "does not authorize an unverified project type (case %#)",
     async (project) => {
       const refused = await failure(
-        call({
+        callResult({
           issue: {
             ...epic,
             fields: { ...epic.fields, project: { id: "10000", ...project } },
@@ -247,7 +254,7 @@ describe("workdown.export", () => {
     async (status) => {
       let reads = 0;
       const refused = await failure(
-        call({
+        callResult({
           route: (url) => {
             if (!url.pathname.includes("/issue/")) return undefined;
             reads++;
@@ -279,7 +286,7 @@ describe("workdown.export", () => {
     "fails closed on an invalid eligibility response (%s)",
     async (broken) => {
       const refused = await failure(
-        call({
+        callResult({
           route: (url) => {
             if (!url.pathname.includes("/issue/")) return undefined;
             if (broken === "transport")
@@ -301,7 +308,7 @@ describe("workdown.export", () => {
     expect(
       (
         await failure(
-          call({
+          callResult({
             issue: {
               ...epic,
               fields: {

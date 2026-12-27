@@ -8,7 +8,9 @@ import {
   jiraAdmin,
   peerState,
   rpc,
+  rpcResult,
   sourceCloud,
+  success,
   transportPeer,
   webhookConfiguration,
   webhookConnection,
@@ -44,7 +46,7 @@ it("lets a Destination Site Admin replace and remove a private webhook", async (
 });
 
 const webhookCall = (method: string, params: object) =>
-  rpc(`webhooks.${method}`, params);
+  rpcResult(`webhooks.${method}`, params);
 const webhookSet = (configuration: unknown) =>
   webhookCall("set", { connection: webhookConnection, configuration });
 const webhookGet = () => webhookCall("get", { connection: webhookConnection });
@@ -121,7 +123,7 @@ it("does not revoke a Connection if the durable attempt audit fails", async () =
   transportPeer.disconnect(destinationEndpoint);
   forge.audit.mockRejectedValue(new Error("Unavailable"));
   const response = await failure(
-    rpc("connections.revoke", {
+    rpcResult("connections.revoke", {
       connectionId: "77777777-7777-4777-8777-777777777777",
     }),
   );
@@ -137,7 +139,9 @@ it("does not mint or store an invitation if the durable attempt audit fails", as
     if (value.event.type === "com.forge-ahead.rpc.attempt")
       throw new Error("Unavailable");
   });
-  const response = await failure(rpc("connections.invite", { destination }));
+  const response = await failure(
+    rpcResult("connections.invite", { destination }),
+  );
   expect(response).toMatchObject({ kind: "rpc", code: -32603 });
   expect(forge.audit).toHaveBeenCalledWith(
     expect.any(String),
@@ -166,12 +170,12 @@ it("checks admin authority before rejecting a conflicting installation identity"
     ["connections.revoke", { connectionId: webhookConnection }],
   ] as const) {
     jiraAdmin(false);
-    expect(await failure(rpc(method, params))).toMatchObject({
+    expect(await failure(rpcResult(method, params))).toMatchObject({
       kind: "rpc",
       code: -32001,
     });
     jiraAdmin();
-    expect(await failure(rpc(method, params))).toMatchObject({
+    expect(await failure(rpcResult(method, params))).toMatchObject({
       kind: "rpc",
       code: -32015,
     });
@@ -281,7 +285,7 @@ it.each(["bootstrap", "record"])(
       Error("Write unavailable"),
     );
     expect(
-      await failure(rpc("connections.invite", { destination })),
+      await failure(rpcResult("connections.invite", { destination })),
     ).toMatchObject({ kind: "rpc", code: -32012 });
     expect(
       forge.audit.mock.calls.map(([, value]) => value.event.type),
@@ -293,9 +297,9 @@ it("imports only at the intended Destination and refuses a repeat without replac
   jiraAdmin();
   forge.getUrl.mockResolvedValue(endpoint);
   const invitation = await rpc("connections.invite", { destination });
-  expect((await failure(rpc("connections.import", { invitation }))).code).toBe(
-    -32016,
-  );
+  expect(
+    (await failure(rpcResult("connections.import", { invitation }))).code,
+  ).toBe(-32016);
   const records = new Map<string, unknown>();
   peerState.localCloud = destination.cloudId;
   forge.get.mockImplementation(async (key) => records.get(key));
@@ -315,9 +319,9 @@ it("imports only at the intended Destination and refuses a repeat without replac
     invitationExpiresAt: invitation.expiresAt,
     invitationExpired: false,
   });
-  expect((await failure(rpc("connections.import", { invitation }))).code).toBe(
-    -32017,
-  );
+  expect(
+    (await failure(rpcResult("connections.import", { invitation }))).code,
+  ).toBe(-32017);
   expect(forge.setSecret).toHaveBeenCalledTimes(2);
   expect(forge.audit.mock.calls.map(([, value]) => value.event)).toContainEqual(
     expect.objectContaining({
@@ -364,7 +368,9 @@ it("cancels a local invitation without a peer and rejects subsequent acceptance"
     revocationNotification: "not-applicable",
   });
   expect(await revoke()).toEqual(first);
-  expect((await failure(rpc("connections.accept", params))).code).toBe(-32016);
+  expect((await failure(rpcResult("connections.accept", params))).code).toBe(
+    -32016,
+  );
 });
 
 it("lists expired pending Connections without disclosing endpoints or credentials", async () => {
@@ -475,14 +481,14 @@ it("binds continuations to the installation and original page size", async () =>
     cursor: () => ({ getMany: secondPage }),
   });
   forge.query.mockReturnValue({ where: () => ({ limit }) });
-  const invoke = (params: object) => rpc("connections.list", params);
-  const first = await invoke({ limit: 1 });
+  const invoke = (params: object) => rpcResult("connections.list", params);
+  const first = (await success(invoke({ limit: 1 }))) as { nextCursor: string };
   const cursor = first.nextCursor;
   expect(typeof cursor).toBe("string");
   expect(cursor).not.toContain("native-cursor");
   expect((await failure(invoke({ cursor, limit: 2 }))).code).toBe(-32602);
   expect((await failure(invoke({ cursor: `A${cursor}` }))).code).toBe(-32602);
-  expect(await invoke({ cursor })).toEqual({ connections: [] });
+  expect(await success(invoke({ cursor }))).toEqual({ connections: [] });
   expect(limit).toHaveBeenLastCalledWith(1);
   peerState.localCloud = destination.cloudId;
   expect((await failure(invoke({ cursor }))).code).toBe(-32602);
@@ -509,7 +515,7 @@ it("denies all admin RPC methods to a non-admin without reading or writing Conne
     ["webhooks.get", { connection }],
     ["webhooks.set", { connection, configuration: webhookConfiguration }],
   ] as const) {
-    expect(await failure(rpc(method, params)), method).toMatchObject({
+    expect(await failure(rpcResult(method, params)), method).toMatchObject({
       kind: "rpc",
       code: -32001,
     });
@@ -532,7 +538,7 @@ it("refuses to accept a local outgoing invitation", async () => {
   forge.set.mockClear();
   forge.setSecret.mockClear();
   const response = await failure(
-    rpc("connections.accept", {
+    rpcResult("connections.accept", {
       connectionId: invitation.connectionId,
     }),
   );
@@ -561,7 +567,7 @@ it("does not process a notification or unrecognized invite parameter", async () 
   expect(
     (
       await failure(
-        rpc("connections.invite", {
+        rpcResult("connections.invite", {
           destination,
           installationId: sourceCloud,
         }),
@@ -614,7 +620,7 @@ it("refuses expired or unsafe invitations before storing a secret", async () => 
     expect(
       (
         await failure(
-          rpc("connections.import", {
+          rpcResult("connections.import", {
             invitation: { ...invitation, ...change },
           }),
         )

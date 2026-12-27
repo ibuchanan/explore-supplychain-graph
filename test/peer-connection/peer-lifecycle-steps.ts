@@ -45,7 +45,11 @@ export async function invitePendingPeer(
   return peer;
 }
 
-export async function acceptAndConfirm({ accept, invitation }: Peer) {
+export async function acceptAndConfirm({
+  accept,
+  acceptResult,
+  invitation,
+}: Peer) {
   const result = await accept();
   expect(result).toMatchObject({
     direction: "incoming",
@@ -55,7 +59,10 @@ export async function acceptAndConfirm({ accept, invitation }: Peer) {
   });
   expect(JSON.stringify(result)).not.toContain(invitation.bootstrapSecret);
   expect(JSON.stringify(result)).not.toContain("webtrigger.atlassian.app");
-  expect(await failure(accept())).toMatchObject({ kind: "rpc", code: -32016 });
+  expect(await failure(acceptResult())).toMatchObject({
+    kind: "rpc",
+    code: -32016,
+  });
 }
 
 export async function connectionsAt(cloud: string) {

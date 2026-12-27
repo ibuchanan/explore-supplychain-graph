@@ -80,7 +80,11 @@ const frontmatter = standaloneCode(ajv, {
 });
 const commandArtifacts = generateContract(catalog, basename(contractPath));
 const outputs = {
-  [join(generated, "contract.ts")]: commandArtifacts["contract.ts"],
+  // npm installs this upstream package under the app's scoped alias.
+  [join(generated, "contract.ts")]: commandArtifacts["contract.ts"].replace(
+    'from "forge-ahead-rpc/client"',
+    'from "@forge-ahead/rpc/client"',
+  ),
   [join(generated, "validators.js")]: minifyValidator(
     "validators.js",
     commandArtifacts["validators.js"],
@@ -88,6 +92,7 @@ const outputs = {
   ),
   [join(generated, "validators.d.ts")]: commandArtifacts["validators.d.ts"],
   [join(generated, "web-policy.ts")]: commandArtifacts["web-policy.ts"],
+  [join(generated, "remediation.ts")]: commandArtifacts["remediation.ts"],
   [`${generated}/extensions.js`]: minifyValidator(
     "extensions.js",
     auxCode,

@@ -10,6 +10,7 @@
   // Keep generated modules in the import graph, but don't report their exports.
   "ignoreExports": [
     { "file": "src/rpc/generated/contract.ts", "exports": ["*"] },
+    { "file": "src/rpc/generated/remediation.ts", "exports": ["*"] },
     { "file": "src/rpc/generated/validators.js", "exports": ["*"] }
   ],
   "duplication": {

@@ -50,6 +50,7 @@ import {
   cloudId,
   failure,
   harness,
+  success,
 } from "../support/installation";
 
 it("stores only the Jira-established Subject reference for an authorized export", async () => {
@@ -94,10 +95,12 @@ it("stores only the Jira-established Subject reference for an authorized export"
   });
 
   expect(
-    await harness().call("workdown.export", {
-      profile: "jira-bug",
-      issue: "DEMO-42",
-    }),
+    await success(
+      harness().call("workdown.export", {
+        profile: "jira-bug",
+        issue: "DEMO-42",
+      }),
+    ),
   ).toContain("PRIVATE-SUMMARY");
   const stored = [...state.records.values()];
   expect(stored).toEqual(
@@ -182,9 +185,9 @@ it.each([runSync, runAsync])(
           : { permissions: { ADMINISTER: { havePermission: true } } },
       ),
     );
-    expect(await harness(handler).call("rpc.discover", {})).toHaveProperty(
-      "openrpc",
-    );
+    expect(
+      await success(harness(handler).call("rpc.discover", {})),
+    ).toHaveProperty("openrpc");
     expect(
       [...state.records.values()].map(
         ({ value }) => (value as { event: unknown }).event,
@@ -281,7 +284,7 @@ it("fails closed before a critical handler when durable audit is unavailable or 
     audit,
   });
   const rpc = harness(critical);
-  expect(await rpc.call("document.get", {})).toEqual({});
+  expect(await success(rpc.call("document.get", {}))).toEqual({});
   expect(handler).toHaveBeenCalledOnce();
   expect(
     [...state.records.values()].map(
@@ -322,7 +325,9 @@ it("keeps standard methods available when the store is unavailable", async () =>
         : { permissions: { ADMINISTER: { havePermission: true } } },
     ),
   );
-  expect(await harness().call("rpc.discover", {})).toHaveProperty("openrpc");
+  expect(await success(harness().call("rpc.discover", {}))).toHaveProperty(
+    "openrpc",
+  );
   await expect(audit.publish(event)).rejects.toThrow();
 });
 

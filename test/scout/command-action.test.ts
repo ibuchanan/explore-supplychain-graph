@@ -219,7 +219,11 @@ it("logs a returned command failure with the Scout request ID, not private error
   let commandLogContext: ReturnType<typeof getLogContext> | undefined;
   boundary.invoke.mockImplementationOnce(async () => {
     commandLogContext = getLogContext();
-    return err({ code: -32014, message: "private error" });
+    return err({
+      kind: "logs-unavailable",
+      code: -32014,
+      message: "private error",
+    });
   });
   let logContext: ReturnType<typeof getLogContext> | undefined;
   boundary.warn.mockImplementationOnce(() => {
@@ -260,7 +264,7 @@ it("logs a thrown authentication failure without changing the action result", as
 
 it("logs gate 5 when the command itself reports forbidden", async () => {
   boundary.invoke.mockResolvedValue(
-    err({ code: -32001, message: "Forbidden" }),
+    err({ kind: "forbidden", code: -32001, message: "Forbidden" }),
   );
   await expect(
     runReadAction("connections.list", {}, trusted([entry(cloudId, "x")])),

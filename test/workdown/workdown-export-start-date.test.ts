@@ -2,7 +2,14 @@ import { readFileSync } from "node:fs";
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-import { call, epic, failure, startField } from "./workdown-export-harness";
+import {
+  call,
+  callResult,
+  epic,
+  failure,
+  startField,
+  success,
+} from "./workdown-export-harness";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -64,7 +71,9 @@ describe("workdown.export", () => {
   ] as const)(
     "fails whole export for ambiguous or incomplete catalog %j",
     async (fields, code) => {
-      expect((await failure(call({ catalog: [...fields] }))).code).toBe(code);
+      expect((await failure(callResult({ catalog: [...fields] }))).code).toBe(
+        code,
+      );
     },
   );
   it.each([403, 429, 500])(
@@ -73,7 +82,7 @@ describe("workdown.export", () => {
       expect(
         (
           await failure(
-            call({
+            callResult({
               route: (url) =>
                 url.pathname.endsWith("/field/search")
                   ? Response.json({}, { status })
@@ -176,7 +185,7 @@ describe("workdown.export", () => {
       const valueRead = vi.fn(() =>
         Response.json({ fields: { [startField.id]: "2026-11-20" } }),
       );
-      const pending = call({
+      const pending = callResult({
         issue: resolved,
         catalog: [startField],
         route: (url) => {
@@ -198,7 +207,7 @@ describe("workdown.export", () => {
         expect(valueRead).not.toHaveBeenCalled();
         return undefined;
       }
-      const result = await pending;
+      const result = await success(pending);
       expect(valueRead).not.toHaveBeenCalled();
       return result;
     }
@@ -266,7 +275,7 @@ describe("workdown.export", () => {
           Response.json({ startAt: 0, total: 0, isLast: true, values: [] }),
         );
         const refused = await failure(
-          call({
+          callResult({
             issue: issue,
             catalog: [startField],
             route: (url) =>
@@ -289,7 +298,7 @@ describe("workdown.export", () => {
           Response.json({ startAt: 0, total: 0, isLast: true, values: [] }),
         );
         const refused = await failure(
-          call({
+          callResult({
             catalog: [field],
             route: (url) =>
               url.searchParams.has("projectIds") ? projectSearch() : undefined,
@@ -314,13 +323,15 @@ describe("workdown.export", () => {
     expect(parse(result.split("---\n")[1] ?? "").start_date).toBe("2026-11-17");
   });
   it("does not treat a missing requested Start date value as unset", async () => {
-    expect((await failure(call({ catalog: [startField] }))).code).toBe(-32004);
+    expect((await failure(callResult({ catalog: [startField] }))).code).toBe(
+      -32004,
+    );
   });
   it.each([403, 404, 500])(
     "fails a separately unreadable Start date value (%s)",
     async (status) => {
       const refused = await failure(
-        call({
+        callResult({
           catalog: [startField],
           route: (url) =>
             url.searchParams.get("fields") === startField.id
@@ -356,7 +367,7 @@ describe("workdown.export", () => {
   });
   it("reports invalid Start date values as field-unreadable", async () => {
     const refused = await failure(
-      call({
+      callResult({
         issue: {
           ...epic,
           fields: { ...epic.fields, [startField.id]: "2026-02-30" },

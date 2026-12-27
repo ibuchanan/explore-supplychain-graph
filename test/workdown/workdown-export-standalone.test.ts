@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { call, epic, failure } from "./workdown-export-harness";
+import { call, callResult, epic, failure } from "./workdown-export-harness";
 
 const profiles = [
   { profile: "jira-bug", workType: "Bug" },
@@ -118,7 +118,7 @@ Check guest checkout.
     async (_scenario, fields, code) => {
       expect(
         await failure(
-          call({
+          callResult({
             issue: { ...issue, fields: { ...issue.fields, ...fields } },
             params,
           }),
@@ -130,7 +130,7 @@ Check guest checkout.
   it("requires the exact Jira type name", async () => {
     expect(
       await failure(
-        call({ issue: standaloneIssue(workType.toLowerCase()), params }),
+        callResult({ issue: standaloneIssue(workType.toLowerCase()), params }),
       ),
     ).toMatchObject({ kind: "rpc", code: -32002 });
   });
@@ -152,7 +152,9 @@ it.each([
         issuetype: { ...testIssue.fields.issuetype, hierarchyLevel },
       },
     };
-    expect(await failure(call({ issue, params: testParams }))).toMatchObject({
+    expect(
+      await failure(callResult({ issue, params: testParams })),
+    ).toMatchObject({
       kind: "rpc",
       code,
     });
@@ -174,7 +176,7 @@ it("exports the same-named Jira type with a different ID", async () => {
 
 it("refuses an indeterminate source identity without a partial document", async () => {
   const refused = await failure(
-    call({
+    callResult({
       issue: { ...testIssue, id: 10042 } as unknown as typeof epic,
       params: testParams,
     }),
@@ -195,7 +197,7 @@ it.each([
 ] as const)("refuses a Bug with %s", async (_scenario, fields, code) => {
   expect(
     await failure(
-      call({
+      callResult({
         issue: { ...bug, fields: { ...bug.fields, ...fields } } as typeof epic,
         params: bugParams,
       }),
@@ -204,7 +206,7 @@ it.each([
 });
 
 it("rejects Bug even when the caller uses the Epic export profile", async () => {
-  expect(await failure(call({ issue: bug }))).toMatchObject({
+  expect(await failure(callResult({ issue: bug }))).toMatchObject({
     kind: "rpc",
     error: { code: -32002, message: "Profile mismatch" },
   });
@@ -212,7 +214,7 @@ it("rejects Bug even when the caller uses the Epic export profile", async () => 
 
 it("refuses a Bug when Exchange is started with the Epic profile", async () => {
   const refused = await failure(
-    call({
+    callResult({
       method: "exchange.start",
       issue: bug,
       params: {
@@ -235,7 +237,7 @@ it("refuses a Bug when Exchange is started with the Epic profile", async () => {
 
 it("does not extend Exchange eligibility to standalone profiles", async () => {
   const refused = await failure(
-    call({
+    callResult({
       method: "exchange.start",
       issue: testIssue,
       params: { ...testParams, connection: "development-loopback" },
@@ -247,7 +249,9 @@ it("does not extend Exchange eligibility to standalone profiles", async () => {
 it.each([401, 403, 404])(
   "does not distinguish unreadable from missing Jira work (%s)",
   async (status) => {
-    expect((await failure(call({ status, params: bugParams }))).error).toEqual({
+    expect(
+      (await failure(callResult({ status, params: bugParams }))).error,
+    ).toEqual({
       code: -32001,
       message: "Not permitted",
       data: {

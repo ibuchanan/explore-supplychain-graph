@@ -8,6 +8,7 @@ import {
   jiraAdmin,
   peerState,
   rpc,
+  rpcResult,
   sourceCloud,
 } from "./peer-harness";
 
@@ -94,7 +95,7 @@ const operational = () =>
   forge.operational.mock.calls.map(([, value]) => value);
 
 it("distinguishes a refused import and lost readiness acknowledgment from a completed Destination", async () => {
-  const { invitation, accept } = await invitePeer({
+  const { invitation, acceptResult } = await invitePeer({
     afterReceive(operation) {
       if (operation === "ready") throw Error("private network detail");
     },
@@ -104,9 +105,10 @@ it("distinguishes a refused import and lost readiness acknowledgment from a comp
     destination: { ...destination, cloudId: invitation.source.cloudId },
   };
   expect(
-    (await failure(rpc("connections.import", { invitation: invalid }))).kind,
+    (await failure(rpcResult("connections.import", { invitation: invalid })))
+      .kind,
   ).toBe("rpc");
-  expect((await failure(accept())).kind).toBe("rpc");
+  expect((await failure(acceptResult())).kind).toBe("rpc");
   const events = operational().map(({ event }) => event.data);
   expect(events).toContainEqual(
     expect.objectContaining({
@@ -142,7 +144,7 @@ it("distinguishes a refused import and lost readiness acknowledgment from a comp
 });
 
 it("does not correlate a peer refusal to a Connection until the peer is authenticated", async () => {
-  const { invitation, accept } = await invitePeer({
+  const { invitation, acceptResult } = await invitePeer({
     requestBody(body) {
       return JSON.stringify({
         ...JSON.parse(body),
@@ -150,7 +152,7 @@ it("does not correlate a peer refusal to a Connection until the peer is authenti
       });
     },
   });
-  expect((await failure(accept())).kind).toBe("rpc");
+  expect((await failure(acceptResult())).kind).toBe("rpc");
   const events = operational().map(({ event }) => event.data);
   expect(events).toContainEqual(
     expect.objectContaining({
@@ -179,9 +181,9 @@ it("reports failed invitation storage without using an uncommitted Connection ID
   jiraAdmin();
   forge.getUrl.mockResolvedValue(endpoint);
   forge.setSecret.mockRejectedValue(Error("private storage detail"));
-  expect((await failure(rpc("connections.invite", { destination }))).kind).toBe(
-    "rpc",
-  );
+  expect(
+    (await failure(rpcResult("connections.invite", { destination }))).kind,
+  ).toBe("rpc");
   const [record] = operational();
   expect(record.event.data).toMatchObject({
     stage: "invite",
@@ -257,7 +259,7 @@ it.each([
       else forge.getUrl.mockResolvedValue(value);
 
       expect(
-        await failure(rpc("connections.invite", { destination })),
+        await failure(rpcResult("connections.invite", { destination })),
       ).toMatchObject({ kind: "rpc", code: -32015 });
       const records = operational();
       expect(records).toHaveLength(1);

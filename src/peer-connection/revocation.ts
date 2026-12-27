@@ -308,12 +308,12 @@ export async function receiveRevocation(
   }
   const { operationId } = metadata;
   await audit.publish(
-    peerAuditEvent("attempt", "connections.revoke", operationId, "started"),
+    peerAuditEvent("attempt", "connections.revoke", operationId),
   );
   if (expired()) return notFound;
   if (!(await commitPeerRevocation(before, receipt, secret))) return notFound;
   await audit.publish(
-    peerAuditEvent("outcome", "connections.revoke", operationId, "succeeded"),
+    peerAuditEvent("outcome", "connections.revoke", operationId),
   );
   await publishPeerTarget("connections.revoke", record);
   return expired() ? notFound : reply(200, revokedBody);

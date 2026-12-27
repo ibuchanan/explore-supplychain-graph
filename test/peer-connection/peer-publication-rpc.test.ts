@@ -14,6 +14,7 @@ import {
   onRetry,
   peerState,
   rpc,
+  rpcResult,
   sourceCloud,
   transferDocument,
   transferWorkdown,
@@ -393,7 +394,7 @@ describe("a signed peer publication on the Destination", () => {
 
 it("recovers a lost delivery acknowledgment and retains a later Jira update", async () => {
   let dropped = false;
-  const { invitation, imported, accept } = await invitePeer({
+  const { invitation, imported, accept, acceptResult } = await invitePeer({
     afterReceive(operation, status) {
       if (operation === "deliver" && !dropped) {
         expect(status).toBe(200);
@@ -412,7 +413,7 @@ it("recovers a lost delivery acknowledgment and retains a later Jira update", as
   });
   expect(JSON.stringify(acceptance)).not.toContain(invitation.bootstrapSecret);
   expect(JSON.stringify(acceptance)).not.toContain("webtrigger.atlassian.app");
-  expect(await failure(accept())).toMatchObject({
+  expect(await failure(acceptResult())).toMatchObject({
     kind: "rpc",
     code: -32016,
   });
@@ -465,7 +466,7 @@ it("recovers a lost delivery acknowledgment and retains a later Jira update", as
   });
   expect(
     await failure(
-      rpc("exchange.start", {
+      rpcResult("exchange.start", {
         connection,
         profile: "jira-epic",
         issue: "DEMO-42",
@@ -651,7 +652,7 @@ async function withdrawalFixture() {
       expect(forge.enqueue).toHaveBeenCalledWith(
         expect.objectContaining({ body }),
       );
-      expect(await failure(rpc("document.get", read))).toMatchObject({
+      expect(await failure(rpcResult("document.get", read))).toMatchObject({
         kind: "rpc",
         code: -32010,
       });

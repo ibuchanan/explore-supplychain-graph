@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import "./audit-runtime";
 import { runAsync, runSync } from "../../src/index";
-import { failure, harness } from "../support/installation";
+import { failure, harness, success } from "../support/installation";
 
 vi.mock("../../src/peer-connection/connection-storage", async (original) => ({
   ...(await original<
@@ -87,7 +87,7 @@ it("distinguishes successful JSON-RPC responses from errors over HTTP 200", asyn
     ["document.get", { connection: "not-active", document: "unknown" }, -32012],
   ] as const) {
     const call = harness().call(method, params, { id: "private-id" });
-    if (expectedCode === undefined) await call;
+    if (expectedCode === undefined) await success(call);
     else
       expect(await failure(call)).toMatchObject({
         kind: "rpc",

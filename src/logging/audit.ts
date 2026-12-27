@@ -86,15 +86,26 @@ export const peerAuditEvent = (
   phase: "attempt" | "outcome",
   method: "connections.accept" | "connections.revoke",
   correlationId: string,
-  reason: "started" | "succeeded",
-): AuditEvent => ({
-  specversion: "1.0",
-  source: audit.source,
-  id: randomUUID(),
-  time: new Date().toISOString(),
-  type: `com.forge-ahead.rpc.${phase}`,
-  data: { ...runtimeIdentity(), method, correlationId, reason },
-});
+): AuditEvent => {
+  const envelope = {
+    specversion: "1.0" as const,
+    source: audit.source,
+    id: randomUUID(),
+    time: new Date().toISOString(),
+  };
+  const data = { ...runtimeIdentity(), method, correlationId };
+  return phase === "attempt"
+    ? {
+        ...envelope,
+        type: "com.forge-ahead.rpc.attempt",
+        data: { ...data, reason: "started" },
+      }
+    : {
+        ...envelope,
+        type: "com.forge-ahead.rpc.outcome",
+        data: { ...data, reason: "succeeded" },
+      };
+};
 
 type ResourceAudit = Extract<
   Commands["logs.list"]["result"]["events"][number],

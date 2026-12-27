@@ -122,7 +122,13 @@ it("denies mismatched installation context and unverified users", async () => {
 });
 
 it("fails the rule without exposing command diagnostics", async () => {
-  invoke.mockResolvedValue(err({ code: -32010, message: "private detail" }));
+  invoke.mockResolvedValue(
+    err({
+      kind: "connection-unavailable",
+      code: -32010,
+      message: "private detail",
+    }),
+  );
   await expect(readWorkdown(inputs)).resolves.toEqual({
     errors: [
       {

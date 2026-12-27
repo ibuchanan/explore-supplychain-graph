@@ -117,15 +117,15 @@ it("rejects a mismatched site, unrelated input, loopback, or unverified caller b
 });
 
 it.each([
-  [-32010, "unavailable"],
-  [-32001, "unavailable"],
-  [-32013, "empty"],
-  [-32012, "retry"],
-  [-32603, "retry"],
+  [-32010, "unavailable", "connection-unavailable"],
+  [-32001, "unavailable", "forbidden"],
+  [-32013, "empty", "document-unavailable"],
+  [-32012, "retry", "storage-unavailable"],
+  [-32603, "retry", "internal-error"],
 ])(
   "maps Command error %s without disclosing any content",
-  async (code, state) => {
-    invoke.mockResolvedValue(err({ code, message: "private detail" }));
+  async (code, state, kind) => {
+    invoke.mockResolvedValue(err({ kind, code, message: "private detail" }));
     await expect(read()).resolves.toEqual({ state });
   },
 );

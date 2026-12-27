@@ -1,7 +1,7 @@
 import * as fc from "fast-check";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
-import { call, epic, failure } from "./workdown-export-harness";
+import { call, callResult, epic, failure } from "./workdown-export-harness";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -42,7 +42,7 @@ describe("workdown.export", () => {
         Response.json({ startAt: 0, total: 0, isLast: true, values: [] }),
       );
       const refused = await failure(
-        call({
+        callResult({
           issue: { ...epic, fields: { ...epic.fields, [field]: value } },
           route: (url) =>
             url.pathname.endsWith("/field/search") ? downstream() : undefined,
@@ -225,7 +225,7 @@ describe("workdown.export", () => {
       expect(
         (
           await failure(
-            call({
+            callResult({
               issue: { ...epic, fields: { ...epic.fields, updated } },
             }),
           )
@@ -269,7 +269,7 @@ describe("workdown.export", () => {
             Response.json({ isLast: true, issues: [] }),
           );
           const refused = await failure(
-            call({
+            callResult({
               issue: value,
               route: (url) =>
                 url.pathname.endsWith("/search/jql")
@@ -370,7 +370,7 @@ describe("workdown.export", () => {
         Response.json({ isLast: true, issues: [] }),
       );
       const refused = await failure(
-        call({
+        callResult({
           route: (url) => {
             if (url.pathname.endsWith("/serverInfo")) return serverInfo();
             if (url.pathname.endsWith("/search/jql")) return childSearch();

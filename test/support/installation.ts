@@ -1,6 +1,7 @@
+import type { Result } from "@forge-ahead/errors";
+import { expectErr, expectOk } from "@forge-ahead/errors/testing";
 import type { RpcClientFailure } from "@forge-ahead/rpc/client";
 import { createRpcTestHarness } from "@forge-ahead/rpc/testing";
-import { expect } from "vitest";
 import { runSync } from "../../src/index";
 
 /** The synthetic Jira site every inbound suite is installed on. */
@@ -29,17 +30,19 @@ export const harness = (handler = runSync, site = cloudId) =>
     headers: { Authorization: [authorization] },
   });
 
-/** Resolve to the typed failure of a call that must not succeed. */
-export const failure = async (call: Promise<unknown>) => {
-  const reason = await call.then(
-    (result) =>
-      expect.fail(`Expected a failure, got ${JSON.stringify(result)}`),
-    (reason: unknown) => reason,
-  );
-  expect(reason).toHaveProperty("kind");
-  return reason as RpcClientFailure & {
+type RpcCall<T> = PromiseLike<Result<T, RpcClientFailure>>;
+
+/** Read the value of a call that must succeed. */
+export const success = async <T>(call: RpcCall<T>): Promise<T> =>
+  expectOk(await call);
+
+/** Read the original RPC client failure without changing its kind or payload. */
+export const failure = async (
+  call: RpcCall<unknown>,
+): Promise<
+  RpcClientFailure & {
     status?: number;
     code?: number;
     error?: { code: number; message: string; data?: unknown };
-  };
-};
+  }
+> => expectErr(await call);

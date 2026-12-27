@@ -76,14 +76,20 @@ it("denies a mismatched Jira account before running the Command", async () => {
 });
 
 it.each([
-  [-32001, "forbidden"],
-  [-32602, "invalid-params"],
-  [-32014, "logs-unavailable"],
-  [-32603, "logs-unavailable"],
-])("maps Command error %s without exposing details", async (code, error) => {
-  invoke.mockResolvedValue(err({ code, message: "secret" }));
-  await expect(call({ kind: "audit" })).resolves.toEqual({ ok: false, error });
-});
+  [-32001, "forbidden", "forbidden"],
+  [-32602, "invalid-params", "invalid-params"],
+  [-32014, "logs-unavailable", "logs-unavailable"],
+  [-32603, "logs-unavailable", "internal-error"],
+])(
+  "maps Command error %s without exposing details",
+  async (code, error, kind) => {
+    invoke.mockResolvedValue(err({ kind, code, message: "secret" }));
+    await expect(call({ kind: "audit" })).resolves.toEqual({
+      ok: false,
+      error,
+    });
+  },
+);
 
 it("sanitizes thrown failures", async () => {
   invoke.mockRejectedValue(new Error("secret"));

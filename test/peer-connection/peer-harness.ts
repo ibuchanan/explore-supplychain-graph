@@ -12,7 +12,7 @@ import {
   sign,
 } from "../../src/peer-connection/peer-wire";
 import { onRetry } from "../../src/retry-trigger";
-import { failure, harness } from "../support/installation";
+import { failure, harness, success } from "../support/installation";
 
 export let transportPeer: ReturnType<typeof createRpcPeerFake>;
 
@@ -44,7 +44,7 @@ export function scriptPeerReply(
 }
 
 // Re-export after importing: vitest hoists vi.mock above imports, not `export … from`.
-export { failure };
+export { failure, success };
 
 vi.mock("../../src/adapters/jira/jira-event-adapter", () => ({
   eventPrincipal: (accountId: string) => ({
@@ -231,10 +231,13 @@ export function jiraAdmin(isAdmin = true) {
 /** The real webtrigger, bound to whichever site is currently local. */
 export const webtrigger = () => harness(runSync, peerState.localCloud);
 
-/** Call a Command on the current local site; resolves to the decoded result. */
+export const rpcResult = (method: string, params: object) =>
+  webtrigger().call(method, params as Record<string, unknown>);
+
+/** Read a successful Command response from the current local site. */
 // biome-ignore lint/suspicious/noExplicitAny: suites read Command-specific results.
 export const rpc = (method: string, params: object): Promise<any> =>
-  webtrigger().call(method, params as Record<string, unknown>);
+  success(rpcResult(method, params));
 
 export const webhookConnection = "77777777-7777-4777-8777-777777777777";
 export const webhookConfiguration = {
@@ -529,9 +532,10 @@ export async function invitePeer(initialHooks: PeerTransport = {}) {
   const invitation = await rpc("connections.invite", { destination });
   peerState.localCloud = destination.cloudId;
   const imported = await rpc("connections.import", { invitation });
-  const accept = () =>
-    rpc("connections.accept", { connectionId: invitation.connectionId });
-  return { invitation, imported, accept, localStore, routePeers };
+  const acceptance = { connectionId: invitation.connectionId };
+  const accept = () => rpc("connections.accept", acceptance);
+  const acceptResult = () => rpcResult("connections.accept", acceptance);
+  return { invitation, imported, accept, acceptResult, localStore, routePeers };
 }
 
 export { forge };

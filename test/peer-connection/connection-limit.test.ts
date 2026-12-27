@@ -6,6 +6,7 @@ import {
   invitePeer,
   peerState,
   rpc,
+  rpcResult,
   sourceCloud,
 } from "./peer-harness";
 
@@ -16,6 +17,8 @@ afterEach(() => {
 
 const invite = (site: object = destination) =>
   rpc("connections.invite", { destination: site });
+const inviteResult = (site: object = destination) =>
+  rpcResult("connections.invite", { destination: site });
 const listed = async () =>
   (await rpc("connections.list", {})).connections as Array<{
     connectionId: string;
@@ -42,7 +45,10 @@ it("refuses an outgoing invitation once ten outgoing Peer Connections can be act
     expect(await invite()).toBeDefined();
 
   forge.setSecret.mockClear();
-  expect(await failure(invite())).toMatchObject({ kind: "rpc", code: -32602 });
+  expect(await failure(inviteResult())).toMatchObject({
+    kind: "rpc",
+    code: -32602,
+  });
   expect(forge.setSecret).not.toHaveBeenCalled();
   expect(await listed()).toHaveLength(10);
   expect(setupEvents()).toContainEqual(
@@ -68,7 +74,7 @@ it("counts neither incoming, revoked, nor expired Connections toward the limit",
   const invited: string[] = [];
   for (let outgoing = 0; outgoing < 10; outgoing++)
     invited.push((await invite(back)).connectionId);
-  expect(await failure(invite(back))).toMatchObject({
+  expect(await failure(inviteResult(back))).toMatchObject({
     kind: "rpc",
     code: -32602,
   });
@@ -77,7 +83,7 @@ it("counts neither incoming, revoked, nor expired Connections toward the limit",
     await rpc("connections.revoke", { connectionId: invited[0] }),
   ).toMatchObject({ state: "revoked" });
   expect(await invite(back)).toBeDefined();
-  expect(await failure(invite(back))).toMatchObject({
+  expect(await failure(inviteResult(back))).toMatchObject({
     kind: "rpc",
     code: -32602,
   });

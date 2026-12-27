@@ -4,7 +4,13 @@ import MarkdownIt from "markdown-it";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse, stringify } from "yaml";
 import { validateWorkdown } from "../../src/workdown/workdown-validation";
-import { call, child, epic, failure } from "./workdown-export-harness";
+import {
+  call,
+  callResult,
+  child,
+  epic,
+  failure,
+} from "./workdown-export-harness";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -50,7 +56,7 @@ describe("workdown.export", () => {
   it("shares the 60-request invocation budget across metadata and secured-child pages", async () => {
     let pages = 0;
     const refused = await failure(
-      call({
+      callResult({
         route: (url) => {
           if (url.pathname.endsWith("/field/search")) {
             const startAt = Number(url.searchParams.get("startAt"));
@@ -85,7 +91,7 @@ describe("workdown.export", () => {
     vi.useFakeTimers();
     let pages = 0;
     const refused = await failure(
-      call({
+      callResult({
         route: (url) => {
           if (url.pathname.endsWith("/myself")) vi.advanceTimersByTime(7_000);
           if (url.pathname.endsWith("/field/search")) {
@@ -115,7 +121,7 @@ describe("workdown.export", () => {
     const reading = new Promise<void>((resolve) => {
       entered = resolve;
     });
-    const pending = call({
+    const pending = callResult({
       route: (url, options) => {
         if (url.pathname.endsWith("/search/jql")) {
           signal = options.signal ?? undefined;
@@ -141,7 +147,7 @@ describe("workdown.export", () => {
   it("rejects a document whose rendering crosses the invocation deadline", async () => {
     vi.useFakeTimers();
     const refused = await failure(
-      call({
+      callResult({
         route: (url) => {
           if (!url.pathname.endsWith("/search/jql")) return;
           const response = Response.json({ isLast: true, issues: [] });
@@ -167,7 +173,7 @@ describe("workdown.export", () => {
 
   it("reports unreadable site metadata without returning a partial document", async () => {
     const refused = await failure(
-      call({
+      callResult({
         route: (url) => {
           if (url.pathname.endsWith("/serverInfo"))
             throw new Error("Jira deadline exhausted");
@@ -202,7 +208,7 @@ describe("workdown.export", () => {
     expect(Buffer.byteLength(atLimit, "utf8")).toBe(262144);
     expect(validateWorkdown(atLimit)).toBe(true);
     const overLimit = await failure(
-      call({
+      callResult({
         issue: {
           ...epic,
           fields: {
@@ -225,7 +231,7 @@ describe("workdown.export", () => {
     "never returns a successful invalid candidate for required values %j",
     async (fields) => {
       const refused = await failure(
-        call({
+        callResult({
           issue: {
             ...epic,
             fields: { ...epic.fields, ...fields },

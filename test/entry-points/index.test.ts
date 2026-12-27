@@ -17,7 +17,12 @@ vi.mock("../../src/peer-connection/connection-storage", async (original) => ({
 import { runAsync, runSync } from "../../src/index";
 import { logger } from "../../src/logging/logging";
 import { siteAdminCommands } from "../../src/rpc";
-import { failure, type forgeContext, harness } from "../support/installation";
+import {
+  failure,
+  type forgeContext,
+  harness,
+  success,
+} from "../support/installation";
 
 /** A well-formed discovery body for cases that exercise the transport itself. */
 const discover = JSON.stringify({
@@ -147,7 +152,7 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
 
   it("admits discovery for any active Jira user without checking Site Admin", async () => {
     const jira = stubJira(undefined);
-    expect(await rpc.call("rpc.discover", {})).toEqual(
+    expect(await success(rpc.call("rpc.discover", {}))).toEqual(
       publishedDocument(document),
     );
     expect(jira).toHaveBeenCalledExactlyOnceWith(

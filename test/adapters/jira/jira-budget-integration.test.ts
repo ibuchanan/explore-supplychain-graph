@@ -185,6 +185,7 @@ import {
   failure,
   forgeContext,
   harness,
+  success,
 } from "../../support/installation";
 
 const context = forgeContext();
@@ -196,7 +197,7 @@ const params = {
 };
 const webtrigger = harness();
 const rpc = (method: string, input: Record<string, unknown> = params) =>
-  webtrigger.call(method, input);
+  success(webtrigger.call(method, input));
 beforeEach(() => {
   vi.useFakeTimers();
   state.records.clear();
@@ -310,7 +311,9 @@ it("preserves source and destination state when an authenticated refresh exhaust
     rpc("exchange.status", read),
   ]);
   state.elapsed = 7_000;
-  expect(await failure(rpc("exchange.start"))).toMatchObject({
+  expect(
+    await failure(webtrigger.call("exchange.start", params)),
+  ).toMatchObject({
     kind: "rpc",
     code: -32004,
   });

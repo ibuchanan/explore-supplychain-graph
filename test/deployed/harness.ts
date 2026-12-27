@@ -1,10 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { fromSafePromise } from "@forge-ahead/errors";
 import { checkDiscovery } from "@forge-ahead/rpc";
-import {
-  createRpcClient,
-  fetchTransport,
-  type RpcClientFailure,
-} from "@forge-ahead/rpc/client";
+import { createRpcClient, fetchTransport } from "@forge-ahead/rpc/client";
 import Ajv from "ajv";
 import contract from "../../src/rpc/openrpc.json" with { type: "json" };
 
@@ -21,31 +18,24 @@ export async function requireCurrentDeployment(
     result?: unknown;
   }> = createDeployedRpc(),
 ) {
-  try {
-    return await checkDiscovery(
-      {
-        async call(method) {
-          const { status, result } = await call(method, {});
+  const discovery = await checkDiscovery(
+    {
+      call(method) {
+        return fromSafePromise(call(method, {})).map(({ status, result }) => {
           if (status !== 200)
             throw new Error(
               `Deployed discovery returned HTTP ${status}; response content suppressed`,
             );
           return result;
-        },
+        });
       },
-      contract,
-    );
-  } catch (error) {
-    if (
-      error instanceof Error &&
-      "kind" in error &&
-      error.kind === "discovery-mismatch"
-    )
-      throw new Error(
-        "Deployed contract differs from src/rpc/openrpc.json; deploy the build under test before running deployed suites; content suppressed",
-      );
-    throw error;
-  }
+    },
+    contract,
+  );
+  if (discovery.isOk()) return discovery.value;
+  throw new Error(
+    "Deployed contract differs from src/rpc/openrpc.json; deploy the build under test before running deployed suites; content suppressed",
+  );
 }
 
 const issueKey = /^[A-Z][A-Z0-9_]*-[1-9][0-9]*$/;
@@ -283,17 +273,13 @@ export function createDeployedRpc(
     authenticated = true,
     expectedErrorCode?: number,
   ) => {
-    let result: unknown;
-    try {
-      result = await (authenticated ? authorized : anonymous).call(
-        method,
-        params,
-        {
-          id: "cloud",
-        },
-      );
-    } catch (error) {
-      const failure = error as RpcClientFailure;
+    const response = await (authenticated ? authorized : anonymous).call(
+      method,
+      params,
+      { id: "cloud" },
+    );
+    if (response.isErr()) {
+      const failure = response.error;
       switch (failure.kind) {
         case "http":
           return { status: failure.status, result: undefined };
@@ -317,6 +303,6 @@ export function createDeployedRpc(
       throw new Error(
         "Expected RPC failure but received success; response content suppressed",
       );
-    return { status: 200, result };
+    return { status: 200, result: response.value };
   };
 }

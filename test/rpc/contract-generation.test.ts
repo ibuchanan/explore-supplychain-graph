@@ -39,7 +39,14 @@ it("generates the library's Command artifacts and detects drift without rewritin
       expect(
         readFileSync(join(cwd, "src/rpc/generated", name), "utf8"),
         name,
-      ).toBe(content);
+      ).toBe(
+        name === "contract.ts"
+          ? content.replace(
+              '"forge-ahead-rpc/client"',
+              '"@forge-ahead/rpc/client"',
+            )
+          : content,
+      );
     }
     execFileSync("npm", ["run", "lint:check:contract"], options);
     expect(
@@ -48,13 +55,19 @@ it("generates the library's Command artifacts and detects drift without rewritin
       "validatePublicationNotification: (value: unknown) => value is PublicationNotification",
     );
 
-    const artifact = join(cwd, "src/rpc/generated/validators.js");
-    const stale = "// stale artifact\n";
-    writeFileSync(artifact, stale);
-    const check = spawnSync("npm", ["run", "lint:check:contract"], options);
-    expect(check.status).toBe(1);
-    expect(check.stderr).toMatch(/drift:.*validators\.js/i);
-    expect(readFileSync(artifact, "utf8")).toBe(stale);
+    for (const name of ["validators.js", "remediation.ts"]) {
+      const artifact = join(cwd, "src/rpc/generated", name);
+      const original = readFileSync(artifact, "utf8");
+      const stale = "// stale artifact\n";
+      writeFileSync(artifact, stale);
+      const check = spawnSync("npm", ["run", "lint:check:contract"], options);
+      expect(check.status).toBe(1);
+      expect(check.stderr).toContain(
+        `Contract drift: src/rpc/generated/${name}`,
+      );
+      expect(readFileSync(artifact, "utf8")).toBe(stale);
+      writeFileSync(artifact, original);
+    }
   } finally {
     rmSync(cwd, { force: true, recursive: true });
   }

@@ -1,10 +1,15 @@
 import "../logging/audit-runtime";
 import { expect, vi } from "vitest";
 import { runSync } from "../../src/index";
-import { authorization, cloudId, harness } from "../support/installation";
+import {
+  authorization,
+  cloudId,
+  harness,
+  success,
+} from "../support/installation";
 
 export { failure } from "../support/installation";
-export { cloudId };
+export { cloudId, success };
 export const epic = {
   id: "10042",
   key: "DEMO-42",
@@ -60,8 +65,15 @@ type ExportCallOptions = {
   route?: RouteOverride;
 };
 
-/** Export through the real webtrigger against faked Jira; resolves to the decoded result. */
-export function call({
+/** Read a successful export from the real webtrigger against faked Jira. */
+export const call = async (options?: ExportCallOptions): Promise<string> => {
+  const value = await success(callResult(options));
+  expect(typeof value).toBe("string");
+  return value as string;
+};
+
+/** Preserve the RPC Result for scenarios that expect an export to fail. */
+export function callResult({
   issue = epic,
   params = { profile: "jira-epic", issue: "DEMO-42" },
   method = "workdown.export",
@@ -69,7 +81,7 @@ export function call({
   catalog = [],
   site = cloudId,
   route,
-}: ExportCallOptions = {}): Promise<string> {
+}: ExportCallOptions = {}) {
   vi.stubGlobal("fetch", async (url: string, request: RequestInit) => {
     expect(request.headers).toMatchObject({ Authorization: authorization });
     expect(
@@ -114,5 +126,5 @@ export function call({
   return harness(runSync, site).call(
     method,
     params as Parameters<ReturnType<typeof harness>["call"]>[1],
-  ) as Promise<string>;
+  );
 }

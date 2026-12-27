@@ -6,6 +6,7 @@ import {
   forge,
   peerState,
   rpc,
+  rpcResult,
   sourceCloud,
   transportPeer,
   webhookConfiguration,
@@ -86,7 +87,7 @@ describe("peer handshake", () => {
         .map(([, value]) => value.event)
         .filter((event) => event.type === "com.workdown.connection.completed");
     expect(completionEvents()).toEqual([]);
-    expect(await failure(peer.accept())).toMatchObject({
+    expect(await failure(peer.acceptResult())).toMatchObject({
       kind: "rpc",
       code: -32019,
     });
@@ -129,7 +130,7 @@ describe("peer handshake", () => {
       const peer = await invitePendingPeer({
         afterReceive: dropAcknowledgmentOnce("ready"),
       });
-      expect(await failure(peer.accept())).toMatchObject({
+      expect(await failure(peer.acceptResult())).toMatchObject({
         kind: "rpc",
         code: -32019,
       });
@@ -158,7 +159,7 @@ describe("peer handshake", () => {
       const peer = await invitePendingPeer({
         afterReceive: dropAcknowledgmentOnce(operation),
       });
-      expect(await failure(peer.accept())).toMatchObject({
+      expect(await failure(peer.acceptResult())).toMatchObject({
         kind: "rpc",
         code: error,
       });
@@ -195,7 +196,7 @@ describe("failed peer acceptance", () => {
     async ({ setup }) => {
       const peer = await invitePendingPeer(setup());
       for (let attempt = 0; attempt < 4; attempt++) {
-        expect(await failure(peer.accept())).toMatchObject({
+        expect(await failure(peer.acceptResult())).toMatchObject({
           kind: "rpc",
           code: -32018,
         });
@@ -279,7 +280,9 @@ describe("peer revocation", () => {
         },
       }),
     ).toEqual({ value: "disabled" });
-    expect(await failure(rpc("webhooks.get", { connection }))).toMatchObject({
+    expect(
+      await failure(rpcResult("webhooks.get", { connection })),
+    ).toMatchObject({
       kind: "rpc",
       code: -32010,
     });
@@ -371,7 +374,7 @@ describe("peer revocation", () => {
     const peer = await invitePendingPeer({
       afterReceive: dropAcknowledgmentOnce("accept"),
     });
-    expect(await failure(peer.accept())).toMatchObject({
+    expect(await failure(peer.acceptResult())).toMatchObject({
       kind: "rpc",
       code: -32018,
     });
@@ -386,7 +389,7 @@ describe("peer revocation", () => {
           throw new Error("Synthetic readiness request lost before arrival");
       },
     });
-    expect(await failure(peer.accept())).toMatchObject({
+    expect(await failure(peer.acceptResult())).toMatchObject({
       kind: "rpc",
       code: -32019,
     });
