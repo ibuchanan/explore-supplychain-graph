@@ -11,14 +11,16 @@ import {
 } from "../peer-connection/connection-storage";
 import { exchange } from "../rpc";
 import { readBugSharingRoute } from "./bug-sharing";
+import {
+  type BugSharingBackfillJob,
+  type BugSharingJob,
+  isJiraId,
+  parseBugSharingJob,
+  planBugSharingBackfill,
+} from "./bug-sharing-job";
 import { type IngestionFailure, nativeRetry } from "./retry";
-import { fail } from "./retry-stage";
 import { enqueueRetry } from "./retry-queue";
-
-const jiraId = (value: unknown): value is string =>
-  typeof value === "string" &&
-  /^[1-9][0-9]{0,19}$/.test(value) &&
-  value === value.trim();
+import { fail } from "./retry-stage";
 const pageSize = 25;
 
 export async function queueBugFromJiraEvent(
@@ -45,10 +47,20 @@ export async function queueBugFromJiraEvent(
   const issue = input.issue?.id;
   const fields = input.issue?.fields;
   const projectId = fields?.project?.id;
-  if (!jiraId(issue) || !jiraId(projectId) || fields?.issuetype?.name !== "Bug")
+  if (
+    !isJiraId(issue) ||
+    !isJiraId(projectId) ||
+    fields?.issuetype?.name !== "Bug"
+  )
     return;
   const route = await readBugSharingRoute(site.cloudId, projectId);
-  if (route) await queueBug(projectId, route.revision, issue);
+  if (route)
+    await enqueueBugSharingJob({
+      kind: "bug-sharing-issue",
+      projectId,
+      revision: route.revision,
+      issue,
+    });
 }
 
 export async function consumeBugSharing(
@@ -56,8 +68,9 @@ export async function consumeBugSharing(
   site: Installation,
   retryCount: number,
 ) {
-  const { projectId, revision, kind } = body;
-  if (!jiraId(projectId) || typeof revision !== "string") return;
+  const job = parseBugSharingJob(body);
+  if (!job) return;
+  const { projectId, revision } = job;
   const load = () => readBugSharingRoute(site.cloudId, projectId);
   const route = await load();
   if (!route || route.revision !== revision) return;
@@ -85,90 +98,59 @@ export async function consumeBugSharing(
   };
   if (!(await hasProjectAdminPermission(projectId, context))) return retry();
   const current = async () => (await load())?.revision === revision;
-  if (kind === "bug-sharing-backfill") {
-    await backfillPage(context, {
-      projectId,
-      revision,
-      token: body["nextPageToken"],
-      current,
-    });
-    return retry();
+  if (job.kind === "bug-sharing-backfill") {
+    await backfillPage(context, job, current);
+  } else {
+    await exchange.shareBug(
+      { issue: job.issue, connection: route.connectionId, projectId },
+      context,
+      { current, schedule: (delay) => enqueueBugSharingJob(job, delay) },
+    );
   }
-  const { issue } = body;
-  if (kind !== "bug-sharing-issue" || !jiraId(issue)) return;
-  await exchange.shareBug(
-    { issue, connection: route.connectionId, projectId },
-    context,
-    {
-      current,
-      schedule: (delay) => queueBug(projectId, revision, issue, delay),
-    },
-  );
   return retry();
 }
 
 async function backfillPage(
   context: CommandContext,
-  {
-    projectId,
-    revision,
-    token,
-    current,
-  }: {
-    projectId: string;
-    revision: string;
-    token: unknown;
-    current: () => Promise<boolean>;
-  },
+  job: BugSharingBackfillJob,
+  current: () => Promise<boolean>,
 ) {
+  const { projectId, nextPageToken } = job;
   const query = new URLSearchParams({
     jql: `project = ${projectId} AND issuetype = "Bug" ORDER BY id ASC`,
     maxResults: String(pageSize),
     fields: "id",
     failFast: "true",
   });
-  if (typeof token === "string") query.set("nextPageToken", token);
+  if (nextPageToken !== undefined) query.set("nextPageToken", nextPageToken);
   const response = await readSourceJira(context, `search/jql?${query}`).catch(
     () => undefined,
   );
   if (!response?.ok) return;
   const page = (await response.json()) as {
-    issues?: { id?: unknown }[];
+    issues?: ({ id?: unknown } | null)[];
     nextPageToken?: unknown;
     isLast?: unknown;
   } | null;
-  if (
-    !Array.isArray(page?.issues) ||
-    page.issues.length > pageSize ||
-    !(await current())
-  )
+  const { issues, isLast, nextPageToken: next } = page ?? {};
+  if (!Array.isArray(issues) || issues.length > pageSize || !(await current()))
     return;
-  for (const row of page.issues) {
-    if (jiraId(row?.id)) await queueBug(projectId, revision, row.id);
-  }
-  const next = page.nextPageToken;
-  if (
-    page.isLast === false &&
-    typeof next === "string" &&
-    next &&
-    next !== token
-  )
-    await enqueueRetry({
-      kind: "bug-sharing-backfill",
-      projectId,
-      revision,
-      nextPageToken: next,
-    });
+  for (const followUp of planBugSharingBackfill(job, {
+    issues,
+    isLast,
+    nextPageToken: next,
+  }))
+    await enqueueBugSharingJob(followUp);
 }
 
-async function queueBug(
-  projectId: string,
-  revision: string,
-  issue: string,
+async function enqueueBugSharingJob(
+  job: BugSharingJob,
   delayInSeconds?: number,
 ) {
-  await enqueueRetry(
-    { kind: "bug-sharing-issue", projectId, revision, issue },
-    { delayInSeconds, concurrencyKey: `bug-sharing:${issue}` },
-  );
+  if (job.kind === "bug-sharing-backfill") await enqueueRetry(job);
+  else
+    await enqueueRetry(job, {
+      delayInSeconds,
+      concurrencyKey: `bug-sharing:${job.issue}`,
+    });
 }
