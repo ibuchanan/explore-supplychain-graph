@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   logRows: new Map<string, { expiresAt: string }>(),
   logStorageUnavailable: false,
   rejectPublicationWrite: false,
+  rejectSourceWrite: false,
   elapsed: 0,
   lookupElapsed: 0,
   lookupUnavailable: false,
@@ -99,7 +100,10 @@ vi.mock("../../../src/exchange/exchange-storage", () => ({
       previous: number,
       value: { updateSequenceNumber: number; publishedSequence?: number },
     ) => {
-      if (state.rejectPublicationWrite && value.publishedSequence)
+      if (
+        state.rejectSourceWrite ||
+        (state.rejectPublicationWrite && value.publishedSequence)
+      )
         throw Error("private storage diagnostic");
       const current = state.records.get(key) as
         | { updateSequenceNumber: number }
@@ -243,7 +247,10 @@ beforeEach(() => {
     if (path.endsWith("/search/jql"))
       return Response.json({ isLast: true, issues: [] });
     if (path.includes("/issue/") && state.subjectStatus !== 200)
-      return new Response(null, { status: state.subjectStatus });
+      return new Response(null, {
+        status: state.subjectStatus,
+        headers: state.subjectStatus === 429 ? { "Retry-After": "901" } : {},
+      });
     if (path.includes("/issue/"))
       return Response.json({
         id: "10042",
@@ -708,14 +715,34 @@ it("traces Subject lookup recovery when the job has no specific registration", a
   vi.advanceTimersByTime(1);
   const enqueued = await operationalLogs();
   const correlationId = enqueueCorrelation(enqueued);
-  state.lookupUnavailable = false;
-  await onRetry(queuedRefresh(), context);
+  const event = queuedRefresh();
+  expect(await onRetry(event, context)).toMatchObject({
+    _retry: true,
+    retryOptions: { retryReason: "FUNCTION_RETRY_REQUEST" },
+  });
   vi.advanceTimersByTime(1);
+  state.lookupUnavailable = false;
+  expect(
+    await onRetry(
+      {
+        ...event,
+        retryContext: {
+          retryCount: 1,
+          retryReason: "FUNCTION_RETRY_REQUEST",
+          retryData: {},
+        },
+      },
+      context,
+    ),
+  ).toBeUndefined();
+  vi.advanceTimersByTime(1);
+  expect(state.enqueue).toHaveBeenCalledOnce();
   expect(await operationalLogs(correlationId)).toMatchObject({
     ok: true,
     page: {
       events: [
-        { data: { outcome: "completed", attempt: 1 } },
+        { data: { outcome: "completed", attempt: 2 } },
+        { data: { outcome: "retry-requested", attempt: 1 } },
         { data: { outcome: "queued" } },
       ],
     },
@@ -804,6 +831,142 @@ it("does not queue recovery for a forbidden Subject read", async () => {
   await onJiraChange(changeEvent, context);
   expect(state.enqueue).not.toHaveBeenCalled();
   expect(state.ingestions).toBe(0);
+});
+
+it.each(["change", "retry"] as const)(
+  "reports budget exhaustion once on a Jira refresh %s",
+  async (origin) => {
+    let event: AsyncEvent | undefined;
+    if (origin === "retry") {
+      state.subjectStatus = 503;
+      await onJiraChange(changeEvent, context);
+      event = queuedRefresh();
+      state.subjectStatus = 200;
+    }
+    state.logRows.clear();
+    state.enqueue.mockClear();
+    state.lookupElapsed = 35_000;
+    const result = await (event
+      ? onRetry(event, context)
+      : onJiraChange(changeEvent, context));
+    if (event) expect(result).toMatchObject({ _retry: true });
+    else expect(result).toBeUndefined();
+    vi.advanceTimersByTime(1);
+    state.lookupElapsed = 0;
+    const { page } = await operationalLogs();
+    const stage = event ? "jira-refresh" : "jira-change";
+    const outcome = event ? "retry-requested" : "queued";
+    const details = page.events.map(({ data }) => data);
+    expect(
+      details.filter((data) => "stage" in data && data.stage === stage),
+    ).toMatchObject([{ outcome, reason: "deadline", attempt: 1 }]);
+    expect(
+      details.filter(
+        (data) => "event" in data && data.event === "workdown.jira-refresh",
+      ),
+    ).toMatchObject([{ outcome }]);
+    expect(state.enqueue).toHaveBeenCalledTimes(event ? 0 : 1);
+  },
+);
+
+it.each(["change", "retry"] as const)(
+  "does not retry unsupported provider delays on a Jira refresh %s",
+  async (origin) => {
+    let event: AsyncEvent | undefined;
+    if (origin === "retry") {
+      state.subjectStatus = 503;
+      await onJiraChange(changeEvent, context);
+      event = queuedRefresh();
+    }
+    state.logRows.clear();
+    state.enqueue.mockClear();
+    state.subjectStatus = 429;
+    expect(
+      await (event
+        ? onRetry(event, context)
+        : onJiraChange(changeEvent, context)),
+    ).toBeUndefined();
+    expect(state.enqueue).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    const { page } = await operationalLogs();
+    const details = page.events.map(({ data }) => data);
+    const stage = event ? "jira-refresh" : "jira-change";
+    expect(
+      details.filter((data) => "stage" in data && data.stage === stage),
+    ).toMatchObject([
+      { outcome: "retry-delay-unsupported", reason: "rate-limited" },
+    ]);
+    expect(
+      details.filter(
+        (data) => "event" in data && data.event === "workdown.jira-refresh",
+      ),
+    ).toMatchObject(
+      event
+        ? [{ outcome: "failed", reason: "retry-delay-unsupported", attempt: 1 }]
+        : [],
+    );
+  },
+);
+
+it.each(["change", "retry"] as const)(
+  "reports Exchange storage failure on a Jira refresh %s without retrying",
+  async (origin) => {
+    let event: AsyncEvent | undefined;
+    if (origin === "retry") {
+      state.subjectStatus = 503;
+      await onJiraChange(changeEvent, context);
+      event = queuedRefresh();
+      state.subjectStatus = 200;
+    }
+    state.logRows.clear();
+    state.enqueue.mockClear();
+    state.rejectSourceWrite = true;
+    expect(
+      await (event
+        ? onRetry(event, context)
+        : onJiraChange(changeEvent, context)),
+    ).toBeUndefined();
+    state.rejectSourceWrite = false;
+    expect(state.enqueue).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    const { page } = await operationalLogs();
+    const details = page.events.map(({ data }) => data);
+    const stage = event ? "jira-refresh" : "jira-change";
+    expect(
+      details.filter((data) => "stage" in data && data.stage === stage),
+    ).toMatchObject([{ outcome: "storage-failed", attempt: 1 }]);
+    expect(
+      details.filter(
+        (data) => "event" in data && data.event === "workdown.jira-refresh",
+      ),
+    ).toMatchObject(event ? [{ outcome: "failed", attempt: 1 }] : []);
+  },
+);
+
+it("skips invalid queued refresh work without tracing it as a registration miss", async () => {
+  state.subjectStatus = 503;
+  await onJiraChange(changeEvent, context);
+  const event = queuedRefresh();
+  state.logRows.clear();
+  state.enqueue.mockClear();
+  expect(
+    await onRetry(
+      { ...event, body: { ...event.body, issue: "invalid" } },
+      context,
+    ),
+  ).toBeUndefined();
+  expect(state.enqueue).not.toHaveBeenCalled();
+  vi.advanceTimersByTime(1);
+  const { page } = await operationalLogs();
+  const details = page.events.map(({ data }) => data);
+  expect(
+    details.filter((data) => "stage" in data && data.stage === "jira-refresh"),
+  ).toMatchObject([{ outcome: "skipped", reason: "invalid-work", attempt: 1 }]);
+  expect(
+    details.filter(
+      (data) => "event" in data && data.event === "workdown.jira-refresh",
+    ),
+  ).toEqual([]);
 });
 
 it("does not add a refresh job when downstream ingestion already owns the retry", async () => {

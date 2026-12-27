@@ -25,28 +25,61 @@ import { exchange } from "../../rpc";
 import { type CommandContext, type Installation, installation } from "./jira";
 import { jiraBudgetExhaustion, withJiraBudget } from "./jira-budget";
 import { eventPrincipal } from "./jira-event-adapter";
+import {
+  decideRefreshOutcome,
+  type RefreshFacts,
+  type RefreshFields,
+} from "./jira-refresh-outcome";
 
 type RefreshJob = { kind: "jira-refresh"; issue: string; connection?: string };
-
 type RefreshAttempt = { retryCount: number; correlationId: unknown };
-type DiagnosticFields = NonNullable<Parameters<typeof backgroundLog>[2]>;
 
-function refreshLog(
-  attempt: RefreshAttempt | undefined,
-  outcome: Parameters<typeof backgroundLog>[1],
-  fields: DiagnosticFields = {},
+function finishRefresh(
+  facts: RefreshFacts,
+  attempt?: RefreshAttempt,
+  enqueueId?: string,
+  recovery?: { outcome: string; reason: IngestionFailure["kind"] },
 ) {
-  backgroundLog(attempt ? "jira-refresh" : "jira-change", outcome, {
-    ...fields,
-    attempt: attempt ? attempt.retryCount + 1 : 1,
-  });
+  const decision = decideRefreshOutcome(attempt ? "retry" : "change", facts);
+  const count = attempt && attempt.retryCount + 1;
+  const correlationId = attempt ? attempt.correlationId : enqueueId;
+  const writeTrace = () => {
+    if (decision.trace)
+      jiraRefreshLog(
+        correlationId,
+        decision.trace.outcome,
+        count,
+        decision.trace.reason,
+      );
+  };
+  const traceFirst = facts.kind === "enqueue" || decision.outcome === "skipped";
+  if (traceFirst) writeTrace();
+  writeRefreshBackground(decision.background, count);
+  if (recovery) logger.info(recovery, "workdown.jira-change.recovery");
+  if (!traceFirst) writeTrace();
+  return decision;
+}
+
+function writeRefreshBackground(
+  background: ReturnType<typeof decideRefreshOutcome>["background"],
+  count?: number,
+) {
+  if (background)
+    backgroundLog(
+      count === undefined ? "jira-change" : "jira-refresh",
+      background.outcome,
+      {
+        ...background.fields,
+        attempt: count ?? 1,
+      },
+    );
 }
 
 async function recover(
   job: RefreshJob,
   failure: IngestionFailure,
   attempt?: RefreshAttempt,
-  fields: DiagnosticFields = { reason: failure.kind },
+  fields: RefreshFields = { reason: failure.kind },
 ) {
   const now = Date.now();
   const status = fail(
@@ -55,40 +88,43 @@ async function recover(
     { now, random: Math.random() },
   );
   const retry = retryDirective(status, now);
-  let outcome: string = status.state;
-  if (retry && !attempt) {
-    const correlationId = randomUUID();
-    try {
-      await enqueueRetry(
-        { ...job, correlationId },
-        { delayInSeconds: retry.delay },
-      );
-      jiraRefreshLog(correlationId, "queued");
-      refreshLog(attempt, "queued", fields);
-    } catch {
-      outcome = "enqueue-failed";
-      jiraRefreshLog(correlationId, "enqueue-unconfirmed");
-      refreshLog(attempt, "enqueue-unconfirmed", fields);
-    }
-  } else {
-    refreshLog(attempt, retry ? "retry-requested" : status.state, fields);
-  }
-  logger.info(
-    { outcome, reason: failure.kind },
-    "workdown.jira-change.recovery",
-  );
-  if (attempt) {
-    jiraRefreshLog(
-      attempt.correlationId,
-      retry ? "retry-requested" : "failed",
-      attempt.retryCount + 1,
-      status.state === "exhausted" || status.state === "retry-delay-unsupported"
-        ? status.state
-        : undefined,
+  if (!retry || attempt)
+    return finishRefresh(
+      { kind: "recovery", state: status.state, fields, retry },
+      attempt,
+      undefined,
+      {
+        outcome: status.state,
+        reason: failure.kind,
+      },
     );
-    return toInvocationRetry(retry);
+
+  const correlationId = randomUUID();
+  const acknowledged = await confirmEnqueue(
+    { ...job, correlationId },
+    retry.delay,
+  );
+  return finishRefresh(
+    { kind: "enqueue", acknowledged, fields },
+    undefined,
+    correlationId,
+    {
+      outcome: acknowledged ? status.state : "enqueue-failed",
+      reason: failure.kind,
+    },
+  );
+}
+
+async function confirmEnqueue(
+  job: RefreshJob & { correlationId: string },
+  delayInSeconds: number,
+) {
+  try {
+    await enqueueRetry(job, { delayInSeconds });
+    return true;
+  } catch {
+    return false;
   }
-  return undefined;
 }
 
 function lookupFailure(error: unknown) {
@@ -105,6 +141,25 @@ const refreshJob = (issue: string, connection?: string): RefreshJob => ({
   ...(connection === undefined ? {} : { connection }),
 });
 
+type JiraReadReport = Parameters<
+  NonNullable<CommandContext["onJiraReadFailure"]>
+>;
+
+function readFailureFacts(
+  reports: JiraReadReport[],
+  budget: ReturnType<typeof jiraBudgetExhaustion>,
+) {
+  const latest = [...reports].reverse();
+  const failure = latest.find(([, retry]) => retry !== undefined)?.[1];
+  const evidence = latest.find(([value]) => value !== undefined)?.[0];
+  return {
+    failure,
+    fields: budget
+      ? { reason: budget }
+      : (evidence ?? { reason: failure?.kind ?? "unknown" }),
+  } satisfies { failure: IngestionFailure | undefined; fields: RefreshFields };
+}
+
 async function refreshRegistration(
   site: Installation,
   registration: ExchangeRegistration,
@@ -114,50 +169,42 @@ async function refreshRegistration(
     registration.document.lastIndexOf("/") + 1,
   );
   const { connection, accountId } = registration;
-  let failure: IngestionFailure | undefined;
-  let evidence:
-    | Parameters<NonNullable<CommandContext["onJiraReadFailure"]>>[0]
-    | undefined;
-  const result = await exchange
-    .start(
+  const principal = eventPrincipal(accountId);
+  const reports: JiraReadReport[] = [];
+  let result: Awaited<ReturnType<typeof exchange.start>>;
+  try {
+    result = await exchange.start(
       { connection, profile: "jira-epic", issue },
       {
         installation: site,
-        principal: eventPrincipal(accountId),
-        onJiraReadFailure: (value, retry) => {
-          if (value) evidence = value;
-          if (retry) failure = retry;
+        principal,
+        onJiraReadFailure: (...report) => {
+          reports.push(report);
         },
       },
-    )
-    .catch((error: unknown) => {
-      refreshLog(attempt, "failed", {
-        reason: jiraBudgetExhaustion() ?? "unknown",
-      });
-      throw error;
-    });
-  let retry: Awaited<ReturnType<typeof recover>>;
-  if ("error" in result) {
-    const budget = jiraBudgetExhaustion();
-    const fields = budget
-      ? { reason: budget }
-      : (evidence ?? { reason: failure?.kind ?? "unknown" });
-    if (failure)
-      retry = await recover(
-        refreshJob(issue, connection),
-        failure,
-        attempt,
-        fields,
-      );
-    else if (result.error === "storage-unavailable")
-      refreshLog(attempt, "storage-failed");
-    else refreshLog(attempt, "failed", fields);
+    );
+  } catch {
+    const { outcome } = finishRefresh(
+      {
+        kind: "failed",
+        fields: { reason: jiraBudgetExhaustion() ?? "unknown" },
+      },
+      attempt,
+    );
+    return { outcome };
   }
-  return {
-    result,
-    retry,
-    recovered: "error" in result && failure !== undefined,
-  };
+  if (!("error" in result))
+    return finishRefresh({ kind: "registration-succeeded" }, attempt);
+
+  const { failure, fields } = readFailureFacts(reports, jiraBudgetExhaustion());
+  if (failure)
+    return recover(refreshJob(issue, connection), failure, attempt, fields);
+  return finishRefresh(
+    result.error === "storage-unavailable"
+      ? { kind: "storage-failed" }
+      : { kind: "failed", fields },
+    attempt,
+  );
 }
 
 export const onJiraChange = (
@@ -190,8 +237,12 @@ export async function retryJiraRefresh(
 ) {
   const { issue, connection, correlationId } = body;
   const attempt = { retryCount, correlationId };
-  if (typeof issue !== "string" || !/^\d+$/.test(issue)) {
-    refreshLog(attempt, "skipped", { reason: "invalid-work" });
+  if (
+    typeof issue !== "string" ||
+    !/^\d+$/.test(issue) ||
+    (connection !== undefined && typeof connection !== "string")
+  ) {
+    finishRefresh({ kind: "invalid-work" }, attempt);
     return;
   }
   if (connection === undefined)
@@ -200,54 +251,37 @@ export async function retryJiraRefresh(
       site,
       attempt,
     );
-  if (typeof connection !== "string") {
-    refreshLog(attempt, "skipped", { reason: "invalid-work" });
-    return;
-  }
+
   const document = `ari:cloud:jira:${site.cloudId}:issue/${issue}`;
   let registration: ExchangeRegistration | undefined;
   try {
     registration = await findRegistration(site.cloudId, connection, document);
   } catch (error) {
-    return recover(
+    const decision = await recover(
       refreshJob(issue, connection),
       lookupFailure(error),
       attempt,
     );
+    return toInvocationRetry(decision.retry);
   }
   if (!registration) {
-    jiraRefreshLog(correlationId, "skipped", retryCount + 1, "no-registration");
-    refreshLog(attempt, "skipped", { reason: "no-registration" });
+    finishRefresh({ kind: "no-registration" }, attempt);
     logger.info(
       { outcome: "no-registration" },
       "workdown.jira-change.recovery",
     );
     return;
   }
-  try {
-    const { result, retry, recovered } = await refreshRegistration(
-      site,
-      registration,
-      attempt,
+  const decision = await refreshRegistration(site, registration, attempt).catch(
+    () => finishRefresh({ kind: "subject", attempted: 1, failed: 1 }, attempt),
+  );
+  const retry = toInvocationRetry(decision.retry);
+  if (!retry)
+    logger.info(
+      { outcome: decision.outcome === "completed" ? "succeeded" : "failed" },
+      "workdown.jira-change.completed",
     );
-    if (!recovered)
-      jiraRefreshLog(
-        correlationId,
-        "error" in result ? "failed" : "completed",
-        retryCount + 1,
-      );
-    if (!("error" in result)) refreshLog(attempt, "completed");
-    if (!retry)
-      logger.info(
-        { outcome: "error" in result ? "failed" : "succeeded" },
-        "workdown.jira-change.completed",
-      );
-    return retry;
-  } catch {
-    jiraRefreshLog(correlationId, "failed", retryCount + 1);
-    logger.info({ outcome: "failed" }, "workdown.jira-change.completed");
-    return undefined;
-  }
+  return retry;
 }
 
 async function refreshSubject(
@@ -255,49 +289,24 @@ async function refreshSubject(
   site: Installation,
   attempt?: RefreshAttempt,
 ) {
-  let directive: Awaited<ReturnType<typeof recover>>;
-  let lookupFailed = false;
   const handle = createJiraEventHandler({
-    lookupFailed: async (issue, error) => {
-      lookupFailed = true;
-      directive = await recover(
-        refreshJob(issue),
-        lookupFailure(error),
-        attempt,
-      );
-    },
     registrations: registrationsForSubject,
-    republish: async (registration) =>
-      (await refreshRegistration(site, registration)).result,
+    republish: async (registration) => {
+      // Fan-out recovery is per registration, with its own correlation ID.
+      const { outcome } = await refreshRegistration(site, registration);
+      return outcome === "completed" ? {} : { error: outcome };
+    },
   });
-  const outcome = await handle(event, site.cloudId);
-  if (attempt && !lookupFailed) {
-    const { correlationId, retryCount } = attempt;
-    if (outcome.attempted === 0)
-      jiraRefreshLog(
-        correlationId,
-        "skipped",
-        retryCount + 1,
-        "no-registration",
-      );
-    else
-      jiraRefreshLog(
-        correlationId,
-        outcome.failed ? "failed" : "completed",
-        retryCount + 1,
-      );
-  }
-  if (!lookupFailed) logSubjectOutcome(outcome, attempt);
+  const result = await handle(event, site.cloudId);
+  const outcome = { attempted: result.attempted, failed: result.failed };
+  const decision =
+    "lookupFailure" in result
+      ? await recover(
+          refreshJob(result.lookupFailure.issue),
+          lookupFailure(result.lookupFailure.error),
+          attempt,
+        )
+      : finishRefresh({ kind: "subject", ...outcome }, attempt);
   logger.info(outcome, "workdown.jira-change.completed");
-  return directive;
-}
-
-function logSubjectOutcome(
-  outcome: { attempted: number; failed: number },
-  attempt?: RefreshAttempt,
-) {
-  if (outcome.attempted > 0 && !outcome.failed)
-    refreshLog(attempt, "completed");
-  else if (attempt && outcome.attempted === 0)
-    refreshLog(attempt, "skipped", { reason: "no-registration" });
+  return toInvocationRetry(decision.retry);
 }

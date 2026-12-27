@@ -5,7 +5,6 @@ type Dependencies = {
     cloudId: string,
     document: string,
   ) => Promise<ExchangeRegistration[]>;
-  lookupFailed?: (issue: string, error: unknown) => Promise<void>;
   republish: (registration: ExchangeRegistration) => Promise<object>;
 };
 
@@ -26,13 +25,12 @@ export function createJiraEventHandler(deps: Dependencies) {
       return result;
     const issue = input.issue.id;
     const changed = `ari:cloud:jira:${cloudId}:issue/${issue}`;
-    const registrations = await deps
-      .registrations(cloudId, changed)
-      .catch(async (error: unknown) => {
-        if (!deps.lookupFailed) throw error;
-        await deps.lookupFailed(issue, error);
-        return [];
-      });
+    let registrations: ExchangeRegistration[];
+    try {
+      registrations = await deps.registrations(cloudId, changed);
+    } catch (error) {
+      return { ...result, lookupFailure: { issue, error } };
+    }
     for (const registration of registrations) {
       if (registration.cloudId !== cloudId || registration.document !== changed)
         continue;
