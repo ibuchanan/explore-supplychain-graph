@@ -76,6 +76,7 @@ it("invokes with the verified caller when the context cloudId matches despite a 
         principal: expect.objectContaining({ accountId: "admin" }),
       }),
       { emit: expect.any(Function) },
+      { reader: expect.any(Function) },
     );
     const events = publish.mock.calls.map(([event]) => event.data);
     expect(events).toHaveLength(2);

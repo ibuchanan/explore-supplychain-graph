@@ -1,7 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { fromSafePromise } from "@forge-ahead/errors";
-import { checkDiscovery } from "@forge-ahead/rpc";
+import { checkDiscovery } from "@forge-ahead/rpc/discovery";
 import {
   createRpcClient,
   fetchTransport,

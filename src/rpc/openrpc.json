@@ -1132,7 +1132,8 @@
       "x-forge-ahead": {
         "web": true,
         "execution": "asApp",
-        "audit": "standard"
+        "audit": "standard",
+        "authority": ["jira:administer"]
       },
       "examples": [
         {
@@ -1271,7 +1272,8 @@
       "x-forge-ahead": {
         "web": true,
         "execution": "asApp",
-        "audit": "critical"
+        "audit": "critical",
+        "authority": ["jira:administer"]
       },
       "examples": [
         {
@@ -1363,7 +1365,8 @@
       "x-forge-ahead": {
         "web": true,
         "execution": "asApp",
-        "audit": "critical"
+        "audit": "critical",
+        "authority": ["jira:administer"]
       },
       "examples": [
         {
@@ -1479,7 +1482,8 @@
       "x-forge-ahead": {
         "web": true,
         "execution": "asApp",
-        "audit": "standard"
+        "audit": "standard",
+        "authority": ["jira:administer"]
       },
       "examples": [
         {
@@ -1565,7 +1569,8 @@
       "x-forge-ahead": {
         "web": true,
         "execution": "asApp",
-        "audit": "critical"
+        "audit": "critical",
+        "authority": ["jira:administer"]
       },
       "examples": [
         {
@@ -1657,7 +1662,8 @@
       "x-forge-ahead": {
         "web": true,
         "execution": "asApp",
-        "audit": "critical"
+        "audit": "critical",
+        "authority": ["jira:administer"]
       },
       "examples": [
         {
@@ -1774,7 +1780,8 @@
       "x-forge-ahead": {
         "web": true,
         "execution": "asApp",
-        "audit": "critical"
+        "audit": "critical",
+        "authority": ["jira:administer"]
       },
       "examples": [
         {
@@ -1866,7 +1873,8 @@
       "x-forge-ahead": {
         "web": true,
         "execution": "asApp",
-        "audit": "standard"
+        "audit": "standard",
+        "authority": ["jira:administer"]
       },
       "examples": [
         {

@@ -26,35 +26,59 @@ export const webPolicy = {
   },
   "logs.list": {
     "execution": "asApp",
-    "audit": "standard"
+    "audit": "standard",
+    "authority": [
+      "jira:administer"
+    ]
   },
   "connections.invite": {
     "execution": "asApp",
-    "audit": "critical"
+    "audit": "critical",
+    "authority": [
+      "jira:administer"
+    ]
   },
   "connections.import": {
     "execution": "asApp",
-    "audit": "critical"
+    "audit": "critical",
+    "authority": [
+      "jira:administer"
+    ]
   },
   "connections.list": {
     "execution": "asApp",
-    "audit": "standard"
+    "audit": "standard",
+    "authority": [
+      "jira:administer"
+    ]
   },
   "connections.accept": {
     "execution": "asApp",
-    "audit": "critical"
+    "audit": "critical",
+    "authority": [
+      "jira:administer"
+    ]
   },
   "connections.revoke": {
     "execution": "asApp",
-    "audit": "critical"
+    "audit": "critical",
+    "authority": [
+      "jira:administer"
+    ]
   },
   "webhooks.set": {
     "execution": "asApp",
-    "audit": "critical"
+    "audit": "critical",
+    "authority": [
+      "jira:administer"
+    ]
   },
   "webhooks.get": {
     "execution": "asApp",
-    "audit": "standard"
+    "audit": "standard",
+    "authority": [
+      "jira:administer"
+    ]
   },
   "bugSharing.set": {
     "execution": "asUser",

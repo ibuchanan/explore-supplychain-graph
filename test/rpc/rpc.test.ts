@@ -1,7 +1,9 @@
 import { readFileSync } from "node:fs";
 import { publishedDocument } from "@forge-ahead/rpc";
-import { describe, expect, it } from "vitest";
-import { dispatch as dispatchCommand } from "../../src/rpc";
+import { describe, expect, it, vi } from "vitest";
+import { authorityReader } from "../../src/adapters/jira/jira";
+import { logger } from "../../src/logging/logging";
+import { dispatch as dispatchCommand, invokeCommand } from "../../src/rpc";
 import contract from "../../src/rpc/openrpc.json";
 import { admittedInstallation, authorization } from "../support/installation";
 import { validateOpenRpc } from "./openrpc";
@@ -177,6 +179,14 @@ describe("critical Commands on direct dispatch", () => {
           authorization,
         },
       },
+      undefined,
+      // The jira:administer Authority reads the caller's global permission.
+      {
+        reader: async () => ({
+          status: 200,
+          body: { permissions: { ADMINISTER: { havePermission: true } } },
+        }),
+      },
     );
 
   // Invalid params reach validation only after the critical attempt gate, so
@@ -199,6 +209,73 @@ describe("critical Commands on direct dispatch", () => {
   it("still validates a standard Command for the same caller", async () => {
     await expect(asSiteAdmin("connections.list")).resolves.toMatchObject({
       error: { code: -32602 },
+    });
+  });
+});
+
+describe("Site Admin Authority on in-process invocation", () => {
+  const context = {
+    installation: admittedInstallation,
+    principal: { accountId: "caller", authorization },
+  };
+  const list = (reader?: Parameters<typeof invokeCommand>[4]) =>
+    invokeCommand("connections.list", {}, context, undefined, reader);
+  const permission = (havePermission: unknown) => async () => ({
+    status: 200,
+    body: { permissions: { ADMINISTER: { havePermission } } },
+  });
+
+  it("fails closed when no caller reader is bound", async () => {
+    const result = await list();
+    expect(result.isErr() && result.error.code).toBe(-32001);
+  });
+
+  it("denies a caller without Jira global ADMINISTER", async () => {
+    const result = await list({ reader: permission(false) });
+    expect(result.isErr() && result.error.code).toBe(-32001);
+  });
+
+  it("denies and logs when the permission read is unavailable", async () => {
+    const warn = vi.spyOn(logger, "warn").mockImplementation(() => {});
+    try {
+      const result = await list({
+        reader: async () => ({ status: 503, body: undefined }),
+      });
+      expect(result.isErr() && result.error.code).toBe(-32001);
+      expect(warn).toHaveBeenCalledWith(
+        { stage: "authorization", reason: "unavailable" },
+        "workdown.site-admin",
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+});
+
+describe("authorityReader", () => {
+  it("reads only Jira platform paths", async () => {
+    const read = vi.fn();
+    const reader = authorityReader(admittedInstallation, read);
+    await expect(reader("/wiki/rest/api/user/current")).rejects.toThrow(
+      "Unsupported product path",
+    );
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("returns the body only for a successful read", async () => {
+    const body = { permissions: { ADMINISTER: { havePermission: true } } };
+    const read = vi.fn(async (path: string) =>
+      path === "mypermissions?permissions=ADMINISTER"
+        ? Response.json(body)
+        : Response.json({ secret: true }, { status: 403 }),
+    );
+    const reader = authorityReader(admittedInstallation, read);
+    await expect(
+      reader("/rest/api/3/mypermissions?permissions=ADMINISTER"),
+    ).resolves.toEqual({ status: 200, body });
+    await expect(reader("/rest/api/3/myself")).resolves.toEqual({
+      status: 403,
+      body: undefined,
     });
   });
 });

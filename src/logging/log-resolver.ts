@@ -198,12 +198,13 @@ function defineConnectionResolvers(
                   logInspection,
                 );
               }
-              const { principal } = verified;
+              const { principal, reader } = verified;
               const result = await invoke(
                 method,
                 payload,
                 { installation: site, principal },
                 resolverAudit(site, principal),
+                { reader },
               );
               return result.isOk()
                 ? { ok: true, result: result.value }
@@ -252,12 +253,13 @@ export function createLogResolver(invoke: typeof invokeCommand) {
             verified.principal.accountId !== accountId
           )
             return { ok: false, error: "forbidden" };
-          const { principal } = verified;
+          const { principal, reader } = verified;
           const result = await invoke(
             "logs.list",
             payload,
             { installation: site, principal },
             resolverAudit(site, principal),
+            { reader },
           );
           if (result.isOk()) return { ok: true, page: result.value };
           return { ok: false, error: logError(result.error.code) };

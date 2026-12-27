@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import { createWebDispatcher, type WebOptions } from "@forge-ahead/rpc";
+import {
+  createWebDispatcher,
+  type UserReader,
+  type WebOptions,
+} from "@forge-ahead/rpc";
 import type { CommandContext } from "../adapters/jira/jira";
 import { isProjectAdmin, readSiteAdmin } from "../adapters/jira/jira";
 import { dispatchPublication, ingestWorkdown } from "../adapters/twg/graph";
@@ -138,27 +142,38 @@ export const options: WebOptions<CommandContext> = {
     !!context.principal.authorization && !!context.principal.accountId,
 };
 
-/**
- * Commands the HTTP RPC webtrigger admits only for a Site Admin (Jira global
- * `ADMINISTER`). Handlers that also check Site Admin keep doing so.
- */
-export const siteAdminCommands: ReadonlySet<string> = new Set([
-  "workdown.export",
-  "logs.list",
-  "connections.invite",
-  "connections.import",
-  "connections.list",
-  "connections.accept",
-  "connections.revoke",
-  "webhooks.get",
-  "webhooks.set",
-]);
+/** Operational logs distinguish permission outages from Authority denials. */
+export function loggedReader(reader: UserReader): UserReader {
+  return async (path, signal) => {
+    let status: number | undefined;
+    try {
+      const response = await reader(path, signal);
+      status = response.status;
+      return response;
+    } finally {
+      if (status !== 200)
+        try {
+          logger.warn(
+            { stage: "authorization", reason: "unavailable" },
+            "workdown.site-admin",
+          );
+        } catch {
+          // Operational logging must not affect authorization.
+        }
+    }
+  };
+}
 
-/** Audit records any denial; operational logs distinguish permission outages. */
+/**
+ * The HTTP RPC webtrigger admits `workdown.export` only for a Site Admin (Jira
+ * global `ADMINISTER`), while Scout lets any verified Jira user export.
+ * Commands that require Site Admin on every entry point declare the
+ * `jira:administer` Authority in the contract instead.
+ */
 export const authorizeWebCommand: NonNullable<
   WebOptions<CommandContext>["authorize"]
 > = async (method, _mode, { installation, principal }) => {
-  if (!siteAdminCommands.has(method)) return true;
+  if (method !== "workdown.export") return true;
   const allowed = await readSiteAdmin(
     principal.authorization,
     installation,
@@ -175,4 +190,21 @@ export const authorizeWebCommand: NonNullable<
   return allowed === true;
 };
 
-export const { dispatch, invoke: invokeCommand } = createWebDispatcher(options);
+const web = createWebDispatcher(options);
+export const { dispatch } = web;
+
+/** Invoke a web Command in process; its Authorities read as the caller. */
+export const invokeCommand: typeof web.invoke = (
+  method,
+  params,
+  context,
+  audit,
+  input,
+) =>
+  web.invoke(
+    method,
+    params,
+    context,
+    audit,
+    input?.reader ? { ...input, reader: loggedReader(input.reader) } : input,
+  );

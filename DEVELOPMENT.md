@@ -241,9 +241,13 @@ credential or tenant selector into JSON-RPC parameters.
 
 Authentication verifies an active Atlassian identity with one Jira `myself`
 read. Only Site Admin Commands add a Jira global `ADMINISTER` permission read
-at Command authorization. Commands may still perform their own business
-checks, such as a source Project Admin check or an in-handler Site Admin
-check shared with native entry points.
+at Command authorization. `logs.list`, `connections.*`, and `webhooks.*`
+declare the library's `jira:administer` Authority in `src/rpc/openrpc.json`,
+so it applies to every entry point, including UI Kit resolvers and Scout.
+`workdown.export` is Site Admin only over HTTP, through `authorizeWebCommand`,
+because Scout lets any verified Jira user export. Commands may still perform
+their own business checks, such as a source Project Admin check or an
+in-handler Site Admin check shared with native entry points.
 
 | Operation                                                     | Authorization and execution boundary                                                                          |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |
@@ -256,9 +260,10 @@ If the Site Admin read fails, the status is unknown: Site Admin Commands are
 denied and Forge logs record `workdown.site-admin` with reason `unavailable`;
 other Commands proceed. Credential failures still return HTTP 401 or 403.
 
-`src/index.ts` admits requests, `src/adapters/jira/jira.ts` verifies identity/permissions
-and the trusted Jira site `installContext`, and `src/rpc/index.ts` names the
-Site Admin Commands and composes the Commands. Missing or invalid installation
+`src/index.ts` admits requests. `src/adapters/jira/jira.ts` verifies
+identity and permissions, binds the caller-scoped Authority reader, and
+resolves the trusted Jira site `installContext`. `src/rpc/index.ts` composes
+the Commands. Missing or invalid installation
 binding fails closed. Headers and request parameters do not select an
 installation. Denied caller reads never fall back to app access.
 

@@ -1,5 +1,7 @@
 import type { operations } from "@forge-ahead/atlassian-api-types/jira-platform-3";
 import { err, ok } from "@forge-ahead/errors";
+import type { UserReader } from "@forge-ahead/rpc";
+import { jiraSiteInstallation } from "@forge-ahead/rpc/webtrigger";
 import { classifyFailure, type IngestionFailure } from "../../exchange/retry";
 import { checkJiraDeadline, countJiraRequest } from "./jira-budget";
 
@@ -38,17 +40,11 @@ export type CommandContext = {
   ) => void;
 };
 
+/** Resolve the Jira site only from Forge's trusted `installContext`. */
 export function installation(context: {
   installContext?: string;
 }): Installation | undefined {
-  const match =
-    /^ari:cloud:jira::site\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(
-      context.installContext ?? "",
-    );
-  const cloudId = match?.[1];
-  return cloudId
-    ? { cloudId, apiBase: `https://api.atlassian.com/ex/jira/${cloudId}` }
-    : undefined;
+  return jiraSiteInstallation(context);
 }
 
 export async function jiraGet(
@@ -218,11 +214,36 @@ export async function readSourceJiraResult(
   }
 }
 
+const jiraPlatformPath = "/rest/api/3/";
+
+/**
+ * Bind the reader that Command authorities such as `jira:administer` use to
+ * this verified credential. Only Jira platform paths are readable.
+ */
+export function authorityReader(
+  installation: Installation,
+  authorization: string | JiraReader,
+): UserReader {
+  return async (path) => {
+    if (!path.startsWith(jiraPlatformPath))
+      throw new Error("Unsupported product path");
+    const response = await jiraGet(
+      installation,
+      authorization,
+      path.slice(jiraPlatformPath.length),
+    );
+    return {
+      status: response.status,
+      body: response.ok ? await response.json() : undefined,
+    };
+  };
+}
+
 export async function authenticate(
   authorization: string | JiraReader,
   installation: Installation,
 ): Promise<
-  | { kind: "authenticated"; principal: Principal }
+  | { kind: "authenticated"; principal: Principal; reader: UserReader }
   | { kind: "unauthorized" | "forbidden" | "unavailable" }
 > {
   if (
@@ -248,6 +269,7 @@ export async function authenticate(
   return {
     kind: "authenticated" as const,
     principal: { accountId: user.accountId as string, authorization },
+    reader: authorityReader(installation, authorization),
   };
 }
 

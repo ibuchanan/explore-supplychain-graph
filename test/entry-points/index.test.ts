@@ -16,13 +16,24 @@ vi.mock("../../src/peer-connection/connection-storage", async (original) => ({
 
 import { runAsync, runSync } from "../../src/index";
 import { logger } from "../../src/logging/logging";
-import { siteAdminCommands } from "../../src/rpc";
 import {
   failure,
   type forgeContext,
   harness,
   success,
 } from "../support/installation";
+
+/** Commands the webtrigger admits only for a Site Admin. */
+const siteAdminCommands = [
+  ...document.methods
+    .filter(({ "x-forge-ahead": policy }) =>
+      (policy as { authority?: string[] } | undefined)?.authority?.includes(
+        "jira:administer",
+      ),
+    )
+    .map(({ name }) => name),
+  "workdown.export",
+];
 
 /** A well-formed discovery body for cases that exercise the transport itself. */
 const discover = JSON.stringify({
@@ -161,7 +172,11 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
     );
   });
 
-  it.each([...siteAdminCommands])(
+  it("declares Site Admin for every admin-only Command", () => {
+    expect(siteAdminCommands).toHaveLength(9);
+  });
+
+  it.each(siteAdminCommands)(
     "denies %s to a non-admin through authorization, not transport",
     async (method) => {
       const jira = stubJira({ ADMINISTER: { havePermission: false } });
@@ -187,11 +202,7 @@ describe.each([runSync, runAsync])("authenticated webtrigger", (handler) => {
         code: -32001,
       });
       expect(warn).toHaveBeenCalledWith(
-        {
-          stage: "authorization",
-          reason: "unavailable",
-          method: "webhooks.get",
-        },
+        { stage: "authorization", reason: "unavailable" },
         "workdown.site-admin",
       );
     } finally {

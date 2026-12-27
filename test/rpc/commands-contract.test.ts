@@ -141,7 +141,7 @@ describe("application Command contract", () => {
     });
   });
 
-  it("emits each reviewed web policy as only its execution mode and audit level", () => {
+  it("emits each reviewed web policy as its execution mode, audit level and Authorities", () => {
     expect(webPolicy["workdown.export"]).toEqual({
       execution: "asUser",
       audit: "standard",
@@ -149,6 +149,7 @@ describe("application Command contract", () => {
     expect(webPolicy["connections.revoke"]).toEqual({
       execution: "asApp",
       audit: "critical",
+      authority: ["jira:administer"],
     });
   });
 });

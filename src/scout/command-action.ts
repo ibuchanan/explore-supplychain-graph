@@ -227,6 +227,7 @@ export const createReadAction =
             params,
             commandContext,
             resolverAudit(site, verified.principal),
+            { reader: verified.reader },
           );
           if (!result.isOk()) {
             if (result.error.code === -32001) return deny(5, method);

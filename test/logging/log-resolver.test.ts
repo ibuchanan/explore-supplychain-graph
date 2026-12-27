@@ -51,6 +51,7 @@ it("runs the log Command with trusted session identity and returns its page", as
       installation: expect.objectContaining({ cloudId }),
     }),
     expect.objectContaining({ emit: expect.any(Function) }),
+    { reader: expect.any(Function) },
   );
 });
 
