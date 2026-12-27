@@ -3,10 +3,39 @@ import {
   type RetentionDecision,
   type RetentionInputs,
   retentionDecision,
+  sourceDeliveryDecision,
 } from "../../src/exchange/delivery-decisions";
 import { document, workdown } from "./exchange-fixtures";
 
 const now = Date.parse("2026-12-24T10:00:00.000Z");
+
+describe("sourceDeliveryDecision", () => {
+  it("does not apply the peer deadline to loopback", () => {
+    expect(
+      sourceDeliveryDecision(
+        { updateSequenceNumber: 1 },
+        undefined,
+        Date.parse("2026-12-26T10:00:00.000Z"),
+      ),
+    ).toEqual({ kind: "attempt" });
+  });
+
+  it("reports expiry at the 24-hour boundary but still attempts one millisecond earlier", () => {
+    const record = {
+      updateSequenceNumber: 1,
+      peerDelivery: { operationId: "operation", startedAt: now },
+    };
+    const fence = { connection: "peer-connection", revision: "revision" };
+    const closesAt = Date.parse("2026-12-25T10:00:00.000Z");
+
+    expect(sourceDeliveryDecision(record, fence, closesAt - 1)).toEqual({
+      kind: "attempt",
+    });
+    expect(sourceDeliveryDecision(record, fence, closesAt)).toEqual({
+      kind: "expired",
+    });
+  });
+});
 
 describe("retentionDecision", () => {
   const digest = "body-digest";

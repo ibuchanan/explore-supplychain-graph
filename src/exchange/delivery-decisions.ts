@@ -8,14 +8,20 @@ import { isDue, isStopped } from "./retry-stage";
 
 /**
  * What a Source does with a retained candidate: report a settled outcome
- * without sending, or attempt delivery now.
+ * without sending, record an expired peer delivery, or attempt delivery now.
  */
 type SourceDecision =
   | {
       kind: "report";
       result: Result<number, "connection-unavailable" | "delivery-unconfirmed">;
     }
+  | { kind: "expired" }
   | { kind: "attempt" };
+
+const deliveryWindowMs = 86_400_000;
+
+export const deliveryWindowClosed = (startedAt: number, now: number) =>
+  now >= startedAt + deliveryWindowMs;
 
 /**
  * Decides a Source delivery from its stage and peer delivery attempt.
@@ -33,21 +39,22 @@ export function sourceDeliveryDecision(
   const { delivery, peerDelivery, updateSequenceNumber } = record;
   if (peerDelivery && !fence)
     return { kind: "report", result: err("connection-unavailable") };
-  if (!delivery) return { kind: "attempt" };
-  if (delivery.state === "succeeded")
+  if (delivery?.state === "succeeded")
     return {
       kind: "report",
       result: ok(peerDelivery?.acceptedSequence ?? updateSequenceNumber),
     };
   // A definitive peer refusal stays a refusal; a loopback one is unconfirmed.
   if (
-    delivery.state === "failed" &&
+    delivery?.state === "failed" &&
     delivery.lastFailure === "authorization" &&
     peerDelivery
   )
     return { kind: "report", result: err("connection-unavailable") };
-  if (isStopped(delivery) || !isDue(delivery, now))
+  if (delivery && (isStopped(delivery) || !isDue(delivery, now)))
     return { kind: "report", result: err("delivery-unconfirmed") };
+  if (peerDelivery && deliveryWindowClosed(peerDelivery.startedAt, now))
+    return { kind: "expired" };
   return { kind: "attempt" };
 }
 

@@ -85,6 +85,54 @@ describe("Exchange source preparation and delivery", () => {
   });
 
   describe("source delivery outcomes", () => {
+    it("reports an expired peer delivery as unconfirmed and records a terminal validation failure", async () => {
+      const connection = "peer-connection";
+      const binding = { cloudId: context.installation.cloudId, connection };
+      const store = memory();
+      await store.compareAndSet(
+        exchangeDocumentKey("source", binding, document),
+        0,
+        {
+          document,
+          workdown,
+          updateSequenceNumber: 1,
+          peerDelivery: {
+            operationId: "11111111-1111-4111-8111-000000000018",
+            startedAt: 0,
+          },
+        },
+      );
+      const sendPeer = vi.fn(async () => err("delivery-expired"));
+      const schedule = vi.fn(async () => {});
+      const commands = createExchangeCommands({
+        ...defaults(),
+        store,
+        outgoingRevision: async () => "revision",
+        now: () => 86_400_000,
+        sendPeer,
+        schedule,
+      });
+
+      expect(await commands.start({ ...params, connection }, context)).toEqual(
+        err("delivery-unconfirmed"),
+      );
+      expect(
+        await commands.sourceStatus({ connection, document }, context),
+      ).toMatchObject({
+        value: {
+          delivery: {
+            state: "failed",
+            lastFailure: "validation",
+            attempts: 1,
+            lastSuccessfulSequence: null,
+            nextAttemptAt: null,
+          },
+        },
+      });
+      expect(sendPeer).not.toHaveBeenCalled();
+      expect(schedule).not.toHaveBeenCalled();
+    });
+
     it.each([
       [
         err("connection-unavailable"),
@@ -195,13 +243,15 @@ describe("Exchange source preparation and delivery", () => {
       expect(deliver).toHaveBeenCalledTimes(2);
     });
 
-    it("reuses a persisted newer peer acknowledgment without resending", async () => {
+    it("reuses a persisted newer peer acknowledgment after the delivery window closes", async () => {
+      let now = 0;
       const connection = "peer-connection";
       const peerParams = { ...params, connection };
       const sendPeer = vi.fn(async () => ok(3));
       const commands = createExchangeCommands({
         ...defaults(),
         outgoingRevision: async () => "revision",
+        now: () => now,
         sendPeer,
       });
       const expected = {
@@ -213,6 +263,7 @@ describe("Exchange source preparation and delivery", () => {
         },
       };
       expect(await commands.start(peerParams, context)).toEqual(expected);
+      now = 86_400_000;
       expect(await commands.start(peerParams, context)).toEqual(expected);
       expect(sendPeer).toHaveBeenCalledTimes(1);
       expect(

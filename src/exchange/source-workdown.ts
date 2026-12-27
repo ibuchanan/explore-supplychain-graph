@@ -63,6 +63,18 @@ type DeliveryOutcome =
       failure: unknown;
     };
 
+function rejectedReceipt(
+  error: string,
+): Extract<DeliveryOutcome, { kind: "rejected" }> {
+  return {
+    kind: "rejected",
+    receipt: err(
+      error === "connection-unavailable" ? error : "delivery-unconfirmed",
+    ),
+    failure: { kind: receiptFailureKinds.get(error) ?? "unknown" },
+  };
+}
+
 async function attemptDelivery(
   send: () => Promise<Result<number, string>>,
   sequence: number,
@@ -83,17 +95,7 @@ async function attemptDelivery(
     receipt.value >= sequence
   )
     return { kind: "accepted", receipt };
-  if ("error" in receipt) {
-    const kind = receiptFailureKinds.get(receipt.error) ?? "unknown";
-    return {
-      kind: "rejected",
-      receipt:
-        receipt.error === "connection-unavailable"
-          ? receipt
-          : err("delivery-unconfirmed"),
-      failure: { kind },
-    };
-  }
+  if ("error" in receipt) return rejectedReceipt(receipt.error);
   return {
     kind: "rejected",
     receipt: err("delivery-unconfirmed"),
@@ -132,10 +134,10 @@ async function deliverCandidate(
     previous,
     retryCount === undefined ? 1 : retryCount + 2,
   );
-  const outcome = await attemptDelivery(
-    () => receive(record, binding),
-    sequence,
-  );
+  const outcome: DeliveryOutcome =
+    decision.kind === "expired"
+      ? rejectedReceipt("delivery-expired")
+      : await attemptDelivery(() => receive(record, binding), sequence);
   const status =
     outcome.kind === "accepted"
       ? succeed(sequence, attempts)

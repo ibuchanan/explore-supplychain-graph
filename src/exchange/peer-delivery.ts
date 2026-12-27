@@ -22,6 +22,7 @@ import {
   saveDeliveryReceipt,
 } from "./delivery-receipts";
 import {
+  deliveryWindowClosed,
   type RetentionDecision,
   type RetentionInputs,
   retentionDecision,
@@ -35,7 +36,6 @@ import {
 } from "./retained-state";
 import { documentConcurrencyKey, enqueueRetry } from "./retry-queue";
 
-const deliveryWindowMs = 86_400_000;
 const maxReplyBytes = 4096;
 
 // The signed channel for one delivery, plus a check that the Connection has
@@ -111,7 +111,7 @@ export async function sendPeerDelivery(
   binding: { cloudId: string; connection: string },
 ) {
   const attempt = candidate.peerDelivery;
-  if (!attempt || Date.now() >= attempt.startedAt + deliveryWindowMs)
+  if (!attempt || deliveryWindowClosed(attempt.startedAt, Date.now()))
     return err("delivery-expired");
   const route = await deliveryRoute(binding.connection, binding.cloudId);
   if (!route) return err("connection-unavailable");
