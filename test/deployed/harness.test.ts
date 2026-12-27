@@ -183,14 +183,17 @@ describe("deployed RPC helper", () => {
         response({
           jsonrpc: "2.0",
           id: "cloud",
-          error: { code: -32006, message: "private" },
+          error: {
+            code: -32006,
+            message: "private",
+            data: { remediation: {} },
+          },
         }),
       ),
     );
-    expect(await call("workdown.export", {}, true, -32006)).toEqual({
-      status: 200,
-      errorCode: -32006,
-    });
+    expect(
+      await call("workdown.export", {}, true, -32006, { remediation: {} }),
+    ).toEqual({ status: 200, errorCode: -32006 });
     await expect(
       createDeployedRpc(
         env,
@@ -198,6 +201,24 @@ describe("deployed RPC helper", () => {
       )("workdown.export", {}, true, -32006),
     ).rejects.toThrow(/Expected RPC failure/);
   });
+  it("rejects an expected RPC error whose data does not match, without exposing it", async () => {
+    const call = createDeployedRpc(
+      env,
+      vi.fn<typeof fetch>().mockResolvedValue(
+        response({
+          jsonrpc: "2.0",
+          id: "cloud",
+          error: { code: -32602, message: "private", data: "private data" },
+        }),
+      ),
+    );
+    await expect(
+      call("workdown.export", {}, true, -32602, { remediation: {} }),
+    ).rejects.toThrow(
+      /^Deployed RPC error data did not match; response content suppressed$/,
+    );
+  });
+
   it("requires connection credentials and HTTPS before making requests", () => {
     const request = vi.fn<typeof fetch>();
     expect(() => createDeployedRpc({}, request)).toThrow(/WORKDOWN_RPC_URL/);

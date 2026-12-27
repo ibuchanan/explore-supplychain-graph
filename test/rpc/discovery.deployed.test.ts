@@ -53,6 +53,46 @@ it("reads the complete bundled Markdown through the deployed Forge webtrigger", 
   expect(response.result).toBe(expected);
 }, 45_000);
 
+it.each([
+  [
+    "pre-handler validation",
+    {},
+    -32602,
+    {
+      action: "correct_input",
+      message:
+        "Pass a Jira issue key or ID as `issue` and a supported Workdown profile as `profile`.",
+    },
+  ],
+  [
+    "handler profile mismatch",
+    { profile: "jira-bug" },
+    -32002,
+    {
+      action: "review_profile",
+      message:
+        "The work item did not meet the requested profile's rules. Review the supported Workdown profiles before trying again.",
+    },
+  ],
+] as const)(
+  "returns export remediation for %s",
+  async (_source, params, code, remediation) => {
+    const epic = Object.values(scenarios.issues).find(
+      (issue) => !("errorCode" in issue.expected),
+    );
+    if (!epic) throw new Error("Configure a successful Epic export scenario");
+    const response = await call(
+      "workdown.export",
+      { issue: epic.key, ...params },
+      true,
+      code,
+      { remediation },
+    );
+    expect(response).toEqual({ status: 200, errorCode: code });
+  },
+  25_000,
+);
+
 for (const [alias, issue] of Object.entries(scenarios.issues)) {
   if (!("errorCode" in issue.expected)) {
     const expectedDescription = issue.expected.description;

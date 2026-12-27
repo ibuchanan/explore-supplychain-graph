@@ -1,4 +1,5 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { isDeepStrictEqual } from "node:util";
 import { fromSafePromise } from "@forge-ahead/errors";
 import { checkDiscovery } from "@forge-ahead/rpc";
 import { createRpcClient, fetchTransport } from "@forge-ahead/rpc/client";
@@ -272,6 +273,7 @@ export function createDeployedRpc(
     params: Record<string, unknown>,
     authenticated = true,
     expectedErrorCode?: number,
+    expectedErrorData?: Record<string, unknown>,
   ) => {
     const response = await (authenticated ? authorized : anonymous).call(
       method,
@@ -284,8 +286,16 @@ export function createDeployedRpc(
         case "http":
           return { status: failure.status, result: undefined };
         case "rpc":
-          if (failure.code === expectedErrorCode)
+          if (failure.code === expectedErrorCode) {
+            if (
+              expectedErrorData !== undefined &&
+              !isDeepStrictEqual(failure.error.data, expectedErrorData)
+            )
+              throw new Error(
+                "Deployed RPC error data did not match; response content suppressed",
+              );
             return { status: 200, errorCode: failure.code };
+          }
           throw new Error(
             `Deployed RPC failed with JSON-RPC code ${failure.code}; response content suppressed`,
           );
