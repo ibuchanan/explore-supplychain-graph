@@ -23,6 +23,10 @@ export async function requireCurrentDeployment(
     {
       call(method) {
         return fromSafePromise(call(method, {})).map(({ status, result }) => {
+          if (status === 424)
+            throw new Error(
+              "Deployed verification blocked by infrastructure: rpc.discover returned HTTP 424; discovery and dependent tests did not run; response content suppressed",
+            );
           if (status !== 200)
             throw new Error(
               `Deployed discovery returned HTTP ${status}; response content suppressed`,

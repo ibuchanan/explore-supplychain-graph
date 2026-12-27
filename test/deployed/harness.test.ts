@@ -324,6 +324,14 @@ describe("stale deployment gate", () => {
     ).rejects.toThrow(/differs from src\/rpc\/openrpc\.json.*suppressed/);
   });
 
+  it("reports HTTP 424 as an infrastructure block without exposing the response", async () => {
+    await expect(
+      requireCurrentDeployment(discovered(424, "private response")),
+    ).rejects.toThrow(
+      /^Deployed verification blocked by infrastructure: rpc\.discover returned HTTP 424; discovery and dependent tests did not run; response content suppressed$/,
+    );
+  });
+
   it("reports a failed discovery by status only", async () => {
     await expect(
       requireCurrentDeployment(discovered(401, undefined)),
