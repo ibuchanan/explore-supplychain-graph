@@ -159,6 +159,20 @@ it("fails safely to rerun when the claim write records nothing", async () => {
   expect(forge.getUrl).not.toHaveBeenCalled();
 });
 
+it("reports partial at force-create when the mutation outcome is unknown", async () => {
+  fixture();
+  forge.getUrl.mockRejectedValue(new Error("request outcome unknown"));
+  expect(await run()).toEqual({
+    ok: false,
+    code: -32603,
+    outcome: "partial",
+    step: "force-create",
+    reason: "operation-failed",
+    retiredCount: 0,
+  });
+  expect(forge.deleteUrl).not.toHaveBeenCalled();
+});
+
 it.each(["invalid", "unregistered"])(
   "does not delete without a verified replacement: %s",
   async (variant) => {

@@ -235,7 +235,12 @@ function project(
 
 const readDeadline = new Error("logs deadline exhausted");
 type ReadStage =
-  "authorization" | "runtime-identity" | "query" | "storage" | "cursor";
+  | "authorization"
+  | "runtime-identity"
+  | "query"
+  | "cursor-open"
+  | "storage"
+  | "cursor-seal";
 
 async function withReadDeadline<T>(promise: Promise<T>): Promise<T> {
   let timer: NodeJS.Timeout | undefined;
@@ -272,7 +277,7 @@ export async function listLogs(
     let expiresAt = Date.now() + cursorTtlMs;
     let forgeCursor: string | undefined;
     if (params.cursor) {
-      stage = "cursor";
+      stage = "cursor-open";
       const continuation = await openCursor(params.cursor, params);
       if (!continuation) return err("invalid-params");
       forgeCursor = continuation.forgeCursor;
@@ -294,7 +299,7 @@ export async function listLogs(
     const events = page.results
       .map((row) => project(row, selectedQuery))
       .filter((event): event is Page["events"][number] => event !== undefined);
-    stage = "cursor";
+    stage = "cursor-seal";
     const cursor = page.nextCursor
       ? await sealCursor({
           query,

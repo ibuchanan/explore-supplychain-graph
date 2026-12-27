@@ -109,7 +109,9 @@ function deny(gate: 1 | 2 | 3 | 4 | 5 | 6, method: string) {
     : ({ ok: false, code: -32001 } as const);
 }
 
-function warnFailure(method: string, code: number, stage: string) {
+type ReadStage = "context" | "input" | "authentication" | "preview" | "command";
+
+function warnFailure(method: string, code: number, stage: ReadStage) {
   try {
     logger.warn({ method, code, stage }, "workdown.scout.failed");
   } catch {
@@ -191,7 +193,7 @@ export const createReadAction =
     const requestId = randomUUID();
     return withLogContext({ operation: "scout", requestId }, () =>
       withJiraBudget(async () => {
-        let stage = "context";
+        let stage: ReadStage = "context";
         try {
           const site = installation(context);
           const accountId = context.principal?.accountId;

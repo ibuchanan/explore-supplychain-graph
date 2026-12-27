@@ -586,6 +586,41 @@ describe("logs.list reader", () => {
       warn.mockRestore();
     }
   });
+  it.each(["cursor-open", "cursor-seal"] as const)(
+    "reports %s when cursor storage is unavailable",
+    async (stage) => {
+      const { kvs } = await import("@forge/kvs");
+      const { listLogs } = await import("../../src/logging/logs");
+      nextCursor = "forge-continuation";
+      const params = { kind: "operational" } as const;
+      const first = await listLogs(params, context());
+      if (!first.isOk() || !first.value.nextCursor)
+        throw Error("Missing token");
+      const input =
+        stage === "cursor-open"
+          ? { ...params, cursor: first.value.nextCursor }
+          : params;
+      const getSecret = vi
+        .spyOn(kvs, "getSecret")
+        .mockRejectedValue(new Error("unavailable"));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        await expect(listLogs(input, context())).resolves.toEqual({
+          error: "logs-unavailable",
+        });
+        expect(warn).toHaveBeenCalledTimes(1);
+        expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toMatchObject({
+          msg: "workdown.logs.read-failed",
+          stage,
+          reason: "exception",
+        });
+      } finally {
+        warn.mockRestore();
+        getSecret.mockRestore();
+      }
+    },
+  );
+
   it("rejects tampered and foreign continuation tokens without a storage query", async () => {
     const { listLogs } = await import("../../src/logging/logs");
     nextCursor = "private-forge-cursor";

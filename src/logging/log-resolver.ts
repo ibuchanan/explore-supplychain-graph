@@ -30,14 +30,22 @@ const peerCommands = [
 ] as const;
 
 type DiagnosticMode = "inspection" | "repair";
-type DiagnosticLog = (fields: Record<string, unknown>) => void;
+type DiagnosticStage =
+  | "resolver-context"
+  | "jira-admin-check"
+  | "installation-context"
+  | "query-urls"
+  | "repair";
+type DiagnosticLog = (
+  fields: Record<string, unknown> & { stage?: never },
+) => void;
 
 async function runEndpointDiagnostic(
   mode: DiagnosticMode,
   runtime: ReturnType<typeof getAppContext>,
   cloudId: string,
   payload: unknown,
-  setStage: (stage: string) => void,
+  setStage: (stage: DiagnosticStage) => void,
   log: DiagnosticLog,
 ) {
   setStage("installation-context");
@@ -137,7 +145,7 @@ function defineConnectionResolvers(
         withLogContext({ operation: "connection-resolver", requestId }, () =>
           withJiraBudget(async () => {
             let logInspection: DiagnosticLog | undefined;
-            let inspectionStage = "resolver-context";
+            let inspectionStage: DiagnosticStage = "resolver-context";
             try {
               const runtime = mode ? getAppContext() : undefined;
               if (runtime) {
@@ -148,8 +156,8 @@ function defineConnectionResolvers(
                     JSON.stringify({
                       event: `workdown.connection.peer-endpoint-${mode}`,
                       requestId,
-                      stage: inspectionStage,
                       ...fields,
+                      stage: inspectionStage,
                     }),
                   );
                 logInspection({ outcome: "started" });

@@ -104,7 +104,6 @@ export async function repairPeerEndpoint(
   const issue = (url: string) => peerEndpointIssue(url, installationId);
   const safeToRetire = (url: string) => safelyMismatched(url, installationId);
   let step: RepairStep = "check-claim";
-  let mutationAttempted = false;
   let retiredCount = 0;
   const trace = (fields: Record<string, unknown>) =>
     log({ step, runtimeInstallationId: installationId, ...fields });
@@ -113,7 +112,10 @@ export async function repairPeerEndpoint(
     trace({ outcome: "started", retiredCount });
   };
   const failed = (reason: string) => {
-    const outcome = mutationAttempted ? "partial" : "failed";
+    const outcome =
+      repairSteps.indexOf(step) >= repairSteps.indexOf("force-create")
+        ? "partial"
+        : "failed";
     trace({ outcome, reason, retiredCount });
     return {
       ok: false,
@@ -152,7 +154,6 @@ export async function repairPeerEndpoint(
     if (claim !== "claimed") return refuseClaim(claim);
 
     advance("force-create");
-    mutationAttempted = true;
     const replacement = await webTrigger.getUrl(moduleKey, true);
     const replacementIssue = issue(replacement);
     trace({
