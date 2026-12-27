@@ -112,7 +112,9 @@ export function retryDirective(status: StageStatus, now: number) {
   } as const;
 }
 
-export function toInvocationRetry(retry: ReturnType<typeof retryDirective>) {
+export type RetryDirective = NonNullable<ReturnType<typeof retryDirective>>;
+
+export function toInvocationRetry(retry: RetryDirective | undefined) {
   if (!retry) return undefined;
   return new InvocationError({
     retryAfter: retry.delay,

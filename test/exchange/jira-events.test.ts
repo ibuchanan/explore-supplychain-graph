@@ -46,7 +46,7 @@ describe("Jira product event intake", () => {
       ],
       republish: async () => {
         calls++;
-        return {};
+        return ok(undefined);
       },
     });
     for (const event of [
@@ -57,10 +57,9 @@ describe("Jira product event intake", () => {
       { eventType: "avi:jira:created:issue", issue: { id: "10042" } },
       { eventType: "avi:jira:deleted:issue", issue: { id: "10042" } },
     ]) {
-      expect(await handler(event, cloudId)).toEqual({
-        attempted: 0,
-        failed: 0,
-      });
+      expect(await handler(event, cloudId)).toEqual(
+        ok({ attempted: 0, failed: 0 }),
+      );
     }
     await handler(
       { eventType: "avi:jira:updated:issue", issue: { id: "10042" } },
@@ -78,7 +77,7 @@ describe("Jira product event intake", () => {
       republish: async (current) => {
         if (current.accountId === "denied")
           throw new Error("private permission details");
-        return {};
+        return ok(undefined);
       },
     });
     expect(
@@ -90,7 +89,7 @@ describe("Jira product event intake", () => {
         },
         cloudId,
       ),
-    ).toEqual({ attempted: 2, failed: 1 });
+    ).toEqual(ok({ attempted: 2, failed: 1 }));
   });
   it.each([
     "avi:jira:created:issue",
@@ -105,7 +104,7 @@ describe("Jira product event intake", () => {
       ],
       republish: async (current) => {
         selected.push(current.document);
-        return {};
+        return ok(undefined);
       },
     });
     expect(
@@ -121,7 +120,7 @@ describe("Jira product event intake", () => {
         },
         cloudId,
       ),
-    ).toEqual({ attempted: 0, failed: 0 });
+    ).toEqual(ok({ attempted: 0, failed: 0 }));
     expect(selected).toEqual([]);
   });
   it("ignores child-only changes but refreshes their snapshot on the next Subject update without duplicate Publications", async () => {
@@ -160,14 +159,14 @@ describe("Jira product event intake", () => {
         { eventType: "avi:jira:updated:issue", issue: { id: "10044" } },
         cloudId,
       ),
-    ).toEqual({ attempted: 0, failed: 0 });
+    ).toEqual(ok({ attempted: 0, failed: 0 }));
     expect(publications).toBe(1);
     expect(
       await handler(
         { eventType: "avi:jira:updated:issue", issue: { id: "10042" } },
         cloudId,
       ),
-    ).toEqual({ attempted: 1, failed: 0 });
+    ).toEqual(ok({ attempted: 1, failed: 0 }));
     await handler(
       { eventType: "avi:jira:updated:issue", issue: { id: "10042" } },
       cloudId,

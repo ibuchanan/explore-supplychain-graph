@@ -199,6 +199,9 @@ function providerDelaySeconds(retryAfter: string | undefined, now: number) {
  * the fourth attempt exhausts; anything else retries after jittered backoff,
  * no sooner than the provider asked.
  */
+/** The states a failed attempt can leave its stage in. */
+export type FailedAttemptState = (RetryingStage | FailedStage)["state"];
+
 export function fail(
   failure: IngestionFailure,
   attempt: {

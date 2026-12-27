@@ -369,10 +369,15 @@ export function connectionSetupLog(
   }
 }
 
-type BackgroundData = Extract<
+export type BackgroundData = Extract<
   StoredOperationalEvent["data"],
   { event: "workdown.background" }
 >;
+
+export type BackgroundFields = Pick<
+  BackgroundData,
+  "reason" | "attempt" | "dependencyStatus"
+> & { handoffId?: string };
 
 export const validHandoffId = (value: unknown): value is string =>
   typeof value === "string" &&
@@ -383,9 +388,7 @@ export const validHandoffId = (value: unknown): value is string =>
 export function backgroundLog(
   stage: BackgroundData["stage"],
   outcome: BackgroundData["outcome"],
-  fields: Pick<BackgroundData, "reason" | "attempt" | "dependencyStatus"> & {
-    handoffId?: string;
-  } = {},
+  fields: BackgroundFields = {},
 ) {
   const level =
     outcome === "storage-failed" ||
@@ -412,7 +415,7 @@ export function backgroundLog(
   }
 }
 
-type JiraRefreshData = Extract<
+export type JiraRefreshData = Extract<
   StoredOperationalEvent["data"],
   { event: "workdown.jira-refresh" }
 >;

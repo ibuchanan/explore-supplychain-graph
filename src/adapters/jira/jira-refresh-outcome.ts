@@ -1,124 +1,152 @@
-import type { retryDirective } from "../../exchange/retry";
-import type { fail } from "../../exchange/retry-stage";
-import type { backgroundLog, jiraRefreshLog } from "../../logging/logging";
+import type { RetryDirective } from "../../exchange/retry";
+import type { FailedAttemptState } from "../../exchange/retry-stage";
+import type {
+  BackgroundData,
+  BackgroundFields,
+  JiraRefreshData,
+} from "../../logging/logging";
 
-export type RefreshFields = NonNullable<Parameters<typeof backgroundLog>[2]>;
-type Trace = {
-  outcome: Parameters<typeof jiraRefreshLog>[1];
-  reason?: Parameters<typeof jiraRefreshLog>[3];
-};
+type RefreshOrigin = "change" | "retry";
 
-type Directive = NonNullable<ReturnType<typeof retryDirective>>;
-type RecoveryState = ReturnType<typeof fail>["state"];
+/** What one refresh run observed, collected at the Jira and queue boundaries. */
 export type RefreshFacts =
   | { kind: "registration-succeeded" }
   | { kind: "subject"; attempted: number; failed: number }
   | { kind: "invalid-work" | "no-registration" }
-  | { kind: "failed"; fields: RefreshFields }
+  | { kind: "failed"; fields: BackgroundFields }
   | { kind: "storage-failed" }
   | {
       kind: "recovery";
-      state: RecoveryState;
-      fields: RefreshFields;
-      retry?: Directive | undefined;
+      state: FailedAttemptState;
+      fields: BackgroundFields;
+      retry: RetryDirective | undefined;
     }
-  | { kind: "enqueue"; acknowledged: boolean; fields: RefreshFields };
+  | {
+      kind: "enqueue";
+      acknowledged: boolean;
+      correlationId: string;
+      fields: BackgroundFields;
+    };
 
-type Decision = {
-  outcome: Trace["outcome"];
-  trace?: Trace;
+/**
+ * How a run settles: its outcome, the trace reason, and the background record.
+ * A Subject with failed registrations has no background record of its own;
+ * each registration already reported its failure.
+ */
+type RefreshDecision = {
+  outcome: JiraRefreshData["outcome"];
+  reason?: JiraRefreshData["reason"];
   background?: {
-    outcome: Parameters<typeof backgroundLog>[1];
-    fields?: RefreshFields;
+    outcome: BackgroundData["outcome"];
+    fields?: BackgroundFields;
   };
-  retry?: Directive;
+  retry?: RetryDirective;
 };
 
-export function decideRefreshOutcome(
-  origin: "change" | "retry",
-  facts: RefreshFacts,
-): Decision {
-  const queued = origin === "retry";
+function decideRefreshOutcome(facts: RefreshFacts): RefreshDecision {
   switch (facts.kind) {
     case "enqueue": {
       const outcome = facts.acknowledged ? "queued" : "enqueue-unconfirmed";
-      return {
-        outcome,
-        background: { outcome, fields: facts.fields },
-        trace: { outcome },
-      };
+      return { outcome, background: { outcome, fields: facts.fields } };
     }
     case "recovery":
-      return recoveryOutcome(queued, facts);
-    case "registration-succeeded":
-      return queued ? completed(queued) : { outcome: "completed" };
+      return recovered(facts);
     case "subject":
-      if (!facts.attempted) return noRegistration(queued);
-      if (facts.failed)
-        return {
-          outcome: "failed",
-          ...(queued && { trace: { outcome: "failed" } }),
-        };
-      return completed(queued);
-    case "no-registration":
-      return noRegistration(queued);
-    case "invalid-work":
-      return {
-        outcome: "skipped",
-        background: { outcome: "skipped", fields: { reason: "invalid-work" } },
-      };
+      return subjectOutcome(facts);
     case "failed":
-    case "storage-failed":
       return {
         outcome: "failed",
-        background: {
-          outcome: facts.kind,
-          ...(facts.kind === "failed" && { fields: facts.fields }),
-        },
-        ...(queued && { trace: { outcome: "failed" } }),
+        background: { outcome: "failed", fields: facts.fields },
       };
+    default:
+      return settled[facts.kind];
   }
 }
 
-function recoveryOutcome(
-  queued: boolean,
-  facts: Extract<RefreshFacts, { kind: "recovery" }>,
-): Decision {
-  if (facts.retry && queued)
+function recovered({
+  state,
+  fields,
+  retry,
+}: Extract<RefreshFacts, { kind: "recovery" }>): RefreshDecision {
+  if (retry)
     return {
       outcome: "retry-requested",
-      retry: facts.retry,
-      background: { outcome: "retry-requested", fields: facts.fields },
-      trace: { outcome: "retry-requested" },
+      retry,
+      background: { outcome: "retry-requested", fields },
     };
-  const reason =
-    facts.state === "exhausted" || facts.state === "retry-delay-unsupported"
-      ? facts.state
-      : undefined;
   return {
     outcome: "failed",
-    background: { outcome: facts.state, fields: facts.fields },
-    ...(queued && { trace: { outcome: "failed", reason } }),
+    ...((state === "exhausted" || state === "retry-delay-unsupported") && {
+      reason: state,
+    }),
+    background: { outcome: state, fields },
   };
 }
 
-function completed(queued: boolean): Decision {
+function subjectOutcome({
+  attempted,
+  failed,
+}: Extract<RefreshFacts, { kind: "subject" }>): RefreshDecision {
+  if (!attempted) return noRegistration;
+  return failed ? { outcome: "failed" } : completed;
+}
+
+const completed: RefreshDecision = {
+  outcome: "completed",
+  background: { outcome: "completed" },
+};
+
+const noRegistration: RefreshDecision = {
+  outcome: "skipped",
+  reason: "no-registration",
+  background: { outcome: "skipped", fields: { reason: "no-registration" } },
+};
+
+/** Facts without a payload always settle the same way. */
+const settled: Record<
+  Exclude<RefreshFacts["kind"], "enqueue" | "recovery" | "subject" | "failed">,
+  RefreshDecision
+> = {
+  "registration-succeeded": completed,
+  "no-registration": noRegistration,
+  "invalid-work": {
+    outcome: "skipped",
+    background: { outcome: "skipped", fields: { reason: "invalid-work" } },
+  },
+  "storage-failed": {
+    outcome: "failed",
+    background: { outcome: "storage-failed" },
+  },
+};
+
+/**
+ * A change run reports once for its Subject, so one fanned-out registration's
+ * success and a Subject without registrations stay out of the background log.
+ */
+const reportsBackground = (origin: RefreshOrigin, facts: RefreshFacts) =>
+  origin === "retry" ||
+  !(
+    facts.kind === "registration-succeeded" ||
+    (facts.kind === "subject" && !facts.attempted)
+  );
+
+/** Only a queued run, and the change that queued it, has a refresh trace. */
+const reportsTrace = (origin: RefreshOrigin, facts: RefreshFacts) =>
+  facts.kind === "enqueue" ||
+  (origin === "retry" && facts.kind !== "invalid-work");
+
+/** The decision plus the records this run's origin writes for it. */
+export function refreshReport(origin: RefreshOrigin, facts: RefreshFacts) {
+  const decision = decideRefreshOutcome(facts);
+  const { outcome, reason, background } = decision;
+  const stage: BackgroundData["stage"] =
+    origin === "retry" ? "jira-refresh" : "jira-change";
   return {
-    outcome: "completed",
-    background: { outcome: "completed" },
-    ...(queued && { trace: { outcome: "completed" } }),
+    decision,
+    background:
+      background && reportsBackground(origin, facts)
+        ? { stage, ...background }
+        : undefined,
+    trace: reportsTrace(origin, facts) ? { outcome, reason } : undefined,
   };
-}
-
-function noRegistration(queued: boolean): Decision {
-  return queued
-    ? {
-        outcome: "skipped",
-        background: {
-          outcome: "skipped",
-          fields: { reason: "no-registration" },
-        },
-        trace: { outcome: "skipped", reason: "no-registration" },
-      }
-    : { outcome: "skipped" };
 }
