@@ -102,15 +102,6 @@ export const exportableWorkdown = (workdown: string) =>
 
 function validRetainedProgress(record: RetainedProgress): boolean {
   return (
-    validRetainedSequenceAndStages(record) &&
-    publicationProgress(record) !== undefined
-  );
-}
-
-export function validRetainedSequenceAndStages(
-  record: RetainedProgress,
-): boolean {
-  return (
     typeof record === "object" &&
     record !== null &&
     validateDocumentId(record.document) &&
@@ -129,7 +120,84 @@ export function validRetainedSequenceAndStages(
               (status.sequence ?? record.updateSequenceNumber))),
     ) &&
     Number.isSafeInteger(record.updateSequenceNumber) &&
-    record.updateSequenceNumber >= 1
+    record.updateSequenceNumber >= 1 &&
+    publicationProgress(record) !== undefined
+  );
+}
+
+/** Source progress carries no Destination fields and never a persisted claim. */
+export function validSourceProgress(
+  record: RetainedProgress,
+  loopback: boolean,
+): boolean {
+  const { delivery, peerDelivery } = record;
+  return (
+    validRetainedProgress(record) &&
+    [
+      record.ingestion,
+      record.notification,
+      record.publishedSequence,
+      record.notificationPending,
+      record.graphProjection,
+    ].every((field) => field === undefined) &&
+    delivery?.state !== "running" &&
+    !(loopback && peerDelivery !== undefined) &&
+    validPeerAttempt(peerDelivery, record.updateSequenceNumber, delivery?.state)
+  );
+}
+
+/** Destination progress carries no Source fields. */
+export function validDestinationProgress(
+  record: RetainedProgress,
+  loopback: boolean,
+): boolean {
+  const { ingestion, notification } = record;
+  return (
+    validRetainedProgress(record) &&
+    record.delivery === undefined &&
+    record.peerDelivery === undefined &&
+    // Only a peer Destination worker durably claims the stage before doing its
+    // work. Source and loopback attempt inline without persisting that claim.
+    !(
+      loopback &&
+      [ingestion, notification].some((stage) => stage?.state === "running")
+    ) &&
+    validProjection(record.graphProjection, record.publishedSequence)
+  );
+}
+
+function validPeerAttempt(
+  attempt: RetainedProgress["peerDelivery"],
+  prepared: number,
+  state: RetryStageStatus["state"] | undefined,
+) {
+  if (attempt === undefined) return true;
+  if (
+    typeof attempt?.operationId !== "string" ||
+    !attempt.operationId ||
+    !Number.isFinite(attempt.startedAt)
+  )
+    return false;
+  const { acceptedSequence } = attempt;
+  return (
+    acceptedSequence === undefined ||
+    (state === "succeeded" &&
+      Number.isSafeInteger(acceptedSequence) &&
+      acceptedSequence >= prepared)
+  );
+}
+
+function validProjection(
+  projection: RetainedProgress["graphProjection"],
+  published: number | undefined,
+) {
+  return (
+    projection === undefined ||
+    (typeof projection?.connector === "string" &&
+      !!projection.connector &&
+      Number.isSafeInteger(projection.sequence) &&
+      projection.sequence >= 1 &&
+      projection.sequence <= (published ?? 0))
   );
 }
 
