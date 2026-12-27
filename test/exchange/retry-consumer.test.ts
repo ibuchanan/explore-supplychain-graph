@@ -243,8 +243,8 @@ function destinationFixture(mode: "peer" | "loopback") {
       effects.push(`ingestion:${item.updateSequenceNumber}`);
       return ok(undefined);
     },
-    notify: async ({ params }) => {
-      effects.push(`notification:${params.updateSequenceNumber}`);
+    notify: async ({ updateSequenceNumber }) => {
+      effects.push(`notification:${updateSequenceNumber}`);
       return ok("delivered");
     },
   });

@@ -37,6 +37,11 @@ replayed. Replay updates projection metadata only.
 ## Destination Automation
 
 `publication.published` is an internal notification, not a Forge App Event.
+The RPC library builds and validates the notification against the OpenRPC
+catalog before dispatch to local handlers. Invalid payloads do not reach
+handlers and stop the notification stage as a validation failure. The app
+classifies handler failures and owns retries and deduplication; notification
+failure does not undo acknowledged ingestion.
 A rule that needs the content must separately authenticate a Destination-local
 `document.get` and check its actual sequence. The rule owns duplicate-effect
 handling. See the [direct smoke-test evidence][automation]; Forge-to-Automation

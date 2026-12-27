@@ -11,9 +11,8 @@ import {
 } from "../peer-connection/connection-storage";
 import { uuid } from "../peer-connection/peer-wire";
 import type { Commands } from "../rpc/generated/contract";
-import type { PublicationNotification } from "../rpc/generated/extensions.js";
 import { inputValidators } from "../rpc/generated/validators.js";
-import type { NotificationResult } from "./publication";
+import type { NotificationResult, PublicationEnvelope } from "./publication";
 
 type Configuration = NonNullable<
   Commands["webhooks.set"]["params"]["configuration"]
@@ -52,7 +51,7 @@ const eligible = async (connection: string) => {
 
 export async function notifyAutomation({
   params: { connection, loopback, document, updateSequenceNumber },
-}: PublicationNotification): Promise<NotificationResult> {
+}: PublicationEnvelope): Promise<NotificationResult> {
   if (loopback || !(await eligible(connection))) return ok("disabled");
   const configuration = await kvs.getSecret<Configuration>(key(connection));
   if (configuration == null) return ok("disabled");

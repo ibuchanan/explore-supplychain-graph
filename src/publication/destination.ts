@@ -26,7 +26,7 @@ import {
 } from "../exchange/retry-stage";
 import { saveStage } from "../exchange/stage-storage";
 import { backgroundLog } from "../logging/logging";
-import type { PublicationNotification } from "../rpc/generated/extensions.js";
+import type { Notifications } from "../rpc/generated/contract";
 import type { NotificationResult } from "./publication";
 import { nextPublicationStep, type PublicationStep } from "./publication-step";
 
@@ -49,7 +49,7 @@ export type PublicationDependencies = {
     fence?: { connection: string; revision: string },
   ) => Promise<Result<undefined | GraphAcknowledgment, IngestionFailure>>;
   notify?: (
-    notification: PublicationNotification,
+    params: Notifications["publication.published"],
   ) => Promise<NotificationResult>;
   reportPublication?: (
     stage:
@@ -93,14 +93,10 @@ function notifyPublication(
   return deps.notificationEnabled === false || !deps.notify
     ? Promise.resolve(ok("disabled" as const))
     : deps.notify({
-        jsonrpc: "2.0",
-        method: "publication.published",
-        params: {
-          connection: binding.connection,
-          loopback: binding.connection === "development-loopback",
-          document,
-          updateSequenceNumber: sequence,
-        },
+        connection: binding.connection,
+        loopback: binding.connection === "development-loopback",
+        document,
+        updateSequenceNumber: sequence,
       });
 }
 

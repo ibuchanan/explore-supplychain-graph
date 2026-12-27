@@ -66,8 +66,8 @@ async function run(
       outcome(`ingest ${record.updateSequenceNumber}`)
         ? err(failure)
         : ok(undefined),
-    notify: async (notification) =>
-      outcome(`notify ${notification.params.updateSequenceNumber}`)
+    notify: async (params) =>
+      outcome(`notify ${params.updateSequenceNumber}`)
         ? err(failure)
         : ok("delivered" as const),
     schedule: async (body) => {

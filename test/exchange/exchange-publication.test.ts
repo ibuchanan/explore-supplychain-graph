@@ -1,8 +1,11 @@
 import { err, ok } from "@forge-ahead/errors";
 import { createWebDispatcher } from "@forge-ahead/rpc";
+import { createRecordingSend } from "@forge-ahead/rpc/testing";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
 import { createExchangeCommands } from "../../src/exchange/exchange-commands";
+import { logger } from "../../src/logging/logging";
+import { createPublicationDispatcher } from "../../src/publication/publication";
 import { options } from "../../src/rpc";
 import {
   context,
@@ -61,14 +64,16 @@ describe("Exchange publication", () => {
     });
   });
   it("publishes only acknowledged ingestion and dispatches an identity-only JSON-RPC notification once", async () => {
-    const notifications: unknown[] = [];
+    const { envelopes, send } = createRecordingSend();
     const commands = createExchangeCommands({
       ...defaults(),
       ingest: async () => ok(undefined),
-      notify: async (notification) => {
-        notifications.push(notification);
-        return ok("delivered" as const);
-      },
+      notify: createPublicationDispatcher([
+        async (notification) => {
+          send(notification);
+          return ok("delivered");
+        },
+      ]),
     });
     await commands.start(params, context);
     expect(await commands.status(read, context)).toMatchObject({
@@ -80,7 +85,7 @@ describe("Exchange publication", () => {
       },
     });
     await commands.start(params, context);
-    expect(notifications).toEqual([
+    expect(envelopes).toEqual([
       {
         jsonrpc: "2.0",
         method: "publication.published",
@@ -176,27 +181,76 @@ describe("Exchange publication", () => {
     [403, "failed", "authorization"],
     [503, "retrying", "unavailable"],
   ] as const)(
-    "classifies thrown notification status %s without undoing ingestion",
+    "classifies rejected Publication handler status %s without undoing ingestion",
     async (status, state, lastFailure) => {
       const schedule = vi.fn(async () => {});
       const commands = createExchangeCommands({
         ...defaults(),
         ingest: async () => ok(undefined),
-        notify: async () => {
-          throw { status };
-        },
+        notify: createPublicationDispatcher([
+          async () => {
+            throw { status };
+          },
+        ]),
         schedule,
       });
-      expect(await commands.start(params, context)).toHaveProperty("value");
-      expect(await commands.status(read, context)).toMatchObject({
-        value: {
-          publishedSequence: 1,
-          notification: { state, lastFailure, attempts: 1 },
-        },
-      });
-      expect(schedule).toHaveBeenCalledTimes(state === "retrying" ? 1 : 0);
+      const log = vi.spyOn(logger, state === "retrying" ? "warn" : "error");
+      try {
+        expect(await commands.start(params, context)).toHaveProperty("value");
+        expect(await commands.status(read, context)).toMatchObject({
+          value: {
+            publishedSequence: 1,
+            notification: { state, lastFailure, attempts: 1 },
+          },
+        });
+        expect(schedule).toHaveBeenCalledTimes(state === "retrying" ? 1 : 0);
+        expect(log).toHaveBeenCalledWith(
+          expect.objectContaining({
+            stage: "notification",
+            outcome: state,
+            reason: lastFailure,
+          }),
+          "workdown.background",
+        );
+      } finally {
+        log.mockRestore();
+      }
     },
   );
+
+  it("stops the notification stage without queueing an invalid Publication payload", async () => {
+    const { envelopes, send } = createRecordingSend();
+    const dispatch = createPublicationDispatcher([
+      async (notification) => {
+        send(notification);
+        return ok("delivered");
+      },
+    ]);
+    const schedule = vi.fn(async () => {});
+    const commands = createExchangeCommands({
+      ...defaults(),
+      ingest: async () => ok(undefined),
+      notify: (payload) => {
+        const invalid = { ...payload, workdown };
+        return dispatch(invalid);
+      },
+      schedule,
+    });
+
+    expect(await commands.start(params, context)).toHaveProperty("value");
+    expect(await commands.status(read, context)).toMatchObject({
+      value: {
+        publishedSequence: 1,
+        notification: {
+          state: "failed",
+          lastFailure: "validation",
+          attempts: 1,
+        },
+      },
+    });
+    expect(envelopes).toEqual([]);
+    expect(schedule).not.toHaveBeenCalled();
+  });
   it("does not publish a superseded acknowledgment or regress the latest retained sequence", async () => {
     let release = () => {};
     const gate = new Promise<void>((resolve) => {
@@ -218,10 +272,12 @@ describe("Exchange publication", () => {
         }
         return ok(undefined);
       },
-      notify: async (event) => {
-        notifications.push(event);
-        return ok("delivered" as const);
-      },
+      notify: createPublicationDispatcher([
+        async (event) => {
+          notifications.push(event);
+          return ok("delivered");
+        },
+      ]),
     });
     const first = commands.start(params, context);
     await started;
@@ -257,7 +313,7 @@ describe("Exchange publication", () => {
       },
       notify: async (event) => {
         if (notifyFails) return err({ kind: "unknown" as const });
-        delivered.push(event.params.updateSequenceNumber);
+        delivered.push(event.updateSequenceNumber);
         return ok("delivered" as const);
       },
     });
@@ -314,7 +370,7 @@ describe("Exchange publication", () => {
       ingest: async () => ok(undefined),
       notify: async (event) => {
         if (fail) throw new Error("offline");
-        sequences.push(event.params.updateSequenceNumber);
+        sequences.push(event.updateSequenceNumber);
         return ok("delivered" as const);
       },
     });
@@ -517,7 +573,7 @@ describe("Exchange publication", () => {
               return ok(undefined);
             },
             notify: async (event) => {
-              delivered.push(event.params.updateSequenceNumber);
+              delivered.push(event.updateSequenceNumber);
               return ok("delivered" as const);
             },
           });

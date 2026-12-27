@@ -51,9 +51,10 @@ it("generates the library's Command artifacts and detects drift without rewritin
     execFileSync("npm", ["run", "lint:check:contract"], options);
     expect(
       readFileSync(join(cwd, "src/rpc/generated/extensions.d.ts"), "utf8"),
-    ).toContain(
-      "validatePublicationNotification: (value: unknown) => value is PublicationNotification",
-    );
+    ).not.toContain("PublicationNotification");
+    expect(
+      readFileSync(join(cwd, "src/rpc/generated/validators.js"), "utf8"),
+    ).toContain("notificationValidators");
 
     for (const name of ["validators.js", "remediation.ts"]) {
       const artifact = join(cwd, "src/rpc/generated", name);

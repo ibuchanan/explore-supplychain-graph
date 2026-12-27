@@ -274,26 +274,20 @@ it("dispatches only valid identity-only JSON-RPC notifications to local handlers
       updateSequenceNumber: 7,
     },
   };
-  await expect(dispatch(notification)).resolves.toEqual(ok("delivered"));
+  await expect(dispatch(notification.params)).resolves.toEqual(ok("delivered"));
   expect(seen).toEqual([notification]);
   await expect(
-    createPublicationDispatcher([async () => ok("disabled")])(notification),
+    createPublicationDispatcher([async () => ok("disabled")])(
+      notification.params,
+    ),
   ).resolves.toEqual(ok("disabled"));
   const failure = err({ kind: "rate-limited" as const, retryAfter: "60" });
   await expect(
-    createPublicationDispatcher([async () => failure])(notification),
+    createPublicationDispatcher([async () => failure])(notification.params),
   ).resolves.toEqual(failure);
-  await expect(dispatch({ ...notification, id: 1 })).rejects.toThrow();
-  await expect(
-    dispatch({ ...notification, params: { ...notification.params, workdown } }),
-  ).rejects.toThrow();
-  await expect(
-    createPublicationDispatcher([
-      async () => {
-        throw new Error("consumer unavailable");
-      },
-    ])(notification),
-  ).rejects.toThrow("consumer unavailable");
+  const invalid = { ...notification.params, workdown };
+  await expect(dispatch(invalid)).resolves.toEqual(err({ kind: "validation" }));
+  expect(seen).toEqual([notification]);
 });
 it("ingests exact Workdown bytes as a workspace-visible document and rejects partial or absent acknowledgments", async () => {
   const requests: unknown[] = [];

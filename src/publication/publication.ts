@@ -1,13 +1,13 @@
 import { createHash } from "node:crypto";
 import type { types } from "@forge/teamwork-graph";
-import { ok, type Result } from "@forge-ahead/errors";
+import { err, ok, type Result } from "@forge-ahead/errors";
+import { createNotifier } from "@forge-ahead/rpc";
 import { parse } from "yaml";
 import type { Binding, RetainedDocument } from "../exchange/exchange-commands";
 import { classifyFailure, type IngestionFailure } from "../exchange/retry";
-import {
-  type PublicationNotification,
-  validatePublicationNotification,
-} from "../rpc/generated/extensions.js";
+import type { Notifications } from "../rpc/generated/contract";
+import { notificationValidators } from "../rpc/generated/validators.js";
+import catalog from "../rpc/openrpc.json";
 
 export type { IngestionFailure } from "../exchange/retry";
 export type NotificationResult = Result<
@@ -15,21 +15,39 @@ export type NotificationResult = Result<
   IngestionFailure
 >;
 
+type PublicationParams = Notifications["publication.published"];
+export type PublicationEnvelope = {
+  jsonrpc: "2.0";
+  method: "publication.published";
+  params: PublicationParams;
+};
+
 export function createPublicationDispatcher(
   handlers: Array<
-    (notification: PublicationNotification) => Promise<NotificationResult>
+    (notification: PublicationEnvelope) => Promise<NotificationResult>
   >,
 ) {
-  return async (notification: unknown): Promise<NotificationResult> => {
-    if (!validatePublicationNotification(notification))
-      throw new Error("Invalid Publication notification");
-    let delivered = false;
-    for (const handler of handlers) {
-      const outcome = await handler(notification);
-      if ("error" in outcome) return outcome;
-      if (outcome.value === "delivered") delivered = true;
-    }
-    return ok(delivered ? "delivered" : "disabled");
+  const notify = createNotifier({
+    catalog,
+    validators: notificationValidators,
+    async send(notification): Promise<NotificationResult> {
+      let delivered = false;
+      for (const handler of handlers) {
+        const outcome = await handler(notification);
+        if ("error" in outcome) return outcome;
+        if (outcome.value === "delivered") delivered = true;
+      }
+      return ok(delivered ? "delivered" : "disabled");
+    },
+  });
+  return async (params: PublicationParams): Promise<NotificationResult> => {
+    const result = await notify("publication.published", params);
+    if ("value" in result) return result.value;
+    return err(
+      result.error.kind === "send-failed"
+        ? classifyFailure(result.error.cause)
+        : { kind: "validation" },
+    );
   };
 }
 

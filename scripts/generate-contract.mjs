@@ -18,34 +18,20 @@ const components = [
 ];
 const schemas = catalog.components.schemas;
 const prefix = "#/components/schemas/";
-const notification = catalog["x-notifications"].find(
-  ({ name }) => name === "publication.published",
-);
-const notificationSchema = {
-  type: "object",
-  additionalProperties: false,
-  required: ["jsonrpc", "method", "params"],
-  properties: {
-    jsonrpc: { const: "2.0" },
-    method: { const: notification.name },
-    params: notification.payload,
-  },
-};
 const auxSchemaId = "urn:workdown:command-extensions";
 const aux = new Ajv({ code: { source: true, esm: true }, strict: true });
 aux.addSchema(
   JSON.parse(
-    JSON.stringify({
-      $id: auxSchemaId,
-      definitions: { ...schemas, PublicationNotification: notificationSchema },
-    }).replaceAll(prefix, "#/definitions/"),
+    JSON.stringify({ $id: auxSchemaId, definitions: schemas }).replaceAll(
+      prefix,
+      "#/definitions/",
+    ),
   ),
 );
-const extensions = [...components, "PublicationNotification"];
 const auxCode = standaloneCode(
   aux,
   Object.fromEntries(
-    extensions.map((name) => [
+    components.map((name) => [
       `validate${name}`,
       `${auxSchemaId}#/definitions/${name}`,
     ]),
@@ -56,13 +42,9 @@ const auxCode = standaloneCode(
 );
 if (auxCode.includes("require("))
   throw new Error("Unsupported Ajv runtime helper in ESM output");
-const auxDeclarations = extensions
+const auxDeclarations = components
   .map((name) => {
-    const type = schemaType(
-      name === "PublicationNotification" ? notificationSchema : schemas[name],
-      schemas,
-      prefix,
-    );
+    const type = schemaType(schemas[name], schemas, prefix);
     return `export type ${name} = ${type};\nexport const validate${name}: (value: unknown) => value is ${name};\n`;
   })
   .join("");
