@@ -4,7 +4,6 @@ import { digest, sign } from "../../src/peer-connection/peer-wire";
 import {
   destination,
   destinationEndpoint,
-  forge,
   peerState,
   scriptPeerReply,
   sourceCloud,

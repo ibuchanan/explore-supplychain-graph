@@ -199,6 +199,61 @@ const params = {
   profile: "jira-epic",
   issue: "10042",
 };
+const jiraRoutes: [suffix: string, respond: () => Response][] = [
+  [
+    "/myself",
+    () =>
+      Response.json({
+        accountId: "admin",
+        active: true,
+        accountType: "atlassian",
+      }),
+  ],
+  [
+    "/mypermissions",
+    () =>
+      Response.json({
+        permissions: {
+          ADMINISTER: { havePermission: true },
+          ADMINISTER_PROJECTS: { havePermission: state.sharingAllowed },
+        },
+      }),
+  ],
+  [
+    "/field/search",
+    () => Response.json({ startAt: 0, total: 0, isLast: true, values: [] }),
+  ],
+  [
+    "/serverInfo",
+    () => Response.json({ baseUrl: "https://source.example.com" }),
+  ],
+  ["/search/jql", () => Response.json({ isLast: true, issues: [] })],
+];
+function subjectResponse() {
+  if (state.subjectStatus !== 200)
+    return new Response(null, {
+      status: state.subjectStatus,
+      headers: state.subjectStatus === 429 ? { "Retry-After": "901" } : {},
+    });
+  return Response.json({
+    id: "10042",
+    key: "DEMO-42",
+    fields: {
+      summary: state.summary,
+      issuetype: { name: "Epic", hierarchyLevel: 1 },
+      updated: "2026-11-15T10:30:00.000Z",
+      description: null,
+      security: null,
+      project: { id: "10000", simplified: false },
+      status: null,
+      resolution: null,
+      priority: null,
+      labels: [],
+      created: null,
+      duedate: null,
+    },
+  });
+}
 const webtrigger = harness();
 const rpc = (method: string, input: Record<string, unknown> = params) =>
   success(webtrigger.call(method, input));
@@ -226,50 +281,9 @@ beforeEach(() => {
     state.requests++;
     const path = new URL(url).pathname;
     vi.advanceTimersByTime(state.elapsed);
-    if (path.endsWith("/myself"))
-      return Response.json({
-        accountId: "admin",
-        active: true,
-        accountType: "atlassian",
-      });
-    if (path.endsWith("/mypermissions"))
-      return Response.json({
-        permissions: {
-          ADMINISTER: { havePermission: true },
-          ADMINISTER_PROJECTS: { havePermission: state.sharingAllowed },
-        },
-      });
-    if (path.endsWith("/field/search")) {
-      return Response.json({ startAt: 0, total: 0, isLast: true, values: [] });
-    }
-    if (path.endsWith("/serverInfo"))
-      return Response.json({ baseUrl: "https://source.example.com" });
-    if (path.endsWith("/search/jql"))
-      return Response.json({ isLast: true, issues: [] });
-    if (path.includes("/issue/") && state.subjectStatus !== 200)
-      return new Response(null, {
-        status: state.subjectStatus,
-        headers: state.subjectStatus === 429 ? { "Retry-After": "901" } : {},
-      });
-    if (path.includes("/issue/"))
-      return Response.json({
-        id: "10042",
-        key: "DEMO-42",
-        fields: {
-          summary: state.summary,
-          issuetype: { name: "Epic", hierarchyLevel: 1 },
-          updated: "2026-11-15T10:30:00.000Z",
-          description: null,
-          security: null,
-          project: { id: "10000", simplified: false },
-          status: null,
-          resolution: null,
-          priority: null,
-          labels: [],
-          created: null,
-          duedate: null,
-        },
-      });
+    const route = jiraRoutes.find(([suffix]) => path.endsWith(suffix));
+    if (route) return route[1]();
+    if (path.includes("/issue/")) return subjectResponse();
     throw new Error("Unexpected request");
   });
 });

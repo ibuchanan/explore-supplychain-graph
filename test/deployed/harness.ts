@@ -2,7 +2,11 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { fromSafePromise } from "@forge-ahead/errors";
 import { checkDiscovery } from "@forge-ahead/rpc";
-import { createRpcClient, fetchTransport } from "@forge-ahead/rpc/client";
+import {
+  createRpcClient,
+  fetchTransport,
+  type RpcClientFailure,
+} from "@forge-ahead/rpc/client";
 import Ajv from "ajv";
 import contract from "../../src/rpc/openrpc.json" with { type: "json" };
 
@@ -284,39 +288,52 @@ export function createDeployedRpc(
       params,
       { id: "cloud" },
     );
-    if (response.isErr()) {
-      const failure = response.error;
-      switch (failure.kind) {
-        case "http":
-          return { status: failure.status, result: undefined };
-        case "rpc":
-          if (failure.code === expectedErrorCode) {
-            if (
-              expectedErrorData !== undefined &&
-              !isDeepStrictEqual(failure.error.data, expectedErrorData)
-            )
-              throw new Error(
-                "Deployed RPC error data did not match; response content suppressed",
-              );
-            return { status: 200, errorCode: failure.code };
-          }
-          throw new Error(
-            `Deployed RPC failed with JSON-RPC code ${failure.code}; response content suppressed`,
-          );
-        case "transport":
-          throw new Error(
-            "Deployed RPC request failed; connection details suppressed",
-          );
-        default:
-          throw new Error(
-            "Invalid deployed RPC response; response content suppressed",
-          );
-      }
-    }
+    if (response.isErr())
+      return deployedRpcFailure(
+        response.error,
+        expectedErrorCode,
+        expectedErrorData,
+      );
     if (expectedErrorCode !== undefined)
       throw new Error(
         "Expected RPC failure but received success; response content suppressed",
       );
     return { status: 200, result: response.value };
   };
+}
+
+/**
+ * Maps a deployed RPC failure to a test result, or throws without echoing
+ * response content.
+ */
+function deployedRpcFailure(
+  failure: RpcClientFailure,
+  expectedErrorCode?: number,
+  expectedErrorData?: Record<string, unknown>,
+): { status: number; result?: unknown; errorCode?: number } {
+  switch (failure.kind) {
+    case "http":
+      return { status: failure.status, result: undefined };
+    case "rpc":
+      if (failure.code !== expectedErrorCode)
+        throw new Error(
+          `Deployed RPC failed with JSON-RPC code ${failure.code}; response content suppressed`,
+        );
+      if (
+        expectedErrorData !== undefined &&
+        !isDeepStrictEqual(failure.error.data, expectedErrorData)
+      )
+        throw new Error(
+          "Deployed RPC error data did not match; response content suppressed",
+        );
+      return { status: 200, errorCode: failure.code };
+    case "transport":
+      throw new Error(
+        "Deployed RPC request failed; connection details suppressed",
+      );
+    default:
+      throw new Error(
+        "Invalid deployed RPC response; response content suppressed",
+      );
+  }
 }
