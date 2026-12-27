@@ -1,5 +1,5 @@
 import type { Stored } from "./exchange-entity";
-import type { RetainedDocument } from "./retained-state";
+import { publicationProgress, type RetainedDocument } from "./retained-state";
 
 const publicationVersion = (sequence?: number, pending?: boolean) =>
   JSON.stringify([sequence ?? null, pending ?? null]);
@@ -49,24 +49,15 @@ export function retainedMetadata(
     throw new Error("Invalid retained metadata");
   const fields = payload as Record<string, unknown>;
   const { publishedSequence, notificationPending } = fields;
-  const validSequence =
-    publishedSequence === undefined ||
-    (typeof publishedSequence === "number" &&
-      Number.isSafeInteger(publishedSequence) &&
-      publishedSequence >= 1 &&
-      publishedSequence <= updateSequenceNumber);
-  const validPending =
-    notificationPending === undefined ||
-    typeof notificationPending === "boolean";
-  if (
-    !validSequence ||
-    !validPending ||
-    (notificationPending === true && publishedSequence === undefined)
-  )
-    throw new Error("Invalid publication metadata");
-  const expectedPublication = storedPublication(
+  const progress = publicationProgress({
+    updateSequenceNumber,
     publishedSequence,
     notificationPending,
+  });
+  if (!progress) throw new Error("Invalid publication metadata");
+  const expectedPublication = storedPublication(
+    progress.published,
+    notificationPending === undefined ? undefined : progress.pending,
   );
   if (row.publication !== expectedPublication)
     throw new Error("Invalid publication metadata");

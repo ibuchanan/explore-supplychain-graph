@@ -169,6 +169,19 @@ it("advances fenced notification progress without loading retained Workdown", as
   });
   expect(reads.filter((key) => /:\d$/.test(key))).toEqual([]);
 });
+it("rejects a stored pending notification without a published sequence", async () => {
+  const key = "pending-without-publication";
+  state.records.set(sha256(key), {
+    version: "1",
+    publication: "[null,true]",
+    payload: { document: record.document, notificationPending: true },
+  });
+
+  await expect(exchangeStore.readProgress(key)).rejects.toThrow(
+    "Invalid publication metadata",
+  );
+});
+
 it("rejects corrupt publication metadata rather than exposing a false acknowledgment", async () => {
   await exchangeStore.compareAndSet("corrupt", 0, record);
   const metadata = [...state.records.values()].find(

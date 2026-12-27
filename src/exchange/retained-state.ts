@@ -62,18 +62,32 @@ export type PublicationProgress = { latest: number } & (
   | { published: number; pending: boolean }
 );
 
-/** The one check of the pending-requires-published invariant; undefined when broken. */
-export function publicationProgress(
-  record: Pick<
-    RetainedProgress,
-    "updateSequenceNumber" | "publishedSequence" | "notificationPending"
-  >,
-): PublicationProgress | undefined {
-  const latest = record.updateSequenceNumber;
-  const published = record.publishedSequence;
+/** Reads Publication progress for a valid update sequence; undefined when invalid. */
+export function publicationProgress({
+  updateSequenceNumber: latest,
+  publishedSequence: published,
+  notificationPending,
+}: {
+  updateSequenceNumber: number;
+  publishedSequence?: unknown;
+  notificationPending?: unknown;
+}): PublicationProgress | undefined {
+  if (
+    notificationPending !== undefined &&
+    typeof notificationPending !== "boolean"
+  )
+    return undefined;
+  const pending = notificationPending === true;
   if (published === undefined)
-    return record.notificationPending ? undefined : { latest, pending: false };
-  return { latest, published, pending: record.notificationPending === true };
+    return pending ? undefined : { latest, pending: false };
+  if (
+    typeof published !== "number" ||
+    !Number.isSafeInteger(published) ||
+    published < 1 ||
+    published > latest
+  )
+    return undefined;
+  return { latest, published, pending };
 }
 
 export const workdownIdentity = (workdown: string): string =>
@@ -107,12 +121,6 @@ export function validRetainedProgress(record: RetainedProgress): boolean {
     ) &&
     Number.isSafeInteger(record.updateSequenceNumber) &&
     record.updateSequenceNumber >= 1 &&
-    (record.publishedSequence === undefined ||
-      (Number.isSafeInteger(record.publishedSequence) &&
-        record.publishedSequence >= 1 &&
-        record.publishedSequence <= record.updateSequenceNumber)) &&
-    (record.notificationPending === undefined ||
-      typeof record.notificationPending === "boolean") &&
     publicationProgress(record) !== undefined
   );
 }
