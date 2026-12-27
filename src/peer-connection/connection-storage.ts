@@ -98,8 +98,6 @@ export async function writeLifecycle(
   }
 }
 
-export const revocationWindowMs = 600_000;
-
 /** The lifecycle behind a listed record; the plain record if none exists yet. */
 export async function inspectConnection(
   initial: ConnectionRecord,

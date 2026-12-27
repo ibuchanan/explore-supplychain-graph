@@ -1,6 +1,7 @@
-import { revocationWindowMs } from "./connection-storage";
+import { hasQueuedWithdrawalWork } from "../exchange/withdrawal-stage";
 import type { PhaseKey, Payload } from "./lifecycle-transition";
 import { transition } from "./lifecycle-transition";
+import { notificationWindowClosed } from "./revocation-window";
 
 /** Seconds before each queued notification retry, before jitter. */
 export const notificationRetryDelays = [5, 15, 45];
@@ -51,10 +52,6 @@ const generation = ({ record, accept }: Payload) =>
   record.credentialGeneration ??
   (record.direction === "incoming" && accept ? 1 : undefined);
 
-/** Ticket 012: the window closes at exactly revokedAt + revocationWindowMs. */
-export const notificationWindowClosed = ({ revokedAt }: Payload, now: number) =>
-  revokedAt !== undefined && now >= revokedAt + revocationWindowMs;
-
 /**
  * How a notification settles: verified peer evidence, either a reply to the
  * recorded send or the peer's own revocation receipt, or giving up.
@@ -72,12 +69,8 @@ type WithdrawalRun = {
   basis: Progress;
 };
 
-// Withdrawal never records running (ticket 011); only pending and retrying
-// stages still have work queued.
 const inProgress = ({ storage, twg }: Withdrawal) =>
-  [storage, twg].some(
-    ({ state }) => state === "pending" || state === "retrying",
-  );
+  [storage, twg].some(hasQueuedWithdrawalWork);
 
 /** Named Peer Connection revocation and withdrawal transitions. */
 export const revocation = {

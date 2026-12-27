@@ -1,9 +1,10 @@
-import { type Lifecycle, revocationWindowMs } from "./connection-storage";
+import { hasQueuedWithdrawalWork } from "../exchange/withdrawal-stage";
+import type { Lifecycle } from "./connection-storage";
 import { maxSends, windowMs } from "./handshake-common";
+import { notificationWindowClosed } from "./revocation-window";
 
 type StoredRecord = Lifecycle["payload"]["record"];
 type Notification = NonNullable<StoredRecord["revocationNotification"]>;
-type WithdrawalStage = NonNullable<StoredRecord["withdrawal"]>["storage"];
 
 /** Combinations no writer produces; each is reported, never treated as valid. */
 type Inconsistency =
@@ -58,26 +59,18 @@ export type ConnectionPhase =
       notification?: Notification;
     };
 
-// Ticket 012: the window closes at exactly revokedAt + revocationWindowMs, and
-// after that a stored pending notification can never settle as acknowledged.
-const notificationAt = (
-  { record, revokedAt }: Lifecycle["payload"],
-  now: number,
-) =>
-  record.revocationNotification === "pending" &&
-  revokedAt !== undefined &&
-  now >= revokedAt + revocationWindowMs
+const notificationAt = (payload: Lifecycle["payload"], now: number) => {
+  const { revocationNotification } = payload.record;
+  return revocationNotification === "pending" &&
+    notificationWindowClosed(payload, now)
     ? "failed"
-    : record.revocationNotification;
+    : revocationNotification;
+};
 
-// Withdrawal never records running (ticket 011); only pending and retrying
-// stages still have work queued.
 const stages = ({ storage, twg }: NonNullable<StoredRecord["withdrawal"]>) => [
   storage,
   twg,
 ];
-const queued = ({ state }: WithdrawalStage) =>
-  state === "pending" || state === "retrying";
 
 type Payload = Lifecycle["payload"];
 type Check = (payload: Payload) => Inconsistency | undefined;
@@ -129,7 +122,9 @@ const inconsistency: Check = (payload) => {
 const withdrawalPhase = ({ direction, withdrawal }: StoredRecord) => {
   if (direction === "outgoing") return "not-applicable";
   if (!withdrawal) return "unknown";
-  return stages(withdrawal).some(queued) ? "in-progress" : "settled";
+  return stages(withdrawal).some(hasQueuedWithdrawalWork)
+    ? "in-progress"
+    : "settled";
 };
 
 function pendingPhase(

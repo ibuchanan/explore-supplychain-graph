@@ -11,6 +11,11 @@ type Checkpoint = NonNullable<
 >;
 type Position = { cursor: string | null; connectorIndex: number };
 
+// Withdrawal never records `running` (ticket 011): the queue serializes
+// workers per Connection, and an interrupted run leaves the stage queued.
+export const hasQueuedWithdrawalWork = ({ state }: StageStatus) =>
+  state === "pending" || state === "retrying";
+
 /**
  * What one worker run did to a stage's inventory: the position after the
  * target it reached, whether it removed anything, and any failure. A failure
@@ -30,10 +35,8 @@ const status = (state: StageStatus["state"]): StageStatus => ({
  * The next checkpoint and status of one Destination withdrawal stage after a
  * worker run. A transient failure retries from the same checkpoint under the
  * shared retry stage policy; a stopped failure is kept, the first one winning,
- * while cleanup moves on to the remaining targets. Withdrawal never reports
- * `running` (ticket 011): one queued worker runs per Connection, and an
- * interrupted run leaves the stored stage `pending` or `retrying`. Pure: the
- * caller supplies the clock and persists the result.
+ * while cleanup moves on to the remaining targets. Pure: the caller supplies
+ * the clock and persists the result.
  */
 export function withdrawalStageOutcome(
   checkpoint: Checkpoint,

@@ -8,7 +8,6 @@ import {
   type Lifecycle,
   readLifecycle,
   readPeerSecret,
-  revocationWindowMs,
   storePeerSecret,
   writeLifecycle,
 } from "./connection-storage";
@@ -21,11 +20,14 @@ import {
 import { notFound, rejected } from "./peer-replies";
 import {
   notificationRetryDelays,
-  notificationWindowClosed,
   type RevokeInput,
   revocation as transitions,
   type Settlement,
 } from "./revocation-transitions";
+import {
+  notificationWindowClosed,
+  revocationWindowMs,
+} from "./revocation-window";
 import {
   type Descriptor,
   type decodeHeaders,
@@ -278,11 +280,10 @@ export async function receiveRevocation(
   decoded: NonNullable<ReturnType<typeof decodeHeaders>>,
   body: string,
 ) {
-  const { record, revokedAt, revocationReceipt } = before.payload;
+  const { record, revocationReceipt } = before.payload;
   const { metadata } = decoded;
   const id = record.connectionId;
-  const expired = () =>
-    revokedAt !== undefined && Date.now() >= revokedAt + revocationWindowMs;
+  const expired = () => notificationWindowClosed(before.payload, Date.now());
   const wire = peerParties(local, record, true);
   if (!wire || expired() || metadata.generation !== String(generation(before)))
     return notFound;

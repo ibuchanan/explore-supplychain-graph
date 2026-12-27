@@ -11,17 +11,16 @@ import { classifyFailure } from "./retry";
 import { isDue, secondsUntilDue } from "./retry-stage";
 import { enqueueRetry } from "./retry-queue";
 import { nextWithdrawalTarget } from "./withdrawal-inventory";
-import { type StageStep, withdrawalStageOutcome } from "./withdrawal-stage";
+import {
+  hasQueuedWithdrawalWork,
+  type StageStep,
+  withdrawalStageOutcome,
+} from "./withdrawal-stage";
 
 type Status = NonNullable<
   Commands["connections.revoke"]["result"]["withdrawal"]
 >;
 type Stage = keyof Status;
-// Withdrawal never claims `running`: the queue's per-Connection concurrency
-// key serializes workers and each run persists only its outcome,
-// so an interrupted run leaves the stage pending or retrying for redelivery.
-const actionable = ({ state }: Status[Stage]) =>
-  state === "pending" || state === "retrying";
 
 export async function scheduleWithdrawal(
   connectionId: string,
@@ -127,7 +126,9 @@ export async function consumeWithdrawal(connection: unknown) {
   const progress = { ...before.payload.withdrawalProgress };
   const now = Date.now();
   const stages = (["storage", "twg"] as const).filter(
-    (stage) => actionable(withdrawal[stage]) && isDue(withdrawal[stage], now),
+    (stage) =>
+      hasQueuedWithdrawalWork(withdrawal[stage]) &&
+      isDue(withdrawal[stage], now),
   );
   for (const stage of stages) {
     const result = await cleanStage(
@@ -146,7 +147,7 @@ export async function consumeWithdrawal(connection: unknown) {
     return;
   const scheduledAt = Date.now();
   const waits = Object.values(withdrawal)
-    .filter(actionable)
+    .filter(hasQueuedWithdrawalWork)
     .map((stage) => secondsUntilDue(stage, scheduledAt));
   if (waits.length) await scheduleWithdrawal(connection, Math.min(...waits));
 }
