@@ -1,8 +1,13 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
-import { type CommandContext, readSourceJira } from "../adapters/jira/jira";
+import {
+  type CommandContext,
+  readSourceJiraResult,
+} from "../adapters/jira/jira";
 import { checkJiraDeadline } from "../adapters/jira/jira-budget";
 import { publishResourceAudit } from "../logging/audit";
+import { commandErrors } from "../errors/command-errors";
 import type { HandlerMap } from "../rpc/generated/contract";
+import { exportRemediation } from "./export-remediation";
 import { resolveStartDate } from "./start-date";
 import {
   type Child,
@@ -126,6 +131,10 @@ function scalarFields(fields: ScalarFields): string[] {
 
 type ReadFailure =
   "eligibility-undetermined" | "forbidden" | "field-unreadable";
+type TransientRead = {
+  name: ReadFailure | "children-unreadable";
+  transient: true;
+};
 type ReadPolicy = {
   fallback: ReadFailure;
   statuses?: ReadonlyMap<number, ReadFailure>;
@@ -146,16 +155,20 @@ async function readJiraJson<T>(
   path: string | (() => string),
   policy: ReadPolicy,
   decode: (body: unknown) => Result<T, ReadFailure>,
-): Promise<Result<T, ReadFailure>> {
+): Promise<Result<T, ReadFailure | TransientRead>> {
   try {
-    const response = await readSourceJira(
+    const response = await readSourceJiraResult(
       context,
       typeof path === "string" ? path : path(),
     );
-    const failure = policy.statuses?.get(response.status);
+    if (response.isOk()) return decode(response.value);
+    const { status, transient } = response.error;
+    const failure =
+      status === undefined ? undefined : policy.statuses?.get(status);
     if (failure) return err(failure);
-    if (!response.ok) return err(policy.fallback);
-    return decode(await response.json());
+    return err(
+      transient ? { name: policy.fallback, transient: true } : policy.fallback,
+    );
   } catch {
     return err(policy.fallback);
   }
@@ -323,7 +336,7 @@ function readStartDate(
   context: CommandContext,
   issueId: string,
   field: string | undefined,
-): Promise<Result<string | undefined, ReadFailure>> {
+): Promise<Result<string | undefined, ReadFailure | TransientRead>> {
   if (!field) return Promise.resolve(ok(undefined));
   return readJiraJson(
     context,
@@ -355,17 +368,40 @@ async function readEpicStartDate(context: CommandContext, issue: Epic) {
   if (failedRule) return err(failedRule[1]);
   const mapping = await resolveStartDate(context, issue.fields.project?.id);
   return mapping.error
-    ? err(mapping.error)
+    ? err(
+        mapping.transient
+          ? { name: mapping.error, transient: true as const }
+          : mapping.error,
+      )
     : readStartDate(context, issue.id, mapping.id);
 }
 
+type ExportFailure = {
+  name: string;
+  data: { remediation: NonNullable<ReturnType<typeof exportRemediation>> };
+};
+
 export const exportWorkdown: HandlerMap<
   CommandContext,
-  string
->["workdown.export"] = (params, context) =>
-  generateWorkdown(params, context, undefined, (subjectId) =>
+  string | ExportFailure
+>["workdown.export"] = async (params, context) => {
+  const result = await buildWorkdown(params, context, undefined, (subjectId) =>
     publishResourceAudit("workdown.export", { kind: "subject", subjectId }),
   );
+  if (result.isOk()) return result;
+  const { error } = result;
+  const name = typeof error === "string" ? error : error.name;
+  const code =
+    name === "forbidden"
+      ? -32001
+      : name === "invalid-params"
+        ? -32602
+        : name === "internal-error"
+          ? -32603
+          : commandErrors[name].code;
+  const remediation = exportRemediation(code, typeof error !== "string");
+  return remediation ? err({ name, data: { remediation } }) : err(name);
+};
 
 async function readExportSubject(
   reference: string,
@@ -387,7 +423,18 @@ async function readExportSubject(
   return ok({ issue, sourceId });
 }
 
-export async function generateWorkdown(
+export async function generateSharedWorkdown(
+  params: Parameters<typeof exportWorkdown>[0],
+  context: CommandContext,
+  requiredProjectId?: string,
+) {
+  const result = await buildWorkdown(params, context, requiredProjectId);
+  return result.isOk()
+    ? result
+    : err(typeof result.error === "string" ? result.error : result.error.name);
+}
+
+async function readEligibleSubject(
   params: Parameters<typeof exportWorkdown>[0],
   context: CommandContext,
   requiredProjectId?: string,
@@ -416,9 +463,12 @@ export async function generateWorkdown(
     ? checkStandalone(issue.fields, standaloneType)
     : await readEpicStartDate(context, issue);
   if ("error" in start) return err(start.error);
+  return ok({ issue, sourceId, isStandalone, start: start.value });
+}
+
+async function readSourceMetadata(context: CommandContext, issue: Epic) {
   const site = await readJiraJson(context, "serverInfo", fieldRead, decodeSite);
   if ("error" in site) return err(site.error);
-
   if (!sourceFieldsAreReadable(issue)) return err("internal-error");
   const siteUrl = new URL(site.value);
   if (siteUrl.protocol !== "https:") return err("internal-error");
@@ -428,6 +478,26 @@ export async function generateWorkdown(
   const sourceDate = issue.fields.updated.slice(0, 10);
   if (new Date(sourceDate).toISOString().slice(0, 10) !== sourceDate)
     return err("internal-error");
+  return ok({ origin, resource, updated });
+}
+
+async function buildWorkdown(
+  params: Parameters<typeof exportWorkdown>[0],
+  context: CommandContext,
+  requiredProjectId?: string,
+  onSubject?: (subjectId: string) => Promise<void>,
+) {
+  const subject = await readEligibleSubject(
+    params,
+    context,
+    requiredProjectId,
+    onSubject,
+  );
+  if ("error" in subject) return err(subject.error);
+  const { issue, sourceId, isStandalone, start } = subject.value;
+  const metadata = await readSourceMetadata(context, issue);
+  if ("error" in metadata) return err(metadata.error);
+  const { origin, resource, updated } = metadata.value;
   const childrenResult = isStandalone
     ? ok([])
     : await readChildren(context, issue.id, origin).catch(() =>
@@ -444,7 +514,7 @@ export async function generateWorkdown(
     description.value,
     scalars,
     children,
-    start.value,
+    start,
     dueDate,
   );
   return checkDocumentLimits(document, isStandalone);

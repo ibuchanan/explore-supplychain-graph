@@ -28,6 +28,66 @@ afterEach(() => {
 });
 
 describe("workdown.export", () => {
+  it("returns corrective guidance directly from the Command dispatcher", async () => {
+    const response = await createWebDispatcher(options).dispatch(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "workdown.export",
+        params: { issue: "DEMO-42" },
+      },
+      {
+        installation: { cloudId, apiBase: "https://api.atlassian.com" },
+        principal: { accountId: "reader", authorization },
+      },
+    );
+    expect(response).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: {
+        code: -32602,
+        message: "Invalid params",
+        data: {
+          remediation: {
+            action: "correct_input",
+            message:
+              "Pass a Jira issue key or ID as `issue` and a supported Workdown profile as `profile`.",
+          },
+        },
+      },
+    });
+  });
+  it("returns retry guidance directly from the Command dispatcher after a transient Jira read", async () => {
+    const response = await createWebDispatcher(options).dispatch(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "workdown.export",
+        params: { issue: "DEMO-42", profile: "jira-epic" },
+      },
+      {
+        installation: { cloudId, apiBase: "https://api.atlassian.com" },
+        principal: {
+          accountId: "reader",
+          authorization: async () => new Response(null, { status: 503 }),
+        },
+      },
+    );
+    expect(response).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: {
+        code: -32006,
+        message: "Eligibility undetermined",
+        data: {
+          remediation: {
+            action: "retry_later",
+            message: "Jira could not complete the read. Try again later.",
+          },
+        },
+      },
+    });
+  });
   it("returns corrective guidance without changing the invalid params envelope", async () => {
     const refused = await failure(callResult({ params: { issue: "DEMO-42" } }));
     expect(refused.kind).toBe("rpc");

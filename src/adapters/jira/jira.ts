@@ -1,4 +1,5 @@
 import type { operations } from "@forge-ahead/atlassian-api-types/jira-platform-3";
+import { err, ok } from "@forge-ahead/errors";
 import { classifyFailure, type IngestionFailure } from "../../exchange/retry";
 import { checkJiraDeadline, countJiraRequest } from "./jira-budget";
 
@@ -31,8 +32,10 @@ type JiraReadFailure = {
 export type CommandContext = {
   installation: Installation;
   principal: Principal;
-  onTransientJiraRead?: (failure: IngestionFailure) => void;
-  onJiraReadFailure?: (failure: JiraReadFailure) => void;
+  onJiraReadFailure?: (
+    evidence: JiraReadFailure | undefined,
+    retry?: IngestionFailure,
+  ) => void;
 };
 
 export function installation(context: {
@@ -52,7 +55,6 @@ export async function jiraGet(
   installation: Installation,
   authorization: string | JiraReader,
   path: string,
-  onTransient?: CommandContext["onTransientJiraRead"],
   onFailure?: CommandContext["onJiraReadFailure"],
 ): Promise<Pick<Response, "status" | "ok" | "json">> {
   let remaining: number;
@@ -60,7 +62,10 @@ export async function jiraGet(
     countJiraRequest();
     remaining = checkJiraDeadline();
   } catch (error) {
-    if (onTransient) reportTransient(onTransient, classifyFailure(error));
+    if (onFailure) {
+      const failure = classifyFailure(error);
+      if (isTransient(failure)) onFailure(undefined, failure);
+    }
     throw error;
   }
   const controller = new AbortController();
@@ -96,10 +101,9 @@ export async function jiraGet(
       aborted,
     ]);
     if (!response.ok) {
-      if (onTransient || onFailure) {
+      if (onFailure) {
         const failure = classifyFailure(response);
-        reportTransient(onTransient, failure);
-        reportJiraFailure(onFailure, failure.kind, response.status);
+        reportJiraFailure(onFailure, failure.kind, response.status, failure);
       }
       return response;
     }
@@ -107,9 +111,8 @@ export async function jiraGet(
     checkJiraDeadline();
     return { status: response.status, ok: response.ok, json: async () => data };
   } catch (error) {
-    if (onTransient || onFailure) {
+    if (onFailure) {
       const failure = classifyJiraReadError(error);
-      reportTransient(onTransient, failure);
       reportJiraReadError(
         onFailure,
         failure,
@@ -152,35 +155,38 @@ function reportJiraReadError(
       : signal.aborted && remaining <= 10_000 && failure.kind === "timeout"
         ? "deadline"
         : failure.kind;
-  reportJiraFailure(report, reason, response?.status ?? errorStatus(error));
+  reportJiraFailure(
+    report,
+    reason,
+    response?.status ?? errorStatus(error),
+    failure,
+  );
 }
 
-function reportTransient(
-  report: CommandContext["onTransientJiraRead"],
-  failure: IngestionFailure,
-) {
-  if (
-    failure.kind === "unavailable" ||
-    failure.kind === "rate-limited" ||
-    failure.kind === "timeout"
-  )
-    report?.(failure);
+function isTransient({ kind }: IngestionFailure) {
+  return (
+    kind === "unavailable" || kind === "rate-limited" || kind === "timeout"
+  );
 }
 
 function reportJiraFailure(
   report: CommandContext["onJiraReadFailure"],
   reason: JiraReadFailure["reason"],
   status?: unknown,
+  failure?: IngestionFailure,
 ) {
-  report?.({
-    reason,
-    ...(typeof status === "number" &&
-    Number.isInteger(status) &&
-    status >= 100 &&
-    status <= 599
-      ? { dependencyStatus: status }
-      : {}),
-  });
+  report?.(
+    {
+      reason,
+      ...(typeof status === "number" &&
+      Number.isInteger(status) &&
+      status >= 100 &&
+      status <= 599
+        ? { dependencyStatus: status }
+        : {}),
+    },
+    failure && isTransient(failure) ? failure : undefined,
+  );
 }
 
 export function readSourceJira(context: CommandContext, path: string) {
@@ -188,9 +194,28 @@ export function readSourceJira(context: CommandContext, path: string) {
     context.installation,
     context.principal.authorization,
     path,
-    context.onTransientJiraRead,
     context.onJiraReadFailure,
   );
+}
+
+export async function readSourceJiraResult(
+  context: CommandContext,
+  path: string,
+) {
+  try {
+    const response = await readSourceJira(context, path);
+    if (!response.ok)
+      return err({
+        status: response.status,
+        transient: isTransient(classifyFailure(response)),
+      });
+    return ok(await response.json());
+  } catch (error) {
+    return err({
+      status: undefined,
+      transient: isTransient(classifyJiraReadError(error)),
+    });
+  }
 }
 
 export async function authenticate(

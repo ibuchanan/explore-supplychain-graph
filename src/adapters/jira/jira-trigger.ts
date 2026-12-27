@@ -124,11 +124,9 @@ async function refreshRegistration(
       {
         installation: site,
         principal: eventPrincipal(accountId),
-        onTransientJiraRead: (value) => {
-          failure = value;
-        },
-        onJiraReadFailure: (value) => {
-          evidence = value;
+        onJiraReadFailure: (value, retry) => {
+          if (value) evidence = value;
+          if (retry) failure = retry;
         },
       },
     )

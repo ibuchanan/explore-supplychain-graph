@@ -5,7 +5,7 @@ import {
   authenticate,
   type CommandContext,
   installation,
-  readSourceJira,
+  readSourceJiraResult,
 } from "../adapters/jira/jira";
 import { withJiraBudget } from "../adapters/jira/jira-budget";
 import { userJiraReader } from "../adapters/jira/jira-user-reader";
@@ -53,19 +53,21 @@ const issueReference = /^(?:[A-Z][A-Z0-9_]*-\d+|\d+)$/i;
 const issueLink = /^https:\/\/[^/\\?#\s@]+\/browse\/([A-Z][A-Z0-9_]*-\d+)$/i;
 
 async function localIssue(reference: unknown, context: CommandContext) {
-  if (typeof reference !== "string") return undefined;
+  if (typeof reference !== "string") return {};
   const value = reference.trim();
-  if (issueReference.test(value)) return value;
+  if (issueReference.test(value)) return { issue: value };
   const key = issueLink.exec(value)?.[1];
-  if (!key) return undefined;
+  if (!key) return {};
+  const response = await readSourceJiraResult(context, "serverInfo");
+  if (response.isErr()) return { transient: response.error.transient };
   try {
-    const response = await readSourceJira(context, "serverInfo");
-    if (!response.ok) return undefined;
-    const { baseUrl } = await response.json();
-    if (typeof baseUrl !== "string") return undefined;
-    return new URL(baseUrl).origin === new URL(value).origin ? key : undefined;
+    const { baseUrl } = response.value;
+    if (typeof baseUrl !== "string") return {};
+    return new URL(baseUrl).origin === new URL(value).origin
+      ? { issue: key }
+      : {};
   } catch {
-    return undefined;
+    return {};
   }
 }
 
@@ -123,26 +125,39 @@ function actionFailure(method: string, code: number, transient = false) {
   return { ok: false, code, ...(remediation && { remediation }) } as const;
 }
 
+function suggestsRetry(data: unknown): boolean {
+  if (!data || typeof data !== "object" || !("remediation" in data))
+    return false;
+  const { remediation } = data;
+  return (
+    !!remediation &&
+    typeof remediation === "object" &&
+    "action" in remediation &&
+    remediation.action === "retry_later"
+  );
+}
+
 async function preparePreview(
   params: Record<string, unknown>,
   context: CommandContext,
-  read: { transient: boolean },
 ) {
   const method = "workdown.export";
-  const issue =
+  const { issue, transient } =
     Object.keys(params).length === 1
       ? await localIssue(params["issue"], context)
-      : undefined;
+      : {};
   if (!issue) {
     warnFailure(method, -32602, "preview");
-    return actionFailure(method, -32602, read.transient);
+    return actionFailure(method, -32602, transient);
   }
   const profile = await inferWorkdownProfile(issue, context);
   if ("error" in profile) {
-    if (profile.error === "forbidden") return deny(5, method);
-    const code = commandErrors[profile.error].code;
+    const { error } = profile;
+    const name = typeof error === "string" ? error : error.name;
+    if (name === "forbidden") return deny(5, method);
+    const code = commandErrors[name].code;
     warnFailure(method, code, "preview");
-    return actionFailure(method, code, read.transient);
+    return actionFailure(method, code, typeof error !== "string");
   }
   return { ok: true, params: { issue, profile: profile.value } } as const;
 }
@@ -194,20 +209,15 @@ export const createReadAction =
             verified.principal.accountId !== accountId
           )
             return deny(4, method);
-          const read = { transient: false };
           const commandContext: CommandContext = {
             installation: site,
             principal: verified.principal,
           };
           if (method === "workdown.export") {
-            commandContext.onTransientJiraRead = () => {
-              read.transient = true;
-            };
             stage = "preview";
-            const preview = await preparePreview(params, commandContext, read);
+            const preview = await preparePreview(params, commandContext);
             if (!preview.ok) return preview;
             params = preview.params;
-            read.transient = false;
           }
           stage = "command";
           const result = await invoke(
@@ -219,7 +229,11 @@ export const createReadAction =
           if (!result.isOk()) {
             if (result.error.code === -32001) return deny(5, method);
             warnFailure(method, result.error.code, stage);
-            return actionFailure(method, result.error.code, read.transient);
+            return actionFailure(
+              method,
+              result.error.code,
+              suggestsRetry(result.error.data),
+            );
           }
           return success(method, result.value);
         } catch {

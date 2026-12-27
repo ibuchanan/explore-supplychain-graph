@@ -1,5 +1,8 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
-import { type CommandContext, readSourceJira } from "../adapters/jira/jira";
+import {
+  type CommandContext,
+  readSourceJiraResult,
+} from "../adapters/jira/jira";
 
 export const escapeMarkdown = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/[\\`*_{}[\]<>()#+!|~>-]/g, "\\$&");
@@ -139,11 +142,18 @@ function toChild(issue: Issue, cloudId: string, origin: string): Child {
   };
 }
 
-// A failed response or invalid envelope yields no rows and ends pagination.
+const transientChildren = {
+  name: "children-unreadable",
+  transient: true,
+} as const;
+
+// A failed response or invalid envelope ends pagination.
 async function* searchChildPages(
   context: CommandContext,
   parentId: string,
-): AsyncGenerator<unknown[] | undefined> {
+): AsyncGenerator<
+  Result<unknown[], "children-unreadable" | typeof transientChildren>
+> {
   const query = new URLSearchParams({
     jql: `parent = ${parentId}`,
     fields: "summary,issuetype,status,resolution,parent,project,security",
@@ -152,11 +162,15 @@ async function* searchChildPages(
   });
   const tokens = new Set<string>();
   for (;;) {
-    const response = await readSourceJira(context, `search/jql?${query}`);
-    const page = response.ok
-      ? readPage(await response.json(), tokens)
-      : undefined;
-    yield page?.rows;
+    const response = await readSourceJiraResult(context, `search/jql?${query}`);
+    if (response.isErr()) {
+      yield err(
+        response.error.transient ? transientChildren : "children-unreadable",
+      );
+      return;
+    }
+    const page = readPage(response.value, tokens);
+    yield page ? ok(page.rows) : err("children-unreadable");
     if (page?.kind !== "continuing") return;
     tokens.add(page.next);
     query.set("nextPageToken", page.next);
@@ -169,12 +183,17 @@ export async function readChildren(
   context: CommandContext,
   parentId: string,
   origin: string,
-): Promise<Result<Child[], "children-unreadable" | "too-many-children">> {
+): Promise<
+  Result<
+    Child[],
+    "children-unreadable" | "too-many-children" | typeof transientChildren
+  >
+> {
   // Reserve the parent's ID without counting it as an exported child.
   const issues = new Map<string, Issue | null>([[parentId, null]]);
-  for await (const rows of searchChildPages(context, parentId)) {
-    if (!rows) return err("children-unreadable");
-    for (const value of rows) {
+  for await (const page of searchChildPages(context, parentId)) {
+    if (page.isErr()) return err(page.error);
+    for (const value of page.value) {
       const row = classifyChild(value, parentId);
       if (row.kind === "secured") continue;
       if (row.kind === "invalid" || issues.has(row.issue.id))

@@ -19,9 +19,14 @@ import {
 } from "../peer-connection/connection-storage";
 import { webhookCommands } from "../publication/automation-webhook";
 import { environmentType } from "../runtime-environment";
-import { exportWorkdown, generateWorkdown } from "../workdown/workdown";
+import { exportRemediation } from "../workdown/export-remediation";
+import { exportWorkdown, generateSharedWorkdown } from "../workdown/workdown";
 import { validateWorkdown } from "../workdown/workdown-validation";
 import { readDocs } from "./docs";
+import {
+  remediationActions,
+  remediationDescriptions,
+} from "./generated/remediation";
 import { inputValidators, outputValidators } from "./generated/validators.js";
 import { webPolicy } from "./generated/web-policy";
 import document from "./openrpc.json";
@@ -30,9 +35,9 @@ export const exchange = createExchangeCommands({
   store: exchangeStore,
   remember: rememberExchange,
   environment: environmentType,
-  generate: generateWorkdown,
+  generate: generateSharedWorkdown,
   generateBug: (issue, projectId, context) =>
-    generateWorkdown({ issue, profile: "jira-bug" }, context, projectId),
+    generateSharedWorkdown({ issue, profile: "jira-bug" }, context, projectId),
   isProjectAdmin,
   canReadIncoming: async ({ connection }) =>
     activePeer(
@@ -115,6 +120,16 @@ export const options: WebOptions<CommandContext> = {
       outputValidators["workdown.export"](value) && validateWorkdown(value),
   },
   errorCatalog: commandErrors,
+  remediationActions,
+  remediationDescriptions,
+  remediation: ({ method, kind, entry }) =>
+    method === "workdown.export"
+      ? exportRemediation(
+          kind === "forbidden" ? -32001 : -32602,
+          false,
+          entry === "invoke" ? "scout" : "rpc",
+        )
+      : undefined,
   // Every reviewed web Command is exposed in its reviewed mode.
   selection: () => selection,
   authorize: () => true,

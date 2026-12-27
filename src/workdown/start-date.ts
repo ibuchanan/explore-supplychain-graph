@@ -1,4 +1,7 @@
-import { type CommandContext, readSourceJira } from "../adapters/jira/jira";
+import {
+  type CommandContext,
+  readSourceJiraResult,
+} from "../adapters/jira/jira";
 
 type Field = {
   id: string;
@@ -8,6 +11,7 @@ type Field = {
 type Resolution = {
   id?: string;
   error?: "field-unreadable" | "field-unresolved";
+  transient?: true;
 };
 
 type CatalogPage = {
@@ -51,7 +55,7 @@ function isCatalogField(field: Field | null): field is Field {
 async function catalog(
   context: CommandContext,
   project?: { id: string; fieldId: string },
-): Promise<Field[] | undefined> {
+): Promise<Field[] | Resolution | undefined> {
   const fields = new Map<string, Field>();
   const scope = project
     ? `&projectIds=${encodeURIComponent(project.id)}&id=${encodeURIComponent(project.fieldId)}`
@@ -59,12 +63,12 @@ async function catalog(
   let total: number | undefined;
   // Bound pathological or changing catalogs; never return a partial mapping.
   for (let page = 0; page < 1000; page++) {
-    const response = await readSourceJira(
+    const response = await readSourceJiraResult(
       context,
       `field/search?expand=stableId&startAt=${fields.size}&maxResults=100${scope}`,
     );
-    if (!response.ok) return undefined;
-    const data = decodeCatalogPage(await response.json(), fields.size, total);
+    if (response.isErr()) return unreadable(response.error.transient);
+    const data = decodeCatalogPage(response.value, fields.size, total);
     if (!data) return undefined;
     total ??= data.total;
     for (const field of data.values) {
@@ -79,7 +83,10 @@ async function catalog(
 const startDateStableId = "sfid:jira-software:start-date";
 const datePicker =
   "com.atlassian.jira.plugin.system.customfieldtypes:datepicker";
-const unreadable = () => ({ error: "field-unreadable" }) as const;
+const unreadable = (transient = false): Resolution => ({
+  error: "field-unreadable",
+  ...(transient && { transient: true }),
+});
 const unresolved = () => ({ error: "field-unresolved" }) as const;
 
 type Selection = (Resolution & { field?: never }) | { field: Field };
@@ -129,16 +136,17 @@ export async function resolveStartDate(
   project: unknown,
 ): Promise<Resolution> {
   try {
-    const global = selectField(await catalog(context), globalRules);
+    const fields = await catalog(context);
+    if (!Array.isArray(fields)) return fields ?? unreadable();
+    const global = selectField(fields, globalRules);
     if (!global.field) return global;
     if (typeof project !== "string" || !/^\d+$/.test(project))
       return unreadable();
 
     const fieldId = global.field.id;
-    const applicable = selectField(
-      await catalog(context, { id: project, fieldId }),
-      projectRules(fieldId),
-    );
+    const projectFields = await catalog(context, { id: project, fieldId });
+    if (!Array.isArray(projectFields)) return projectFields ?? unreadable();
+    const applicable = selectField(projectFields, projectRules(fieldId));
     return applicable.field ? { id: fieldId } : applicable;
   } catch {
     return unreadable();

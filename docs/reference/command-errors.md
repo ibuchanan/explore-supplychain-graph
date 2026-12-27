@@ -5,9 +5,10 @@
 Every Supplychain Graph surface uses the same Commands, so the same error codes
 appear in Scout Action results (`{ "ok": false, "code": ... }`), the admin UI,
 the **Received Workdown** viewer, Automation, and the Development JSON-RPC
-endpoint. Errors carry only a code and message, never source data, partial
-Workdown, credentials, or diagnostics. Scout's **Export Workdown** can also
-return a `remediation` message to show as the next step.
+endpoint. Errors never include source data, partial Workdown, credentials, or
+private diagnostics. For `workdown.export`, JSON-RPC `error.data` can include a
+validated `remediation` object with an `action` and `message`. Scout's
+**Export Workdown** presents guidance appropriate to the Scout action.
 
 A refusal never confirms that a restricted issue, Connection, or document
 exists.
