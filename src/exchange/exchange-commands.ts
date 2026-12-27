@@ -9,6 +9,7 @@ import {
   retryDestination,
 } from "../publication/destination";
 import type { Commands, RetryStageStatus } from "../rpc/generated/contract";
+import { readRetainedPhase } from "./retained-phase";
 import {
   type Binding,
   commitRetainedSnapshot,
@@ -21,7 +22,6 @@ import {
   readRetainedDocument,
   readRetainedProgress,
   validRetainedDocument as valid,
-  validRetainedProgress as validProgress,
 } from "./retained-state";
 import {
   type RetryBody,
@@ -77,6 +77,18 @@ const targetLocation = <T extends "peer-source" | "peer-destination">(
   loopback: boolean,
   peer: T,
 ) => (loopback ? ("local-loopback" as const) : peer);
+
+function sourceStatusView(
+  phase: ReturnType<typeof readRetainedPhase>,
+  matchingDocument: boolean,
+) {
+  if (!matchingDocument || !("preparedSequence" in phase)) return undefined;
+  const { preparedSequence, delivery } = phase;
+  return {
+    preparedSequence,
+    delivery: delivery ?? stageStatus("unknown", preparedSequence, null, null),
+  };
+}
 
 const retryStages = new Set(["delivery", "ingestion", "notification"]);
 
@@ -226,11 +238,11 @@ export function createExchangeCommands(deps: Dependencies) {
       : readRetainedDocument(deps.store, storageKey, document);
   }
 
-  async function readDestination<T extends RetainedProgress>(
+  async function readDestination<T extends RetainedProgress, View>(
     params: Commands["document.get"]["params"],
     context: CommandContext,
     read: (key: string) => Promise<T | undefined>,
-    validate: (record: T) => boolean,
+    project: (record: T, loopback: boolean) => View | undefined,
     method: "document.get" | "publication.status",
   ) {
     if (!authenticated(context)) return err("forbidden");
@@ -246,15 +258,16 @@ export function createExchangeCommands(deps: Dependencies) {
       if (!loopback && !(await available()))
         return err("connection-unavailable");
       if (!record) return err("document-unavailable");
-      if (!validate(record) || record.document !== params.document)
-        return err("internal-error");
+      if (record.document !== params.document) return err("internal-error");
+      const view = project(record, loopback);
+      if (view === undefined) return err("internal-error");
       await publishResourceAudit(method, {
         kind: "retained-document",
         location: targetLocation(loopback, "peer-source"),
         connectionId: binding.connection,
         documentId: record.document,
       });
-      return ok({ record, loopback });
+      return ok({ view, loopback });
     } catch {
       return err("storage-unavailable");
     }
@@ -476,8 +489,16 @@ export function createExchangeCommands(deps: Dependencies) {
           ),
         );
         if (!record) return err("document-unavailable");
-        if (!validProgress(record) || record.document !== params.document)
-          return err("internal-error");
+        const phase = readRetainedPhase(
+          record,
+          loopback ? "loopback-source" : "peer-source",
+          deps.now?.() ?? Date.now(),
+        );
+        const status = sourceStatusView(
+          phase,
+          record.document === params.document,
+        );
+        if (!status) return err("internal-error");
         await publishResourceAudit("exchange.status", {
           kind: "exchange",
           location: targetLocation(loopback, "peer-destination"),
@@ -487,15 +508,7 @@ export function createExchangeCommands(deps: Dependencies) {
         return ok({
           ...params,
           loopback,
-          preparedSequence: record.updateSequenceNumber,
-          delivery: record.delivery ?? {
-            state: "unknown" as const,
-            sequence: record.updateSequenceNumber,
-            lastSuccessfulSequence: null,
-            attempts: null,
-            lastFailure: null,
-            nextAttemptAt: null,
-          },
+          ...status,
         });
       } catch {
         return err("storage-unavailable");
@@ -509,31 +522,38 @@ export function createExchangeCommands(deps: Dependencies) {
         params,
         context,
         (key) => deps.store.readProgress(key),
-        validProgress,
+        (record, loopback) => {
+          const phase = readRetainedPhase(
+            record,
+            loopback ? "loopback-destination" : "peer-destination",
+            deps.now?.() ?? Date.now(),
+          );
+          return phase.kind === "inconsistent" ? undefined : phase;
+        },
         "publication.status",
       );
       if ("error" in result)
         return result.error === "internal-error"
           ? err("storage-unavailable")
           : result;
-      const { record, loopback } = result.value;
+      const { view: phase, loopback } = result.value;
       return ok({
         connection: params.connection,
+        document: params.document,
         loopback,
-        document: record.document,
-        retainedSequence: record.updateSequenceNumber,
-        publishedSequence: record.publishedSequence ?? null,
+        retainedSequence: phase.retainedSequence,
+        publishedSequence: phase.publishedSequence,
         ingestion:
-          record.ingestion ??
+          phase.ingestion ??
           stageStatus(
             "unknown",
-            record.updateSequenceNumber,
-            record.publishedSequence ?? null,
+            phase.retainedSequence,
+            phase.publishedSequence,
             null,
           ),
         notification:
-          record.notification ??
-          stageStatus("unknown", record.publishedSequence ?? null, null, null),
+          phase.notification ??
+          stageStatus("unknown", phase.publishedSequence, null, null),
       });
     },
     async get(
@@ -544,11 +564,11 @@ export function createExchangeCommands(deps: Dependencies) {
         params,
         context,
         (key) => deps.store.read(key),
-        valid,
+        (record) => (valid(record) ? record : undefined),
         "document.get",
       );
       if ("error" in result) return result;
-      const { document, updateSequenceNumber, workdown } = result.value.record;
+      const { document, updateSequenceNumber, workdown } = result.value.view;
       return ok({
         connection: params.connection,
         loopback: result.value.loopback,

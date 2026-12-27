@@ -3,7 +3,10 @@ import { createWebDispatcher } from "@forge-ahead/rpc";
 import { createRecordingSend } from "@forge-ahead/rpc/testing";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
-import { createExchangeCommands } from "../../src/exchange/exchange-commands";
+import {
+  createExchangeCommands,
+  exchangeDocumentKey,
+} from "../../src/exchange/exchange-commands";
 import { logger } from "../../src/logging/logging";
 import { createPublicationDispatcher } from "../../src/publication/publication";
 import { options } from "../../src/rpc";
@@ -424,6 +427,96 @@ describe("Exchange publication", () => {
     });
     expect(await failed.status(read, context)).toEqual({
       error: "storage-unavailable",
+    });
+  });
+  it("reports inconsistent retained progress through the existing status errors", async () => {
+    const commands = createExchangeCommands({
+      ...defaults(),
+      store: {
+        ...memory(),
+        readProgress: async () => ({
+          document,
+          updateSequenceNumber: 2,
+          notificationPending: true,
+        }),
+      },
+    });
+    await expect(commands.sourceStatus(read, context)).resolves.toEqual({
+      error: "internal-error",
+    });
+    await expect(commands.status(read, context)).resolves.toEqual({
+      error: "storage-unavailable",
+    });
+  });
+  it("refuses a persisted claim on both loopback status surfaces", async () => {
+    const running = {
+      state: "running" as const,
+      sequence: 2,
+      lastSuccessfulSequence: null,
+      attempts: 1,
+      lastFailure: null,
+      nextAttemptAt: null,
+    };
+    const commands = createExchangeCommands({
+      ...defaults(),
+      store: {
+        ...memory(),
+        readProgress: async (key) => ({
+          document,
+          updateSequenceNumber: 2,
+          ...(key ===
+          exchangeDocumentKey(
+            "source",
+            {
+              cloudId: context.installation.cloudId,
+              connection: read.connection,
+            },
+            document,
+          )
+            ? { delivery: running }
+            : { ingestion: running }),
+        }),
+      },
+    });
+    await expect(commands.sourceStatus(read, context)).resolves.toEqual({
+      error: "internal-error",
+    });
+    await expect(commands.status(read, context)).resolves.toEqual({
+      error: "storage-unavailable",
+    });
+  });
+  it("preserves unknown stage fallbacks when retained progress has no stage status", async () => {
+    const commands = createExchangeCommands({
+      ...defaults(),
+      store: {
+        ...memory(),
+        readProgress: async () => ({ document, updateSequenceNumber: 2 }),
+      },
+    });
+    const unknown = {
+      state: "unknown",
+      lastSuccessfulSequence: null,
+      attempts: null,
+      lastFailure: null,
+      nextAttemptAt: null,
+    };
+    await expect(commands.sourceStatus(read, context)).resolves.toEqual({
+      value: {
+        ...read,
+        loopback: true,
+        preparedSequence: 2,
+        delivery: { ...unknown, sequence: 2 },
+      },
+    });
+    await expect(commands.status(read, context)).resolves.toEqual({
+      value: {
+        ...read,
+        loopback: true,
+        retainedSequence: 2,
+        publishedSequence: null,
+        ingestion: { ...unknown, sequence: 2 },
+        notification: { ...unknown, sequence: null },
+      },
     });
   });
   it("reports source and destination progress without reading the document body", async () => {

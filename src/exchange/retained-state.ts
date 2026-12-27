@@ -100,7 +100,16 @@ export const workdownIdentity = (workdown: string): string =>
 export const exportableWorkdown = (workdown: string) =>
   validateWorkdown(workdown) && Buffer.byteLength(workdown, "utf8") <= 262144;
 
-export function validRetainedProgress(record: RetainedProgress): boolean {
+function validRetainedProgress(record: RetainedProgress): boolean {
+  return (
+    validRetainedSequenceAndStages(record) &&
+    publicationProgress(record) !== undefined
+  );
+}
+
+export function validRetainedSequenceAndStages(
+  record: RetainedProgress,
+): boolean {
   return (
     typeof record === "object" &&
     record !== null &&
@@ -120,8 +129,7 @@ export function validRetainedProgress(record: RetainedProgress): boolean {
               (status.sequence ?? record.updateSequenceNumber))),
     ) &&
     Number.isSafeInteger(record.updateSequenceNumber) &&
-    record.updateSequenceNumber >= 1 &&
-    publicationProgress(record) !== undefined
+    record.updateSequenceNumber >= 1
   );
 }
 
