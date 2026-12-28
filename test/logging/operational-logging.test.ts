@@ -1,3 +1,4 @@
+import { withLogContext } from "@forge-ahead/logging";
 import { afterEach, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -8,7 +9,8 @@ const state = vi.hoisted(() => ({
   },
 }));
 
-vi.mock("../../src/logging/log-events", () => ({
+vi.mock("../../src/logging/log-events", async (importOriginal) => ({
+  ...(await importOriginal()),
   runtimeIdentity: () => state.identity,
   persistEvent: async (kind: string, event: Record<string, unknown>) => {
     state.persisted.push({ kind, event: structuredClone(event) });
@@ -74,6 +76,64 @@ it("captures approved publication logs to operational storage while preserving c
   }
   expect(JSON.stringify(state.persisted)).not.toContain("drop-me");
 });
+
+const requestId = "12345678-1234-4234-8234-123456789abc";
+
+it.each([
+  {
+    event: "workdown.background",
+    data: { stage: "delivery", outcome: "succeeded", attempt: 2 },
+    trace: { correlationId: requestId, invocationId: requestId },
+    fields: { handoffId: requestId },
+    invalid: { stage: "unknown" },
+  },
+  {
+    event: "workdown.command",
+    data: { callPath: "web", outcome: "succeeded", durationMs: 4 },
+    trace: { correlationId: requestId },
+    invalid: { outcome: "unknown" },
+  },
+  {
+    event: "workdown.publication",
+    data: { stage: "acknowledgment-storage", outcome: "recorded" },
+    trace: { correlationId: requestId },
+    invalid: { stage: "unknown" },
+  },
+  {
+    event: "workdown.publication.summary",
+    data: { stage: "notification", outcome: "succeeded" },
+    trace: { correlationId: requestId },
+    invalid: { outcome: "unknown" },
+  },
+  {
+    event: "workdown.connection.setup",
+    data: { stage: "import", outcome: "refused", reason: "same-site" },
+    trace: { correlationId: requestId, invocationId: requestId },
+    invalid: { stage: "unknown" },
+  },
+  {
+    event: "workdown.jira-refresh",
+    data: { outcome: "queued", attempt: 1, correlationId: requestId },
+    invalid: { outcome: "unknown" },
+  },
+])(
+  "stores allowed $event fields and drops unknown stages or outcomes",
+  async ({ event, data, trace, fields, invalid }) => {
+    vi.spyOn(console, "info").mockImplementation(() => {});
+    const { logger, withOperationalLogs } = await import(
+      "../../src/logging/logging"
+    );
+    await withLogContext({ requestId }, () =>
+      withOperationalLogs(() => {
+        logger.info({ ...data, ...fields, extra: "not stored" }, event);
+        logger.info({ ...data, ...fields, ...invalid }, event);
+      }),
+    );
+    expect(state.persisted.map(({ event }) => event["data"])).toEqual([
+      { ...state.identity, level: "info", event, ...data, ...trace },
+    ]);
+  },
+);
 
 it("caps capture at five events, drops unknown records, and isolates invocations", async () => {
   vi.spyOn(console, "info").mockImplementation(() => {});

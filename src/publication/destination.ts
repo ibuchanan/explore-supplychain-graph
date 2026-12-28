@@ -24,7 +24,10 @@ import {
 } from "../exchange/retry-stage";
 import { saveStage } from "../exchange/stage-storage";
 import { backgroundLog } from "../logging/logging";
-import type { Notifications } from "../rpc/generated/contract";
+import type {
+  Notifications,
+  StoredOperationalEvent,
+} from "../rpc/generated/contract";
 import type { NotificationResult } from "./publication";
 import { nextPublicationStep, type PublicationStep } from "./publication-step";
 import {
@@ -40,6 +43,15 @@ type RetryAccess =
   | { authorized: boolean }
   | { fence: PeerFence; stillCurrent: () => Promise<boolean> };
 
+type PublicationLogData = Extract<
+  StoredOperationalEvent["data"],
+  { event: "workdown.publication" }
+>;
+type PublicationSummaryLogData = Extract<
+  StoredOperationalEvent["data"],
+  { event: "workdown.publication.summary" }
+>;
+
 export type PublicationDependencies = {
   schedule?: ((body: RetryBody, delay: number) => Promise<void>) | undefined;
   now?: () => number;
@@ -54,16 +66,12 @@ export type PublicationDependencies = {
     params: Notifications["publication.published"],
   ) => Promise<NotificationResult>;
   reportPublication?: (
-    stage:
-      | "ingestion"
-      | "acknowledgment-storage"
-      | "notification"
-      | "notification-storage",
-    outcome: "recorded" | "conflict" | "exception",
+    stage: PublicationLogData["stage"],
+    outcome: PublicationLogData["outcome"],
   ) => void;
   reportPublicationSummary?: (
-    stage: "ingestion" | "notification",
-    outcome: "succeeded" | "failed",
+    stage: PublicationSummaryLogData["stage"],
+    outcome: PublicationSummaryLogData["outcome"],
   ) => void;
 };
 type StageOutcome =

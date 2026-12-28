@@ -3139,6 +3139,7 @@
                   },
                   "reason": {
                     "type": "string",
+                    "description": "Fixed setup reason. same-site, destination-mismatch, expired, malformed, and already-recorded are invitation refusals a Site Admin can act on; none carries invitation content. connection-limit means the Source already holds its limit of outgoing Peer Connections.",
                     "enum": [
                       "authorization",
                       "invitation",

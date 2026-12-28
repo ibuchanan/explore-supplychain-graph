@@ -54,66 +54,17 @@ const consoleMethodByLevel = {
   debug: "debug",
   trace: "debug",
 } as const;
-const publicationStages = new Set([
-  "ingestion",
-  "acknowledgment-storage",
-  "notification",
-  "notification-storage",
-]);
-const publicationOutcomes = new Set(["recorded", "conflict", "exception"]);
-const summaryStages = new Set(["ingestion", "notification"]);
-const summaryOutcomes = new Set(["succeeded", "failed"]);
 const validCorrelationId = (value: unknown): value is string =>
   typeof value === "string" && /^[A-Za-z0-9._:-]{1,200}$/.test(value);
 const encodedSize = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value), "utf8");
 
-const setupOptionalKeys = [
-  "reason",
-  "detail",
-  "peerStatus",
-  "peerEndpointIssue",
-] as const;
-function setupData(
-  base: Record<string, string>,
-  record: Record<string, unknown>,
-  requestId: unknown,
-): Record<string, unknown> {
-  const { stage, outcome, connectionId } = record;
-  return {
-    ...base,
-    event: "workdown.connection.setup",
-    stage,
-    outcome,
-    correlationId: connectionId ?? requestId,
-    invocationId: requestId,
-    ...Object.fromEntries(
-      setupOptionalKeys
-        .filter((key) => record[key] !== undefined)
-        .map((key) => [key, record[key]]),
-    ),
-  };
-}
-
-function backgroundData(
-  base: Record<string, string>,
-  record: Record<string, unknown>,
-  requestId: unknown,
-) {
-  const handoff = record["handoffId"] ?? getLogContext()["handoffId"];
-  return {
-    ...base,
-    event: "workdown.background",
-    stage: record["stage"],
-    outcome: record["outcome"],
-    ...(validHandoffId(handoff) && { correlationId: handoff }),
-    ...(validHandoffId(requestId) && { invocationId: requestId }),
-    ...Object.fromEntries(
-      ["reason", "attempt", "dependencyStatus"]
-        .filter((key) => record[key] !== undefined)
-        .map((key) => [key, record[key]]),
-    ),
-  };
+function pick(record: Record<string, unknown>, ...keys: string[]) {
+  return Object.fromEntries(
+    keys
+      .filter((key) => record[key] !== undefined)
+      .map((key) => [key, record[key]]),
+  );
 }
 
 function dataFor(
@@ -126,21 +77,36 @@ function dataFor(
   } catch {
     return undefined;
   }
-  const base: Record<string, string> = {
-    installationId: identity.installationId,
-    environment: identity.environment,
-    level,
-  };
-  const requestId = getLogContext()["requestId"];
-  if (record["msg"] === "workdown.background")
-    return backgroundData(base, record, requestId);
-  if (validCorrelationId(requestId)) base["correlationId"] = requestId;
-  if (record["msg"] === "workdown.command")
-    return {
-      ...base,
-      event: "workdown.command",
-      ...Object.fromEntries(
-        [
+  const event = record["msg"];
+  const context = getLogContext();
+  const requestId = context["requestId"];
+  const base = { ...identity, level, event };
+  const trace = validCorrelationId(requestId)
+    ? { correlationId: requestId }
+    : {};
+  switch (event) {
+    case "workdown.background": {
+      const handoff = record["handoffId"] ?? context["handoffId"];
+      return {
+        ...base,
+        ...(validHandoffId(handoff) && { correlationId: handoff }),
+        ...(validHandoffId(requestId) && { invocationId: requestId }),
+        ...pick(
+          record,
+          "stage",
+          "outcome",
+          "reason",
+          "attempt",
+          "dependencyStatus",
+        ),
+      };
+    }
+    case "workdown.command":
+      return {
+        ...base,
+        ...trace,
+        ...pick(
+          record,
           "callPath",
           "outcome",
           "durationMs",
@@ -148,63 +114,34 @@ function dataFor(
           "rpcErrorCode",
           "gate",
           "method",
-        ]
-          .filter((key) => record[key] !== undefined)
-          .map((key) => [key, record[key]]),
-      ),
-    };
-  return legacyData(base, record, requestId);
-}
-
-function legacyData(
-  base: Record<string, string>,
-  record: Record<string, unknown>,
-  requestId: unknown,
-) {
-  if (record["msg"] === "workdown.jira-refresh")
-    return {
-      ...base,
-      event: "workdown.jira-refresh",
-      outcome: record["outcome"],
-      correlationId: record["correlationId"],
-      ...(record["attempt"] !== undefined && { attempt: record["attempt"] }),
-      ...(record["reason"] !== undefined && { reason: record["reason"] }),
-    };
-  if (record["msg"] === "workdown.connection.setup")
-    return setupData(base, record, requestId);
-  return legacyPublication(base, record);
-}
-
-function legacyPublication(
-  base: Record<string, string>,
-  record: Record<string, unknown>,
-) {
-  if (record["msg"] === "workdown.publication") {
-    if (
-      publicationStages.has(String(record["stage"])) &&
-      publicationOutcomes.has(String(record["outcome"]))
-    )
+        ),
+      };
+    case "workdown.jira-refresh":
       return {
         ...base,
-        event: "workdown.publication",
-        stage: String(record["stage"]),
-        outcome: String(record["outcome"]),
+        ...pick(record, "outcome", "correlationId", "attempt", "reason"),
       };
-    return undefined;
-  }
-  if (record["msg"] === "workdown.publication.summary") {
-    if (
-      summaryStages.has(String(record["stage"])) &&
-      summaryOutcomes.has(String(record["outcome"]))
-    )
+    case "workdown.connection.setup":
       return {
         ...base,
-        event: "workdown.publication.summary",
-        stage: String(record["stage"]),
-        outcome: String(record["outcome"]),
+        correlationId: record["connectionId"] ?? requestId,
+        invocationId: requestId,
+        ...pick(
+          record,
+          "stage",
+          "outcome",
+          "reason",
+          "detail",
+          "peerStatus",
+          "peerEndpointIssue",
+        ),
       };
+    case "workdown.publication":
+    case "workdown.publication.summary":
+      return { ...base, ...trace, ...pick(record, "stage", "outcome") };
+    default:
+      return undefined;
   }
-  return undefined;
 }
 
 function captureRecord(line: string) {
@@ -239,15 +176,7 @@ function captureRecord(line: string) {
     data,
   };
   const bytes = encodedSize(event);
-  if (bytes > 2048) return;
-  if (
-    (data["event"] === "workdown.connection.setup" ||
-      data["event"] === "workdown.jira-refresh" ||
-      data["event"] === "workdown.background" ||
-      data["event"] === "workdown.command") &&
-    !readLogEvent("operational", event)
-  )
-    return;
+  if (bytes > 2048 || !readLogEvent("operational", event)) return;
   bufferEvent(state, event, bytes);
 }
 
@@ -306,66 +235,19 @@ export const logger = createForgeLogger(
   destination,
 );
 
-/**
- * Why a setup step failed or is unconfirmed. Fixed labels only, never raw
- * errors or invitation content.
- */
-export type SetupDetail =
-  | "send-window-closed"
-  | "invitation-expired"
-  | "secret-unavailable"
-  | "request-changed"
-  | "request-failed"
-  | "unsigned-reply"
-  | "unexpected-reply"
-  | "not-acceptable"
-  | "wrong-state"
-  | "runtime-context-unavailable"
-  | "runtime-identity-invalid"
-  | "runtime-installation-mismatch"
-  | "runtime-site-mismatch"
-  | "peer-endpoint-lookup-failed"
-  | "peer-endpoint-invalid";
-
-export type PeerEndpointIssue = NonNullable<
-  Extract<
-    StoredOperationalEvent["data"],
-    { event: "workdown.connection.setup" }
-  >["peerEndpointIssue"]
+type SetupData = Extract<
+  StoredOperationalEvent["data"],
+  { event: "workdown.connection.setup" }
 >;
 
+export type SetupDetail = NonNullable<SetupData["detail"]>;
+export type PeerEndpointIssue = NonNullable<SetupData["peerEndpointIssue"]>;
+
 export function connectionSetupLog(
-  stage:
-    | "invite"
-    | "import"
-    | "accept-outbound"
-    | "accept-peer"
-    | "ready-outbound"
-    | "ready-peer",
-  outcome:
-    | "started"
-    | "pending"
-    | "accepted"
-    | "ready"
-    | "refused"
-    | "unconfirmed"
-    | "failed",
+  stage: SetupData["stage"],
+  outcome: SetupData["outcome"],
   connectionId?: string,
-  reason?:
-    | "authorization"
-    | "invitation"
-    | "binding"
-    | "storage"
-    | "peer-unconfirmed"
-    | "audit"
-    // Invitation refusals a Site Admin can act on; none carries invitation content.
-    | "same-site"
-    | "destination-mismatch"
-    | "expired"
-    | "malformed"
-    | "already-recorded"
-    // The Source already holds its limit of outgoing Peer Connections.
-    | "connection-limit",
+  reason?: SetupData["reason"],
   detail?: SetupDetail,
   /** HTTP status of the other site's reply, when one arrived. */
   peerStatus?: number,
@@ -445,13 +327,7 @@ export function jiraRefreshLog(
   attempt?: number,
   reason?: JiraRefreshData["reason"],
 ) {
-  if (
-    typeof correlationId !== "string" ||
-    !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
-      correlationId,
-    )
-  )
-    return;
+  if (!validHandoffId(correlationId)) return;
   try {
     const level =
       outcome === "enqueue-unconfirmed" || outcome === "failed"
