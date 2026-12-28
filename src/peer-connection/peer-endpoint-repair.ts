@@ -1,6 +1,6 @@
 import { webTrigger } from "@forge/api";
 import { kvs } from "@forge/kvs";
-import { pageConnections } from "./connection-storage";
+import { inspectConnection, pageConnections } from "./connection-storage";
 import { peerEndpointHostname, peerEndpointIssue } from "./peer-endpoint";
 
 const moduleKey = "workdown-peer";
@@ -54,10 +54,11 @@ async function list() {
 /** Every recorded Peer Connection is revoked, and the page is complete. */
 async function inventoryIsClear() {
   const page = await pageConnections(100);
-  return (
-    !page.nextCursor &&
-    page.results.every(({ value }) => value.state === "revoked")
+  if (page.nextCursor) return false;
+  const lifecycles = await Promise.all(
+    page.results.map(({ value }) => inspectConnection(value)),
   );
+  return lifecycles.every(({ payload }) => payload.record.state === "revoked");
 }
 
 const claimKey = (installationId: string) =>

@@ -1,5 +1,10 @@
 import { expect, it, vi } from "vitest";
+import type {
+  ConnectionRecord,
+  Lifecycle,
+} from "../../src/peer-connection/connection-storage";
 import {
+  destination,
   endpoint,
   forge,
   jiraAdmin,
@@ -80,15 +85,88 @@ it("retires only the mismatched route after verifying a registered replacement",
   }
 });
 
-it.each([
-  { results: [{ value: { state: "active" } }] },
-  { results: [{ value: { state: "pending" } }] },
-  { results: [], nextCursor: "more" },
-])("refuses an unsafe or incomplete connection inventory", async (page) => {
+const pending = {
+  connectionId: "77777777-7777-4777-8777-777777777777",
+  direction: "outgoing",
+  peer: destination,
+  invitationExpiresAt: "2026-12-29T00:00:00.000Z",
+  state: "pending",
+} satisfies ConnectionRecord;
+
+const revoked = {
+  revision: "revoked",
+  payload: {
+    record: {
+      ...pending,
+      state: "revoked",
+      revocationNotification: "not-applicable",
+    },
+    revokedAt: Date.parse("2026-12-28T00:00:00.000Z"),
+  },
+} satisfies Lifecycle;
+
+it("repairs when the insertion snapshot is pending but the lifecycle is revoked", async () => {
+  fixture({ results: [{ value: pending }] });
+  forge.readEntity.mockResolvedValue(revoked);
+  expect(await run()).toMatchObject({
+    ok: true,
+    result: { outcome: "repaired", retiredCount: 1 },
+  });
+  expect(forge.deleteUrl).toHaveBeenCalledExactlyOnceWith(old);
+});
+
+it.each(["active", "pending", "incomplete"])(
+  "refuses an unsafe or incomplete connection inventory: %s",
+  async (state) => {
+    fixture({
+      results: [{ value: pending }],
+      ...(state === "incomplete" ? { nextCursor: "more" } : {}),
+    });
+    if (state === "active") {
+      forge.readEntity.mockResolvedValue({
+        revision: "active",
+        payload: {
+          record: {
+            ...pending,
+            state: "active",
+            readiness: "confirmed",
+            credentialGeneration: 1,
+          },
+        },
+      });
+    } else if (state === "incomplete") {
+      forge.readEntity.mockResolvedValue(revoked);
+    }
+    expect(await run()).toMatchObject({ ok: false, code: -32001 });
+    expect(forge.queryUrls).not.toHaveBeenCalled();
+    expect(forge.getUrl).not.toHaveBeenCalled();
+  },
+);
+
+it("keeps the old route if a new pending Connection appears before retirement", async () => {
+  const page: { results: { value: ConnectionRecord }[] } = {
+    results: [{ value: pending }],
+  };
   fixture(page);
-  expect(await run()).toMatchObject({ ok: false, code: -32001 });
-  expect(forge.queryUrls).not.toHaveBeenCalled();
-  expect(forge.getUrl).not.toHaveBeenCalled();
+  forge.readEntity.mockImplementation(async (id: string) =>
+    id === pending.connectionId ? revoked : undefined,
+  );
+  forge.getUrl.mockImplementationOnce(async () => {
+    page.results.push({
+      value: {
+        ...pending,
+        connectionId: "88888888-8888-4888-8888-888888888888",
+      },
+    });
+    return fresh;
+  });
+  expect(await run()).toMatchObject({
+    ok: false,
+    outcome: "partial",
+    step: "recheck-connection-inventory",
+    reason: "connection-inventory-not-clear",
+  });
+  expect(forge.deleteUrl).not.toHaveBeenCalled();
 });
 
 it("requires an armed and confirmed Development installation and Jira admin", async () => {

@@ -16,6 +16,11 @@ export type ConnectionRecord = Omit<
   withdrawalTracked?: boolean;
 };
 
+type ConnectionSnapshot = Pick<
+  ConnectionRecord,
+  "connectionId" | "direction" | "peer" | "invitationExpiresAt"
+>;
+
 const connectionPrefix = "peer-connection:v1:";
 const createOnly = { keyPolicy: "FAIL_IF_EXISTS" } as const;
 
@@ -108,14 +113,17 @@ export async function writeLifecycle(
 
 /** The lifecycle behind a listed record; the plain record if none exists yet. */
 export async function inspectConnection(
-  initial: ConnectionRecord,
+  initial: ConnectionSnapshot,
 ): Promise<Lifecycle> {
-  return (
-    (await lifecycle().get(initial.connectionId)) ?? {
-      revision: "",
-      payload: { record: initial },
-    }
-  );
+  const current = await lifecycle().get(initial.connectionId);
+  if (current) return current;
+  // Older plain records can carry state; preserve it for inspection.
+  const storedState = "state" in initial ? initial.state : undefined;
+  const state =
+    storedState === "active" || storedState === "revoked"
+      ? storedState
+      : "pending";
+  return { revision: "", payload: { record: { ...initial, state } } };
 }
 
 export const readPeerSecret = <T>(id: string, key: string) =>
@@ -159,7 +167,7 @@ export async function pageConnections(limit: number, cursor?: string) {
     .query()
     .where("key", WhereConditions.beginsWith(connectionPrefix))
     .limit(limit);
-  return (cursor ? query.cursor(cursor) : query).getMany<ConnectionRecord>();
+  return (cursor ? query.cursor(cursor) : query).getMany<ConnectionSnapshot>();
 }
 
 /**
