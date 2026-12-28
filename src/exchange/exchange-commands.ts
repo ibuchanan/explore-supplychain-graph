@@ -5,9 +5,9 @@ import { backgroundLog } from "../logging/logging";
 import {
   advanceDestination,
   type PublicationDependencies,
-  retainedCandidate,
   retryDestination,
 } from "../publication/destination";
+import { retainNewerVersion } from "../publication/publication-transitions";
 import type { Commands, RetryStageStatus } from "../rpc/generated/contract";
 import {
   type Binding,
@@ -160,7 +160,7 @@ export function createLoopbackReceiver(
           case "retain":
             break;
         }
-        const retained = retainedCandidate(candidate, current);
+        const retained = retainNewerVersion(current, candidate);
         const saved = await commitRetainedSnapshot(
           store,
           storageKey,

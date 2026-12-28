@@ -16,11 +16,9 @@ import {
 } from "../exchange/retry";
 import {
   claim as claimStage,
-  disable,
   fail,
   isDue,
   isStopped,
-  pending,
   stop,
   succeed,
 } from "../exchange/retry-stage";
@@ -29,14 +27,18 @@ import { backgroundLog } from "../logging/logging";
 import type { Notifications } from "../rpc/generated/contract";
 import type { NotificationResult } from "./publication";
 import { nextPublicationStep, type PublicationStep } from "./publication-step";
+import {
+  acknowledgeIngestion,
+  acknowledgeNotification,
+  disableNotification,
+  type GraphAcknowledgment,
+} from "./publication-transitions";
 
 type DestinationStage = "ingestion" | "notification";
 type PeerFence = { connection: string; revision: string };
 type RetryAccess =
   | { authorized: boolean }
   | { fence: PeerFence; stillCurrent: () => Promise<boolean> };
-
-type GraphAcknowledgment = { connector: string; receivedBugViewer?: true };
 
 export type PublicationDependencies = {
   schedule?: ((body: RetryBody, delay: number) => Promise<void>) | undefined;
@@ -68,20 +70,20 @@ type StageOutcome =
   | Result<undefined | GraphAcknowledgment, IngestionFailure>
   | Result<"delivered" | "disabled", IngestionFailure>;
 
-function acknowledgedPublication(
+function progressAfterAttempt(
+  record: RetainedProgress,
   stage: DestinationStage,
-  sequence: number,
+  status: ReturnType<typeof fail> | ReturnType<typeof succeed>,
   outcome: StageOutcome,
-) {
-  if (stage === "notification") return { notificationPending: false };
+): RetainedProgress {
+  if (status.state !== "succeeded") return { ...record, [stage]: status };
+  if (stage === "notification") return acknowledgeNotification(record, status);
   const value = "value" in outcome ? outcome.value : undefined;
-  return {
-    publishedSequence: sequence,
-    notificationPending: true,
-    ...(typeof value === "object"
-      ? { graphProjection: { ...value, sequence } }
-      : {}),
-  };
+  return acknowledgeIngestion(
+    record,
+    status,
+    typeof value === "object" ? value : undefined,
+  );
 }
 
 function notifyPublication(
@@ -180,11 +182,7 @@ async function runDestination(
       )
         return { outcome };
       // A disabling write's exception is classified like a notification error.
-      const next = {
-        ...record,
-        notification: disable(prior?.lastSuccessfulSequence ?? null),
-        notificationPending: false,
-      };
+      const next = disableNotification(record, prior);
       if (
         !(await saveStage(store, storageKey, record, next, peerFence, {
           stage,
@@ -231,7 +229,7 @@ async function runDestination(
             { now: now(), random: deps.random?.() ?? Math.random() },
           )
         : succeed(sequence, plan.attempts);
-    if (!(await recordOutcome(stage, sequence, status, outcome, plan.attempts)))
+    if (!(await recordOutcome(stage, status, outcome, plan.attempts)))
       return false;
     if (status.state === "succeeded") return true;
     if (only !== stage)
@@ -246,17 +244,12 @@ async function runDestination(
 
   async function recordOutcome(
     stage: DestinationStage,
-    sequence: number,
     status: ReturnType<typeof fail> | ReturnType<typeof succeed>,
     outcome: StageOutcome,
     attempt: number,
   ) {
     const succeeded = status.state === "succeeded";
-    const next: RetainedProgress = {
-      ...record,
-      [stage]: status,
-      ...(succeeded && acknowledgedPublication(stage, sequence, outcome)),
-    };
+    const next = progressAfterAttempt(record, stage, status, outcome);
     if (succeeded) backgroundLog(stage, "acknowledged", { attempt });
     if (
       !(await saveStage(store, storageKey, record, next, peerFence, {
@@ -315,31 +308,6 @@ export function advanceDestination(
   storageKey: string,
 ) {
   return runDestination(store, deps, record, binding, storageKey);
-}
-
-export function retainedCandidate(
-  candidate: RetainedDocument,
-  current?: RetainedDocument,
-): RetainedDocument {
-  return {
-    document: candidate.document,
-    workdown: candidate.workdown,
-    updateSequenceNumber: candidate.updateSequenceNumber,
-    ...(current?.publishedSequence === undefined
-      ? {}
-      : { publishedSequence: current.publishedSequence }),
-    ...(current?.graphProjection
-      ? { graphProjection: current.graphProjection }
-      : {}),
-    ...(current?.notificationPending === undefined
-      ? {}
-      : { notificationPending: current.notificationPending }),
-    ingestion: pending(
-      candidate.updateSequenceNumber,
-      current?.publishedSequence ?? null,
-    ),
-    ...(current?.notification ? { notification: current.notification } : {}),
-  };
 }
 
 const earlyRetryPolicy = {

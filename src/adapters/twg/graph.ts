@@ -31,6 +31,7 @@ import {
   createPublicationDispatcher,
   type IngestionFailure,
 } from "../../publication/publication";
+import { acknowledgeGraphReplay } from "../../publication/publication-transitions";
 import { installation } from "../jira/jira";
 import { receivedWorkdownUrl } from "../jira/received-workdown-url";
 import {
@@ -484,13 +485,7 @@ async function replayDocument(
       exchangeStore,
       key,
       record,
-      {
-        ...current,
-        graphProjection: {
-          ...outcome.value,
-          sequence: record.updateSequenceNumber,
-        },
-      },
+      acknowledgeGraphReplay(current, outcome.value),
       fence,
     );
     backgroundLog("graph-replay", saved ? "succeeded" : "storage-conflict");

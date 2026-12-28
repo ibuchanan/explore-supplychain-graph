@@ -15,7 +15,7 @@ import {
   parseExactObject,
   validKey,
 } from "../peer-connection/peer-wire";
-import { retainedCandidate } from "../publication/destination";
+import { retainNewerVersion } from "../publication/publication-transitions";
 import {
   type DeliveryFence,
   readDeliveryReceipt,
@@ -287,7 +287,7 @@ async function carryOutRetention(
         exchangeStore,
         storageKey,
         current,
-        retainedCandidate(candidate, current),
+        retainNewerVersion(current, candidate),
         { fence, operationId, receipt: decision.receipt },
       );
       if (!committed) return "retry";
