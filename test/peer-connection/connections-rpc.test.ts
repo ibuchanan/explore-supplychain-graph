@@ -18,32 +18,35 @@ import {
   webtrigger,
 } from "./peer-harness";
 
-it("lets a Destination Site Admin replace and remove a private webhook", async () => {
-  webhookDestination();
-  transportPeer.disconnect(webhookConfiguration.url);
-  const connection = webhookConnection;
-  const get = () => rpc("webhooks.get", { connection });
-  const set = (configuration: unknown) =>
-    rpc("webhooks.set", { connection, configuration });
-  expect(await get()).toEqual({ connection, configured: false });
-  expect(await set(webhookConfiguration)).toEqual({
-    connection,
-    configured: true,
-  });
-  expect(await get()).toEqual({ connection, configured: true });
-  expect(
-    await set({
-      ...webhookConfiguration,
-      webhookSecret: "synthetic-replacement",
-    }),
-  ).toEqual({ connection, configured: true });
-  expect(await set(null)).toEqual({ connection, configured: false });
-  expect(await get()).toEqual({ connection, configured: false });
-  expect(transportPeer.requests).toHaveLength(0);
-  expect(JSON.stringify(forge.audit.mock.calls)).not.toMatch(
-    /synthetic-token|api-private\.atlassian\.com/,
-  );
-});
+it.each(["confirmed", "unconfirmed"])(
+  "lets a Destination Site Admin configure a webhook when Connection readiness is %s",
+  async (readiness) => {
+    webhookDestination({ readiness });
+    transportPeer.disconnect(webhookConfiguration.url);
+    const connection = webhookConnection;
+    const get = () => rpc("webhooks.get", { connection });
+    const set = (configuration: unknown) =>
+      rpc("webhooks.set", { connection, configuration });
+    expect(await get()).toEqual({ connection, configured: false });
+    expect(await set(webhookConfiguration)).toEqual({
+      connection,
+      configured: true,
+    });
+    expect(await get()).toEqual({ connection, configured: true });
+    expect(
+      await set({
+        ...webhookConfiguration,
+        webhookSecret: "synthetic-replacement",
+      }),
+    ).toEqual({ connection, configured: true });
+    expect(await set(null)).toEqual({ connection, configured: false });
+    expect(await get()).toEqual({ connection, configured: false });
+    expect(transportPeer.requests).toHaveLength(0);
+    expect(JSON.stringify(forge.audit.mock.calls)).not.toMatch(
+      /synthetic-token|api-private\.atlassian\.com/,
+    );
+  },
+);
 
 const webhookCall = (method: string, params: object) =>
   rpcResult(`webhooks.${method}`, params);
@@ -93,6 +96,7 @@ it.each([
   ["an outgoing Connection", { direction: "outgoing" }],
   ["a pending Connection", { state: "pending" }],
   ["a revoked Connection", { state: "revoked" }],
+  ["an inconsistent active Connection", { readiness: undefined }],
 ])("refuses webhook get and set for %s", async (_label, record) => {
   webhookDestination(record);
   expect(await failure(webhookSet(webhookConfiguration))).toMatchObject({

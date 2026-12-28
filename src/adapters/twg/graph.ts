@@ -20,6 +20,7 @@ import { nextReplayDocument } from "../../exchange/withdrawal-inventory";
 import { backgroundLog, withOperationalLogs } from "../../logging/logging";
 import {
   activePeer,
+  inspectConnection,
   pageConnections,
   readLifecycle,
 } from "../../peer-connection/connection-storage";
@@ -350,14 +351,20 @@ function toPage(page: {
 
 async function scanPeers(cursor?: string) {
   const page = await pageConnections(10, cursor);
-  const items = page.results.flatMap(({ value }) =>
-    value &&
-    uuid.test(value.connectionId) &&
-    activePeer(value, value.connectionId, "incoming")
-      ? [value.connectionId]
-      : [],
+  const now = Date.now();
+  const peers = await Promise.all(
+    page.results.map(async ({ value }) => {
+      if (!value || !uuid.test(value.connectionId)) return undefined;
+      const lifecycle = await inspectConnection(value);
+      return activePeer(lifecycle, value.connectionId, "incoming", now)
+        ? value.connectionId
+        : undefined;
+    }),
   );
-  return { items, nextCursor: page.nextCursor };
+  return {
+    items: peers.filter((peer) => peer !== undefined),
+    nextCursor: page.nextCursor,
+  };
 }
 
 async function scanInventory(job: Extract<ReplayJob, { phase: "inventory" }>) {
@@ -394,8 +401,7 @@ async function replayCandidate(
 async function replayPeerFence(connection: string) {
   if (!uuid.test(connection)) return;
   const lifecycle = await readLifecycle(connection);
-  return lifecycle &&
-    activePeer(lifecycle.payload.record, connection, "incoming")
+  return activePeer(lifecycle, connection, "incoming", Date.now())
     ? { connection, revision: lifecycle.revision }
     : undefined;
 }

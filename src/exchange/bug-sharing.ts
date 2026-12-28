@@ -38,8 +38,8 @@ export const bugSharing = {
       if (connectionId === null) {
         await kvs.delete(routeKey(cloudId, projectId));
       } else {
-        const record = (await readLifecycle(connectionId))?.payload.record;
-        if (!activePeer(record, connectionId, "outgoing"))
+        const lifecycle = await readLifecycle(connectionId);
+        if (!activePeer(lifecycle, connectionId, "outgoing", Date.now()))
           return err("connection-unavailable");
         const revision = randomUUID();
         await kvs.set(routeKey(cloudId, projectId), {
@@ -74,19 +74,19 @@ export const bugSharing = {
       let cursor: string | undefined;
       do {
         const page = await pageConnections(50, cursor);
-        const records = await Promise.all(
-          page.results.map(
-            async ({ value }) =>
-              (await readLifecycle(value.connectionId))?.payload.record,
-          ),
+        const now = Date.now();
+        const choices = await Promise.all(
+          page.results.map(async ({ value: { connectionId } }) => {
+            const lifecycle = await readLifecycle(connectionId);
+            if (activePeer(lifecycle, connectionId, "outgoing", now))
+              return {
+                connectionId,
+                destinationCloudId: lifecycle.payload.record.peer.cloudId,
+              };
+            return undefined;
+          }),
         );
-        for (const record of records) {
-          if (record && activePeer(record, record.connectionId, "outgoing"))
-            connections.push({
-              connectionId: record.connectionId,
-              destinationCloudId: record.peer.cloudId,
-            });
-        }
+        for (const choice of choices) if (choice) connections.push(choice);
         cursor = page.nextCursor;
       } while (cursor);
       // Invitation enforces the limit, but concurrent invitations can pass it

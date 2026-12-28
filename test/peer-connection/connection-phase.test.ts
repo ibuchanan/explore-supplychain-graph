@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { connectionPhase } from "../../src/peer-connection/connection-phase";
-import type { Lifecycle } from "../../src/peer-connection/connection-storage";
+import {
+  activePeer,
+  type Lifecycle,
+} from "../../src/peer-connection/connection-storage";
 
 // Expected phases come from the ticket 014 phase list and the rules decided in
 // ticket 012: an invitation expires at exactly invitationExpiresAt, and a
@@ -231,6 +234,15 @@ describe("connectionPhase", () => {
     ],
   ])("%s", (_name, lifecycle, phase) => {
     expect(connectionPhase(lifecycle, now)).toEqual(phase);
+    const { record } = lifecycle.payload;
+    for (const direction of ["incoming", "outgoing"] as const) {
+      expect(activePeer(lifecycle, base.connectionId, direction, now)).toBe(
+        phase.name === "ready" && record.direction === direction,
+      );
+    }
+    expect(activePeer(lifecycle, "different-id", record.direction, now)).toBe(
+      false,
+    );
   });
 
   // No writer produces these. The phase names the inconsistency and carries

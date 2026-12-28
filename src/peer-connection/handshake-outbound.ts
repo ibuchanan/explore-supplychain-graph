@@ -5,17 +5,11 @@ import { connectionPhase } from "./connection-phase";
 import {
   type Lifecycle,
   readPeerSecret,
+  removeBootstrap,
   storePeerSecret,
   writeLifecycle,
 } from "./connection-storage";
-import {
-  accepted,
-  fresh,
-  maxSends,
-  ready,
-  removeBootstrap,
-  windowMs,
-} from "./handshake-common";
+import { accepted, fresh, maxSends, ready, windowMs } from "./handshake-common";
 import { handshake, type TransitionResult } from "./handshake-transitions";
 import { handshakeChannel } from "./peer-channel";
 import { peerDescriptor } from "./peer-endpoint";

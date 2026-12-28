@@ -39,16 +39,11 @@ async function runPeer(
   const id = decoded.metadata.connectionId;
   const before = await readLifecycle(id);
   if (!before || before.payload.record.connectionId !== id) return notFound;
-  const record = before.payload.record;
   const bootstrap = decoded.metadata.generation === "0";
-  // An incoming operational request gets the delivery path first. A hidden
-  // delivery response can still be a revocation and must fall through.
-  if (
-    !bootstrap &&
-    record.direction === "incoming" &&
-    record.state === "active"
-  ) {
-    const response = await receiveDelivery(source, before, decoded, body);
+  // The delivery path checks readiness. A hidden delivery response can still
+  // be a revocation or readiness confirmation and must fall through.
+  if (!bootstrap) {
+    const response = await receiveDelivery(source, before, decoded, body, now);
     if (response !== notFound) return response;
   }
   if (bytes > 4096) return notFound;

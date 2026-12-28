@@ -74,8 +74,9 @@ export async function consumeBugSharing(
   const load = () => readBugSharingRoute(site.cloudId, projectId);
   const route = await load();
   if (!route || route.revision !== revision) return;
-  const record = (await readLifecycle(route.connectionId))?.payload.record;
-  if (!activePeer(record, route.connectionId, "outgoing")) return;
+  const lifecycle = await readLifecycle(route.connectionId);
+  if (!activePeer(lifecycle, route.connectionId, "outgoing", Date.now()))
+    return;
   let transient: IngestionFailure | undefined;
   const context: CommandContext = {
     installation: site,

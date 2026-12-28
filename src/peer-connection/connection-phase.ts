@@ -176,3 +176,24 @@ export function connectionPhase(
       : { name: "readiness-unconfirmed" };
   return pendingPhase(payload, invitationExpired, now);
 }
+
+export function holdsOutgoingConnectionSlot(lifecycle: Lifecycle, now: number) {
+  const { record } = lifecycle.payload;
+  if (record.direction !== "outgoing") return false;
+  switch (connectionPhase(lifecycle, now).name) {
+    case "invited":
+    case "readiness-unconfirmed":
+    case "ready":
+      return true;
+    case "inconsistent":
+      // Preserve the conservative pre-phase count, including invalid active
+      // records, without counting an expired or unparseable pending invitation.
+      return (
+        record.state === "active" ||
+        (record.state === "pending" &&
+          Date.parse(record.invitationExpiresAt) > now)
+      );
+    default:
+      return false;
+  }
+}

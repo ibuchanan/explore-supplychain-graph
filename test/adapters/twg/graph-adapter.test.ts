@@ -446,6 +446,7 @@ it("replays retained peer inventory, skipping stale entries and a repeated curso
             state: "active",
             readiness: "confirmed",
             credentialGeneration: 1,
+            invitationExpiresAt: "2026-12-24T00:00:00.000Z",
           },
         },
       },

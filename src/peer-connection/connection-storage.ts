@@ -1,6 +1,10 @@
 import { randomUUID } from "node:crypto";
 import { Filter, FilterConditions, kvs, WhereConditions } from "@forge/kvs";
 import type { Commands } from "../rpc/generated/contract";
+import {
+  connectionPhase,
+  holdsOutgoingConnectionSlot,
+} from "./connection-phase";
 
 type Summary = Commands["connections.import"]["result"];
 export type ConnectionRecord = Omit<
@@ -50,15 +54,15 @@ export type Lifecycle = {
   };
 };
 export const activePeer = (
-  record: ConnectionRecord | undefined,
+  lifecycle: Lifecycle | undefined,
   connection: string,
   direction: "incoming" | "outgoing",
-) =>
-  record?.connectionId === connection &&
-  record.direction === direction &&
-  record.state === "active" &&
-  record.readiness === "confirmed" &&
-  record.credentialGeneration === 1;
+  now: number,
+): lifecycle is Lifecycle =>
+  lifecycle !== undefined &&
+  lifecycle.payload.record.connectionId === connection &&
+  lifecycle.payload.record.direction === direction &&
+  connectionPhase(lifecycle, now).name === "ready";
 
 const lifecycle = () => kvs.entity<Lifecycle>("peer-lifecycle");
 
@@ -118,6 +122,14 @@ export const readPeerSecret = <T>(id: string, key: string) =>
   kvs.getSecret<T>(`${connectionPrefix}${id}:${key}`);
 export const deletePeerSecret = (id: string, key: string) =>
   kvs.deleteSecret(`${connectionPrefix}${id}:${key}`);
+export async function removeBootstrap(id: string) {
+  try {
+    await deletePeerSecret(id, "bootstrap");
+  } catch {
+    /* Explicit application expiry and storage TTL still bound use. */
+  }
+}
+
 export async function storePeerSecret<
   T extends string | { request: string; response: string },
 >(id: string, key: string, value: T, seconds?: number) {
@@ -171,14 +183,8 @@ export async function outgoingConnectionLimitReached(now: number) {
     const lifecycles = await Promise.all(
       page.results.map(({ value }) => inspectConnection(value)),
     );
-    for (const { payload } of lifecycles) {
-      const { direction, state, invitationExpiresAt } = payload.record;
-      if (
-        direction === "outgoing" &&
-        (state === "active" ||
-          (state === "pending" && Date.parse(invitationExpiresAt) > now))
-      )
-        held++;
+    for (const lifecycle of lifecycles) {
+      if (holdsOutgoingConnectionSlot(lifecycle, now)) held++;
     }
     if (held >= outgoingConnectionLimit) return true;
     cursor = page.nextCursor;

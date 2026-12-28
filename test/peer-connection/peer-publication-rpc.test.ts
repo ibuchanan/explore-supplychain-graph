@@ -80,6 +80,7 @@ async function givenIncomingPeer(webhook: "unconfigured" | "configured") {
         state: "active",
         readiness: "confirmed",
         credentialGeneration: 1,
+        invitationExpiresAt: "2026-12-24T00:00:00.000Z",
         peer: {
           cloudId: sourceCloud,
           environmentId: "33333333-3333-4333-8333-333333333333",

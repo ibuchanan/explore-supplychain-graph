@@ -45,21 +45,22 @@ export const exchange = createExchangeCommands({
   isProjectAdmin,
   canReadIncoming: async ({ connection }) =>
     activePeer(
-      (await readLifecycle(connection))?.payload.record,
+      await readLifecycle(connection),
       connection,
       "incoming",
+      Date.now(),
     ),
   outgoingRevision: async ({ connection }) => {
     const lifecycle = await readLifecycle(connection);
-    return activePeer(lifecycle?.payload.record, connection, "outgoing")
-      ? lifecycle?.revision
+    return activePeer(lifecycle, connection, "outgoing", Date.now())
+      ? lifecycle.revision
       : undefined;
   },
   sendPeer: sendPeerDelivery,
   incomingRevision: async ({ connection }) => {
     const lifecycle = await readLifecycle(connection);
-    return activePeer(lifecycle?.payload.record, connection, "incoming")
-      ? lifecycle?.revision
+    return activePeer(lifecycle, connection, "incoming", Date.now())
+      ? lifecycle.revision
       : undefined;
   },
   ingest: ingestWorkdown,

@@ -59,6 +59,7 @@ beforeEach(() => {
     state: "active",
     readiness: "confirmed",
     credentialGeneration: 1,
+    invitationExpiresAt: "2026-12-24T00:00:00.000Z",
   };
   metadata = { document: params.document, delivery };
   boundary.get.mockResolvedValue(undefined);

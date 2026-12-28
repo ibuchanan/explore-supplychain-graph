@@ -162,6 +162,7 @@ vi.mock(
           direction: "outgoing",
           readiness: "confirmed",
           credentialGeneration: 1,
+          invitationExpiresAt: "2026-12-24T00:00:00.000Z",
         },
       },
     }),

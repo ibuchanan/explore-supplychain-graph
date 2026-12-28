@@ -8,16 +8,11 @@ import {
   type Lifecycle,
   readLifecycle,
   readPeerSecret,
+  removeBootstrap,
   storePeerSecret,
   writeLifecycle,
 } from "./connection-storage";
-import {
-  accepted,
-  fresh,
-  ready,
-  removeBootstrap,
-  windowMs,
-} from "./handshake-common";
+import { accepted, fresh, ready, windowMs } from "./handshake-common";
 import { handshake } from "./handshake-transitions";
 import {
   handshakeChannel,

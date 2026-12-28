@@ -44,6 +44,22 @@ async function activeSource(...args: Parameters<typeof invitePendingPeer>) {
   return { peer, connection: peer.invitation.connectionId as string };
 }
 
+it("does not send Workdown with an outgoing acceptance attempt still recorded", async () => {
+  const { peer, connection } = await activeSource();
+  const { readLifecycle } = await loadSource();
+  const lifecycle = required(await readLifecycle(connection), "lifecycle");
+  peer.localStore().set(`lifecycle:${connection}`, {
+    ...lifecycle,
+    payload: {
+      ...lifecycle.payload,
+      accept: { operationId, startedAt: Date.now(), sends: 1, digest: "d" },
+    },
+  });
+  const before = destinationRequests().length;
+  expect(await send(connection)).toEqual(err("connection-unavailable"));
+  expect(destinationRequests()).toHaveLength(before);
+});
+
 const destinationRequests = () =>
   transportPeer.requests.filter(({ url }) => url === destinationEndpoint);
 

@@ -67,6 +67,7 @@ const peer = {
   direction: "outgoing",
   readiness: "confirmed",
   credentialGeneration: 1,
+  invitationExpiresAt: "2026-12-24T00:00:00.000Z",
 };
 const context = { installContext: `ari:cloud:jira::site/${cloudId}` };
 const set = (id: string | null = connectionId) =>

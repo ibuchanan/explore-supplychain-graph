@@ -32,7 +32,9 @@ vi.mock("@forge/kvs", async (importOriginal) => {
       delete: async (key: string) => {
         storage.delete(key);
       },
-      entity: () => ({ get: async () => undefined }),
+      entity: () => ({
+        get: async (id: string) => storage.get(`lifecycle:${id}`),
+      }),
       query: () => query,
     },
   };
@@ -52,6 +54,7 @@ const seedConnection = (direction = "outgoing") =>
     state: "active",
     readiness: "confirmed",
     credentialGeneration: 1,
+    invitationExpiresAt: "2026-12-24T00:00:00.000Z",
     peer: { cloudId: destinationCloudId },
     peerEndpoint: "not for clients",
   });
@@ -95,6 +98,31 @@ it("does not save an incoming Connector", async () => {
   ).resolves.toMatchObject({ error: { code: -32010 } });
   await expect(call("bugSharing.get", { projectId })).resolves.toMatchObject({
     result: { connectionId: null, connections: [] },
+  });
+  expect(push).not.toHaveBeenCalled();
+});
+
+it("does not offer or save an outgoing Connector with a recorded acceptance attempt", async () => {
+  seedConnection();
+  storage.set(`lifecycle:${connectionId}`, {
+    revision: "inconsistent",
+    payload: {
+      record: storage.get(`peer-connection:v1:${connectionId}`),
+      accept: {
+        operationId: connectionId,
+        startedAt: Date.now(),
+        sends: 1,
+        digest: "d",
+      },
+    },
+  });
+  await expect(call("bugSharing.get", { projectId })).resolves.toMatchObject({
+    result: { connections: [] },
+  });
+  await expect(
+    call("bugSharing.set", { projectId, connectionId }),
+  ).resolves.toMatchObject({
+    error: { code: -32010 },
   });
   expect(push).not.toHaveBeenCalled();
 });
@@ -153,6 +181,7 @@ it("offers at most ten Connectors, in storage order, and warns about the rest", 
       state: "active",
       readiness: "confirmed",
       credentialGeneration: 1,
+      invitationExpiresAt: "2026-12-24T00:00:00.000Z",
       peer: { cloudId: destinationCloudId },
     });
   expect(await call("bugSharing.get", { projectId })).toMatchObject({

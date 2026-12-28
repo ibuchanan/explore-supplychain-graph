@@ -5,6 +5,7 @@ import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
 import { classifyFailure } from "../exchange/retry";
 import { publishPeerTarget } from "../logging/audit";
 import { logger } from "../logging/logging";
+import { connectionPhase } from "../peer-connection/connection-phase";
 import {
   type Lifecycle,
   readLifecycle,
@@ -41,12 +42,16 @@ export async function retireAutomationCredential({
 const eligible = async (connection: string) => {
   // Reject invalid storage keys without querying KVS or exposing key errors.
   if (connection.length !== 36 || !uuid.test(connection)) return false;
-  const record = (await readLifecycle(connection))?.payload.record;
-  return (
-    record?.connectionId === connection &&
-    record.state === "active" &&
-    record.direction === "incoming"
-  );
+  const lifecycle = await readLifecycle(connection);
+  if (
+    lifecycle?.payload.record.connectionId !== connection ||
+    lifecycle.payload.record.direction !== "incoming"
+  )
+    return false;
+  const { name } = connectionPhase(lifecycle, Date.now());
+  // The Destination can prepare the webhook after acceptance, even while
+  // the Source's readiness confirmation is still pending.
+  return name === "readiness-unconfirmed" || name === "ready";
 };
 
 export async function notifyAutomation({

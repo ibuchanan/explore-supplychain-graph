@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import type { Lifecycle } from "../../src/peer-connection/connection-storage";
 import {
   destination,
   failure,
@@ -59,6 +60,37 @@ it("refuses an outgoing invitation once ten outgoing Peer Connections can be act
     }),
   );
 });
+
+it.each([false, true])(
+  "counts active outgoing Connections with unconfirmed readiness (unexpected acceptance attempt: %s)",
+  async (inconsistent) => {
+    const { invitation, accept, localStore } = await invitePeer();
+    await accept();
+    peerState.localCloud = sourceCloud;
+    const key = `lifecycle:${invitation.connectionId}`;
+    const lifecycle = localStore().get(key) as Lifecycle;
+    localStore().set(key, {
+      ...lifecycle,
+      payload: {
+        ...lifecycle.payload,
+        record: { ...lifecycle.payload.record, readiness: "unconfirmed" },
+        ...(inconsistent && {
+          accept: {
+            operationId: invitation.connectionId,
+            startedAt: Date.now(),
+            sends: 1,
+            digest: "d",
+          },
+        }),
+      },
+    });
+    for (let pending = 0; pending < 9; pending++) await invite();
+    expect(await failure(inviteResult())).toMatchObject({
+      kind: "rpc",
+      code: -32602,
+    });
+  },
+);
 
 it("counts neither incoming, revoked, nor expired Connections toward the limit", async () => {
   vi.useFakeTimers({ toFake: ["Date"] });

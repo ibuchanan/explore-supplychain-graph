@@ -47,7 +47,7 @@ async function deliveryRoute(connection: string, cloudId: string) {
   if (
     !current?.revision ||
     !record ||
-    !activePeer(record, connection, "outgoing")
+    !activePeer(current, connection, "outgoing", Date.now())
   )
     return;
   const identity = peerBinding({
@@ -137,13 +137,14 @@ export async function receiveDelivery(
   before: Lifecycle,
   decoded: NonNullable<ReturnType<typeof decodeHeaders>>,
   body: string,
+  now: number,
 ) {
   const record = before.payload.record;
   const { metadata } = decoded;
   const { connectionId: connection, generation, operationId } = metadata;
   if (
     !before.revision ||
-    !activePeer(record, connection, "incoming") ||
+    !activePeer(before, connection, "incoming", now) ||
     generation !== String(record.credentialGeneration)
   )
     return notFound;
