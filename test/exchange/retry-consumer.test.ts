@@ -460,7 +460,7 @@ it("records lost delivery authority even if the retry is early", async () => {
         sequence: 2,
         lastSuccessfulSequence: 1,
         attempts: 1,
-        lastFailure: "authorization",
+        lastFailure: "local-authority-lost",
         nextAttemptAt: null,
       },
     },

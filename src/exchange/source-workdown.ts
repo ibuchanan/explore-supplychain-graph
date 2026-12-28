@@ -191,47 +191,83 @@ export function createSourceWorkdown(
   // All reads here use Source keys; storage itself is shared across roles.
   const store = deps.store as ExchangeStore<SourceProgress>;
 
-  async function retainCandidate(
-    storageKey: string,
-    draft: { document: string; workdown: string },
-    loopback: boolean,
-    peer?: { fence: SourceFence },
-  ): Promise<Result<RetainedDocument, string>> {
-    const transportFields = loopback
-      ? () => ({})
-      : () => ({
+  const deliveryAttempt = (peer: { fence: SourceFence } | undefined) =>
+    peer
+      ? {
           peerDelivery: {
             operationId: randomUUID(),
             startedAt: deps.now?.() ?? Date.now(),
           },
-        });
+        }
+      : {};
+
+  async function reuseCandidate(
+    storageKey: string,
+    current: RetainedDocument,
+    peer?: { fence: SourceFence },
+  ) {
+    if (
+      current.delivery?.state !== "failed" ||
+      current.delivery.lastFailure !== "local-authority-lost"
+    )
+      return ok(current);
+    const restarted = {
+      ...current,
+      ...deliveryAttempt(peer),
+      delivery: pending(
+        current.updateSequenceNumber,
+        current.delivery.lastSuccessfulSequence,
+      ),
+    };
+    if (
+      await saveStage(deps.store, storageKey, current, restarted, peer?.fence)
+    )
+      return ok(restarted);
+    return undefined;
+  }
+
+  async function prepareNewCandidate(
+    storageKey: string,
+    draft: { document: string; workdown: string },
+    current: RetainedDocument | undefined,
+    peer?: { fence: SourceFence },
+  ) {
+    const sequence = current?.updateSequenceNumber ?? 0;
+    if (sequence >= Number.MAX_SAFE_INTEGER) return err("storage-unavailable");
+    const next: RetainedDocument = {
+      ...draft,
+      updateSequenceNumber: sequence + 1,
+      ...deliveryAttempt(peer),
+      delivery: pending(
+        sequence + 1,
+        current?.delivery?.lastSuccessfulSequence ?? null,
+      ),
+    };
+    return (await deps.store.compareAndSet(
+      storageKey,
+      sequence,
+      next,
+      undefined,
+      peer,
+    ))
+      ? ok(next)
+      : undefined;
+  }
+
+  async function retainCandidate(
+    storageKey: string,
+    draft: { document: string; workdown: string },
+    peer?: { fence: SourceFence },
+  ): Promise<Result<RetainedDocument, string>> {
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const current = await store.read(storageKey);
         if (current && !valid(current)) return err("internal-error");
-        if (current?.workdown === draft.workdown) return ok(current);
-        const sequence = current?.updateSequenceNumber ?? 0;
-        if (sequence >= Number.MAX_SAFE_INTEGER)
-          return err("storage-unavailable");
-        const next: RetainedDocument = {
-          ...draft,
-          updateSequenceNumber: sequence + 1,
-          ...transportFields(),
-          delivery: pending(
-            sequence + 1,
-            current?.delivery?.lastSuccessfulSequence ?? null,
-          ),
-        };
-        if (
-          await deps.store.compareAndSet(
-            storageKey,
-            sequence,
-            next,
-            undefined,
-            peer,
-          )
-        )
-          return ok(next);
+        const prepared =
+          current?.workdown === draft.workdown
+            ? await reuseCandidate(storageKey, current, peer)
+            : await prepareNewCandidate(storageKey, draft, current, peer);
+        if (prepared) return prepared;
       }
       return err("delivery-unconfirmed");
     } catch {
@@ -274,7 +310,10 @@ export function createSourceWorkdown(
       deps.store,
       storageKey,
       record,
-      { ...record, delivery: stop(status) },
+      {
+        ...record,
+        delivery: { ...stop(status), lastFailure: "local-authority-lost" },
+      },
       undefined,
       { stage: "delivery" },
     );
@@ -348,7 +387,6 @@ export function createSourceWorkdown(
       const retained = await retainCandidate(
         storageKey,
         draft,
-        target.loopback,
         target.loopback ? undefined : { fence: target.fence },
       );
       if ("error" in retained) return retained;

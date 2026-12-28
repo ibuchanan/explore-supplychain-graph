@@ -2371,13 +2371,14 @@
         "type": "string",
         "enum": [
           "authorization",
+          "local-authority-lost",
           "validation",
           "rate-limited",
           "unavailable",
           "timeout",
           "unknown"
         ],
-        "description": "Safe category only; authorization/validation are permanent. No raw error or credential."
+        "description": "Safe category only; authorization and validation stop the stage. Source delivery reports local-authority-lost when the queued retry principal no longer has Project Admin authority. A current Project Admin can run exchange.start again for the same content. No raw error or credential."
       },
       "RetryStageStatus": {
         "type": "object",

@@ -1,4 +1,4 @@
-import { err, ok } from "@forge-ahead/errors";
+import { err, ok, type Result } from "@forge-ahead/errors";
 import { describe, expect, it, vi } from "vitest";
 import {
   createExchangeCommands,
@@ -85,6 +85,121 @@ describe("Exchange source preparation and delivery", () => {
   });
 
   describe("source delivery outcomes", () => {
+    it.each(["development-loopback", "peer-connection"])(
+      "restarts unchanged delivery on %s after the retry principal loses Project Admin",
+      async (connection) => {
+        let registeredAdminAllowed = true;
+        let now = 0;
+        const send = vi
+          .fn(async (): Promise<Result<number, string>> => ok(1))
+          .mockResolvedValueOnce(err("delivery-unconfirmed"));
+        const schedule = vi.fn(async () => {});
+        const commands = createExchangeCommands({
+          ...defaults(),
+          deliver: send,
+          sendPeer: send,
+          schedule,
+          now: () => now,
+          outgoingRevision: async () => "revision",
+          isProjectAdmin: async (_issue, { principal }) =>
+            principal.accountId !== context.principal.accountId ||
+            registeredAdminAllowed,
+        });
+        const start = { ...params, connection };
+        const status = { connection, document };
+        const nextAdmin = {
+          ...context,
+          principal: { ...context.principal, accountId: "next-admin" },
+        };
+        expect(await commands.start(start, context)).toEqual({
+          error: "delivery-unconfirmed",
+        });
+        expect(schedule).toHaveBeenCalledOnce();
+        registeredAdminAllowed = false;
+        await commands.consume(
+          { body: { ...status, stage: "delivery", sequence: 1 } },
+          context,
+        );
+        expect(await commands.sourceStatus(status, nextAdmin)).toMatchObject({
+          value: {
+            delivery: {
+              state: "failed",
+              lastFailure: "local-authority-lost",
+              attempts: 1,
+              nextAttemptAt: null,
+            },
+          },
+        });
+        expect(await commands.start(start, context)).toEqual({
+          error: "forbidden",
+        });
+        expect(send).toHaveBeenCalledTimes(1);
+        now = 86_400_000;
+        expect(await commands.start(start, nextAdmin)).toMatchObject({
+          value: { connection, document, updateSequenceNumber: 1 },
+        });
+        expect(send).toHaveBeenCalledTimes(2);
+        expect(await commands.sourceStatus(status, nextAdmin)).toMatchObject({
+          value: {
+            delivery: {
+              state: "succeeded",
+              attempts: 1,
+              lastFailure: null,
+              lastSuccessfulSequence: 1,
+            },
+          },
+        });
+      },
+    );
+
+    it.each([
+      ["development-loopback", "delivery-unconfirmed"],
+      ["peer-connection", "connection-unavailable"],
+    ])(
+      "does not restart a delivery rejected by its receiver on %s",
+      async (connection, error) => {
+        const send = vi.fn(async () => err("connection-unavailable"));
+        const commands = createExchangeCommands({
+          ...defaults(),
+          deliver: send,
+          sendPeer: send,
+          outgoingRevision: async () => "revision",
+        });
+        const start = { ...params, connection };
+        expect(await commands.start(start, context)).toEqual({
+          error: "connection-unavailable",
+        });
+        expect(await commands.start(start, context)).toEqual({ error });
+        expect(send).toHaveBeenCalledOnce();
+      },
+    );
+
+    it.each(["development-loopback", "peer-connection"])(
+      "does not restart when the local route is lost on %s",
+      async (connection) => {
+        let routeAvailable = true;
+        const send = vi.fn(async () => {
+          routeAvailable = false;
+          return err("connection-unavailable");
+        });
+        const commands = createExchangeCommands({
+          ...defaults(),
+          deliver: send,
+          sendPeer: send,
+          environment: () => (routeAvailable ? "DEVELOPMENT" : "PRODUCTION"),
+          outgoingRevision: async () =>
+            routeAvailable ? "revision" : undefined,
+        });
+        const start = { ...params, connection };
+        expect(await commands.start(start, context)).toEqual({
+          error: "connection-unavailable",
+        });
+        expect(await commands.start(start, context)).toEqual({
+          error: "connection-unavailable",
+        });
+        expect(send).toHaveBeenCalledOnce();
+      },
+    );
     it("reports an expired peer delivery as unconfirmed and records a terminal validation failure", async () => {
       const connection = "peer-connection";
       const binding = { cloudId: context.installation.cloudId, connection };

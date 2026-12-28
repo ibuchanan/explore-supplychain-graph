@@ -69,7 +69,7 @@ const stoppedStates: ReadonlySet<StageStatus["state"]> = new Set([
   "disabled",
 ]);
 
-/** A stopped stage never attempts again for its sequence. */
+/** Queued work cannot attempt a stopped stage. */
 export const isStopped = (status: StageStatus | undefined) =>
   !!status && stoppedStates.has(status.state);
 

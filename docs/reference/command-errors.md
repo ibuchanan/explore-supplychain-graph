@@ -45,10 +45,15 @@ See [Workdown profiles](workdown-profiles.md) for eligibility rules.
 | Code     | Message                 | Meaning                                                                                                                                                                                     |
 | -------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `-32010` | Connection unavailable  | The Connection is unknown, pending, revoked, in the wrong direction for this site, or otherwise unavailable. Its state is not revealed. Check that you are using this site's Connection ID. |
-| `-32011` | Delivery unconfirmed    | `exchange.start` could not confirm delivery. The Destination may still have received it; check status before repeating.                                                                     |
+| `-32011` | Delivery unconfirmed    | `exchange.start` could not confirm delivery. The Destination may still have received it; check `exchange.status` before repeating.                                                          |
 | `-32013` | Document unavailable    | The Connection is usable, but no retained document matches, or it was withdrawn.                                                                                                            |
 | `-32014` | Logs unavailable        | The log read could not complete. Try again later or open **Workdown admin → Logs**.                                                                                                         |
 | `-32020` | Documentation not found | Scout's **Read Documentation** has no guide at that exact path.                                                                                                                             |
+
+If `exchange.status` shows `local-authority-lost`, the queued delivery stopped
+because its registered account no longer had Project Admin authority. A
+current Project Admin can run `exchange.start` again, even if the content is
+unchanged.
 
 ## Peer Connection errors
 

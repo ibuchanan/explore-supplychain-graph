@@ -88,7 +88,13 @@ attempts run on a Forge queue. Retry counts and backoff are in
 - Transient failures and uncertain acknowledgments may retry.
   `authorization` and `validation` failures stop immediately.
 - Repeating unchanged content does not reset backoff or restart a finished
-  stage. New content starts a new target and keeps the last success.
+  stage, except when Source delivery stopped with `local-authority-lost`.
+  That means the registered account no longer had Project Admin authority
+  when the queued delivery checked it. A current Project Admin can run
+  `exchange.start` again to make a fresh attempt at the same sequence.
+  This does not restart a delivery stopped by a peer refusal or lost route.
+  Older `authorization` failures cannot be distinguished and are not restarted.
+  New content starts a new target and keeps the last success.
 - Delivery is at least once. Exactly-once delivery and a hard cap on network
   calls are not guaranteed. If the Destination retains a peer delivery but
   cannot queue ingestion, a redelivery can queue ingestion for the latest
@@ -96,16 +102,20 @@ attempts run on a Forge queue. Retry counts and backoff are in
   does not restart a stopped stage. Without a redelivery, work can still remain
   `pending`.
 
+Failure categories are `authorization`, `validation`, `rate-limited`,
+`unavailable`, `timeout`, and `unknown`. Only Source delivery can report
+`local-authority-lost`.
+
 Each stage reports a status with these fields:
 
-| Field                    | Meaning                                                                                        |
-| ------------------------ | ---------------------------------------------------------------------------------------------- |
-| `state`                  | See the table below.                                                                           |
-| `sequence`               | The sequence this stage is working on, or `null`.                                              |
-| `lastSuccessfulSequence` | The last sequence this stage completed. It survives a later failure.                           |
-| `attempts`               | 0 to 4: the policy attempt number, not a count of network calls.                               |
-| `lastFailure`            | `authorization`, `validation`, `rate-limited`, `unavailable`, `timeout`, `unknown`, or `null`. |
-| `nextAttemptAt`          | Earliest planned retry, UTC, or `null`. Not a guarantee that it runs.                          |
+| Field                    | Meaning                                                               |
+| ------------------------ | --------------------------------------------------------------------- |
+| `state`                  | See the table below.                                                  |
+| `sequence`               | The sequence this stage is working on, or `null`.                     |
+| `lastSuccessfulSequence` | The last sequence this stage completed. It survives a later failure.  |
+| `attempts`               | 0 to 4: the policy attempt number, not a count of network calls.      |
+| `lastFailure`            | A safe failure category, or `null` when the stage has not failed.     |
+| `nextAttemptAt`          | Earliest planned retry, UTC, or `null`. Not a guarantee that it runs. |
 
 | `state`                   | Meaning                                                                                               |
 | ------------------------- | ----------------------------------------------------------------------------------------------------- |
