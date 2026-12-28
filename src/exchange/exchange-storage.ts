@@ -129,6 +129,7 @@ export const exchangeStore: ExchangeStore = {
       // A timeout may have committed. Confirm through retained state, never
       // classify arbitrary SDK failures as conditional conflicts.
       const current = await this.readProgress(key);
+      if (current?.revision === revision) return true;
       if (current && writeWasSuperseded(current, previous, publication))
         return false;
       throw error;

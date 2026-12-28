@@ -267,7 +267,7 @@ it("updates the retained document after a current compare-and-set", async () => 
 });
 it("confirms an uncertain atomic write by readback and propagates a failed write", async () => {
   state.afterCommit = true;
-  expect(await exchangeStore.compareAndSet("key", 0, record)).toBe(false);
+  expect(await exchangeStore.compareAndSet("key", 0, record)).toBe(true);
   expect(await exchangeStore.read("key")).toMatchObject(record);
   state.afterCommit = false;
   state.fail = true;
@@ -375,7 +375,7 @@ it.each([
   },
 );
 
-it("reports a lost acknowledgment for a same-sequence commit via the changed revision", async () => {
+it("confirms a same-sequence commit after a lost acknowledgment via its revision", async () => {
   await exchangeStore.compareAndSet(readKey, 0, snapshot);
   const before = await exchangeStore.read(readKey);
   const guard = { sequence: 1, pending: false, revision: before?.revision };
@@ -383,7 +383,7 @@ it("reports a lost acknowledgment for a same-sequence commit via the changed rev
   state.afterCommit = true;
   await expect(
     exchangeStore.compareAndSet(readKey, 1, snapshot, guard),
-  ).resolves.toBe(false);
+  ).resolves.toBe(true);
   const after = await exchangeStore.read(readKey);
   expect(after).toMatchObject(snapshot);
   expect(after?.revision).not.toBe(before?.revision);

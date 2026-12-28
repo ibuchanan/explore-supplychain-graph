@@ -108,6 +108,7 @@ async function givenIncomingPeer(webhook: "unconfigured" | "configured") {
     secrets.delete(key);
   });
   forge.readEntity.mockImplementation(async (key) => storage.get(key));
+  let loseAcknowledgment = false;
   forge.transact.mockImplementation(() => {
     const writes = new Map<string, unknown>();
     const tx = {
@@ -118,6 +119,10 @@ async function givenIncomingPeer(webhook: "unconfigured" | "configured") {
       },
       execute: async () => {
         for (const [key, value] of writes) storage.set(key, value);
+        if (loseAcknowledgment) {
+          loseAcknowledgment = false;
+          throw new Error("retention acknowledgment lost");
+        }
       },
     };
     return tx;
@@ -147,7 +152,15 @@ async function givenIncomingPeer(webhook: "unconfigured" | "configured") {
       headers: { "Retry-After": "60" },
     });
   }
-  return { connection, document, workdown, configure };
+  return {
+    connection,
+    document,
+    workdown,
+    configure,
+    loseNextWriteAcknowledgment: () => {
+      loseAcknowledgment = true;
+    },
+  };
 }
 type IncomingPeer = Awaited<ReturnType<typeof givenIncomingPeer>>;
 
@@ -239,6 +252,31 @@ const assertWebhookPost = (
 
 describe("a signed peer publication on the Destination", () => {
   afterEach(restoreClock);
+
+  it("acknowledges a committed peer delivery even when retention loses its acknowledgment", async () => {
+    const peer = await givenIncomingPeer("unconfigured");
+    peer.loseNextWriteAcknowledgment();
+
+    const response = await deliverSigned(peer);
+    expect(response.statusCode).toBe(200);
+    expect(JSON.parse(response.body ?? "null")).toEqual({
+      outcome: "accepted",
+      document: peer.document,
+      updateSequenceNumber: 12,
+    });
+    expect(forge.enqueue).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        body: {
+          connection: peer.connection,
+          document: peer.document,
+          sequence: 12,
+          stage: "ingestion",
+        },
+      }),
+    );
+    expect(await deliverSigned(peer)).toEqual(response);
+    expect(forge.enqueue).toHaveBeenCalledOnce();
+  });
 
   it("accepts the delivery, queues ingestion, and returns a signed receipt", async () => {
     const peer = await givenIncomingPeer("unconfigured");
