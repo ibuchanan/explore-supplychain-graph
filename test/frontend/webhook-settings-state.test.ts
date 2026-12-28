@@ -26,6 +26,20 @@ describe("webhook settings view reducer", () => {
     ).toEqual(loading);
   });
 
+  it("ignores a late status read while editing or saving", () => {
+    const configured: WebhookView = { phase: "viewing", configured: true };
+    const editing = webhookViewReducer(configured, {
+      type: "edit",
+      mode: "replace",
+    });
+    const saving = webhookViewReducer(editing, { type: "save" });
+    for (const view of [editing, saving]) {
+      expect(
+        webhookViewReducer(view, { type: "loaded", status: status(false) }),
+      ).toBe(view);
+    }
+  });
+
   it("edits a configured webhook and cancelling returns to viewing", () => {
     const viewing: WebhookView = { phase: "viewing", configured: true };
     for (const mode of ["replace", "remove"] as const) {

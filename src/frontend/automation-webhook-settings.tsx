@@ -10,7 +10,7 @@ import {
   Text,
   Textfield,
 } from "@forge/react";
-import { useCallback, useEffect, useReducer, useState } from "react";
+import { useEffect, useReducer, useRef, useState } from "react";
 import { callPeer } from "./bridge";
 import type { Connection, PeerCommands } from "./connection-workflow";
 import {
@@ -62,32 +62,48 @@ function AutomationWebhookSettings({ connection }: { connection: string }) {
     phase: "loading",
   });
 
-  const reload = useCallback(async () => {
-    dispatch({ type: "reload" });
-    const response = await callPeer("webhooks.get", { connection });
-    dispatch({ type: "loaded", status: checkedStatus(response, connection) });
-  }, [connection]);
-
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    if (view.phase !== "loading") return;
+    let current = true;
+    void callPeer("webhooks.get", { connection }).then((response) => {
+      if (current)
+        dispatch({
+          type: "loaded",
+          status: checkedStatus(response, connection),
+        });
+    });
+    return () => {
+      current = false;
+    };
+  }, [connection, view.phase]);
 
+  const saveInFlight = useRef(false);
   async function save(configuration: Configuration) {
-    if (view.phase === "saving") return false;
+    if (saveInFlight.current || view.phase === "saving") return false;
+    saveInFlight.current = true;
     dispatch({ type: "save" });
-    const status = checkedStatus(
-      await callPeer("webhooks.set", { connection, configuration }),
-      connection,
-    );
-    dispatch({ type: "saved", status });
-    return configuration !== null && rejectedInput(status);
+    try {
+      const status = checkedStatus(
+        await callPeer("webhooks.set", { connection, configuration }),
+        connection,
+      );
+      dispatch({ type: "saved", status });
+      return configuration !== null && rejectedInput(status);
+    } finally {
+      saveInFlight.current = false;
+    }
   }
 
   function content() {
     if (view.phase === "loading")
       return <Spinner label="Loading webhook status" />;
     if (view.phase === "failed")
-      return <StatusError code={view.code} reload={() => void reload()} />;
+      return (
+        <StatusError
+          code={view.code}
+          reload={() => dispatch({ type: "reload" })}
+        />
+      );
     const saving = view.phase === "saving";
     const mode = view.phase === "viewing" ? undefined : view.mode;
     const configured =

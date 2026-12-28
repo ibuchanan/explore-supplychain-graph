@@ -62,7 +62,7 @@ export function webhookViewReducer(
     case "reload":
       return { phase: "loading" };
     case "loaded":
-      return latest(action.status);
+      return view.phase === "loading" ? latest(action.status) : view;
     case "edit":
       return edit(view, action.mode);
     case "cancel":

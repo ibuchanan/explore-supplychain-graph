@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 import {
+  act,
   cleanup,
   fireEvent,
   render,
@@ -125,6 +126,7 @@ vi.mock("@forge/react", () => {
   };
 });
 
+import { ConnectionAutomationWebhook } from "../../src/frontend/automation-webhook-settings";
 import { ConnectionWizard } from "../../src/frontend/connection-wizard";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
@@ -201,6 +203,82 @@ it("configures the Automation webhook from an active Receive connection", async 
   await screen.findByText("Configured");
   expect(screen.queryByDisplayValue(url)).toBeNull();
   expect(screen.queryByDisplayValue("synthetic-token")).toBeNull();
+});
+
+const activeIncoming = {
+  connectionId,
+  peer: { cloudId, environmentId },
+  direction: "incoming",
+  state: "active",
+  invitationExpiresAt: "2026-12-29T00:00:00Z",
+} as const;
+const webhookStatus = (configured: boolean) => ({
+  ok: true,
+  result: { connection: connectionId, configured },
+});
+function pendingWebhookStatus() {
+  let resolve!: (response: ReturnType<typeof webhookStatus>) => void;
+  const promise = new Promise<ReturnType<typeof webhookStatus>>((done) => {
+    resolve = done;
+  });
+  return { promise, resolve };
+}
+function enterWebhookConfiguration() {
+  fireEvent.change(screen.getByLabelText("Webhook URL"), {
+    target: { value: "https://example.test/automation/webhook" },
+  });
+  fireEvent.change(screen.getByLabelText("Webhook secret"), {
+    target: { value: "synthetic-token" },
+  });
+}
+
+it("ignores a replaced webhook status read and shows the saved configuration", async () => {
+  const older = pendingWebhookStatus();
+  const current = pendingWebhookStatus();
+  invoke
+    .mockReturnValueOnce(older.promise)
+    .mockReturnValueOnce(current.promise)
+    .mockResolvedValueOnce(webhookStatus(true));
+  render(<ConnectionAutomationWebhook details={activeIncoming} />, {
+    reactStrictMode: true,
+  });
+  expect(invoke.mock.calls).toEqual([
+    ["webhooks.get", { connection: connectionId }],
+    ["webhooks.get", { connection: connectionId }],
+  ]);
+
+  await act(async () => older.resolve(webhookStatus(true)));
+  expect(screen.getByRole("status")).toBeTruthy();
+  expect(screen.queryByText("Configured")).toBeNull();
+
+  await act(async () => current.resolve(webhookStatus(false)));
+  expect(screen.getByText("Not configured")).toBeTruthy();
+  enterWebhookConfiguration();
+  click("Save webhook");
+  expect(await screen.findByText("Configured")).toBeTruthy();
+  expect(screen.queryByText("Not configured")).toBeNull();
+});
+
+it("sends one webhook save for two activations before the panel rerenders", async () => {
+  const saving = pendingWebhookStatus();
+  invoke
+    .mockResolvedValueOnce(webhookStatus(false))
+    .mockReturnValue(saving.promise);
+  render(<ConnectionAutomationWebhook details={activeIncoming} />);
+  await screen.findByText("Not configured");
+  enterWebhookConfiguration();
+  const button = screen.getByRole("button", { name: "Save webhook" });
+
+  act(() => {
+    fireEvent.click(button);
+    fireEvent.click(button);
+  });
+  expect(
+    invoke.mock.calls.filter(([method]) => method === "webhooks.set"),
+  ).toHaveLength(1);
+
+  await act(async () => saving.resolve(webhookStatus(true)));
+  expect(screen.getByText("Configured")).toBeTruthy();
 });
 
 it("can replace a saved webhook without revealing its credentials and removes it only after confirmation", async () => {
