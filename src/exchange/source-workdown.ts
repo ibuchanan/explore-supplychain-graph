@@ -6,7 +6,8 @@ import {
   type Binding,
   type ExchangeStore,
   exchangeDocumentKey as key,
-  type RetainedDocument,
+  type SourceDocument as RetainedDocument,
+  type SourceProgress,
   validRetainedDocument as valid,
 } from "./retained-state";
 import {
@@ -187,6 +188,9 @@ export function createSourceWorkdown(
   deps: SourceDependencies,
   receive: SourceReceipt,
 ) {
+  // All reads here use Source keys; storage itself is shared across roles.
+  const store = deps.store as ExchangeStore<SourceProgress>;
+
   async function retainCandidate(
     storageKey: string,
     draft: { document: string; workdown: string },
@@ -203,7 +207,7 @@ export function createSourceWorkdown(
         });
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
-        const current = await deps.store.read(storageKey);
+        const current = await store.read(storageKey);
         if (current && !valid(current)) return err("internal-error");
         if (current?.workdown === draft.workdown) return ok(current);
         const sequence = current?.updateSequenceNumber ?? 0;
@@ -243,7 +247,7 @@ export function createSourceWorkdown(
     authorized: boolean,
   ) {
     const storageKey = key("source", binding, document);
-    const record = await deps.store.read(storageKey);
+    const record = await store.read(storageKey);
     if (!record || !valid(record) || record.document !== document) return;
     const status = deliveryStatus(record, sequence);
     if (!status || isStopped(status)) {
@@ -294,7 +298,7 @@ export function createSourceWorkdown(
       storageKey,
       retryCount,
     );
-    const latest = deliveryStatus(await deps.store.read(storageKey), sequence);
+    const latest = deliveryStatus(await store.read(storageKey), sequence);
     return latest ? nativeRetry(latest, deps.now?.() ?? Date.now()) : undefined;
   }
 
@@ -306,7 +310,7 @@ export function createSourceWorkdown(
     route?: BugDeliveryRoute,
   ): Promise<Result<number, string>> {
     try {
-      const candidate = (await deps.store.read(storageKey)) ?? retained;
+      const candidate = (await store.read(storageKey)) ?? retained;
       if (!route)
         return await deliverCandidate(
           deps,

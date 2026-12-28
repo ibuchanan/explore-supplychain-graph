@@ -33,15 +33,36 @@ export type RetainedProgress = {
   };
   notificationPending?: boolean;
 };
+type SourceFields = "delivery" | "peerDelivery";
+type DestinationFields =
+  | "ingestion"
+  | "notification"
+  | "publishedSequence"
+  | "graphProjection"
+  | "notificationPending";
+
+export type SourceProgress = Omit<RetainedProgress, DestinationFields> & {
+  [Field in DestinationFields]?: never;
+};
+export type DestinationProgress = Omit<RetainedProgress, SourceFields> & {
+  [Field in SourceFields]?: never;
+};
 export type RetainedDocument = RetainedProgress & { workdown: string };
+export type SourceDocument = SourceProgress &
+  Pick<RetainedDocument, "workdown">;
+export type DestinationDocument = DestinationProgress &
+  Pick<RetainedDocument, "workdown">;
 type PeerWrite = {
   fence: { connection: string; revision: string };
   operationId?: string;
   receipt?: { digest: string; sequence: number; expiresAt: number };
 };
-export type ExchangeStore = {
-  read(key: string): Promise<RetainedDocument | undefined>;
-  readProgress(key: string): Promise<RetainedProgress | undefined>;
+// Readers that already know the role from the storage key can narrow its view.
+export type ExchangeStore<
+  Progress extends RetainedProgress = RetainedProgress,
+> = {
+  read(key: string): Promise<(Progress & { workdown: string }) | undefined>;
+  readProgress(key: string): Promise<Progress | undefined>;
   // Workdown is required for a version change; same-version writes leave it intact.
   compareAndSet(
     key: string,
@@ -129,7 +150,7 @@ function validRetainedProgress(record: RetainedProgress): boolean {
 export function validSourceProgress(
   record: RetainedProgress,
   loopback: boolean,
-): boolean {
+): record is SourceProgress {
   const { delivery, peerDelivery } = record;
   return (
     validRetainedProgress(record) &&
@@ -150,7 +171,7 @@ export function validSourceProgress(
 export function validDestinationProgress(
   record: RetainedProgress,
   loopback: boolean,
-): boolean {
+): record is DestinationProgress {
   const { ingestion, notification } = record;
   return (
     validRetainedProgress(record) &&
@@ -209,8 +230,8 @@ export function validRetainedDocument(record: RetainedDocument): boolean {
   );
 }
 
-export async function readRetainedProgress(
-  store: ExchangeStore,
+export async function readRetainedProgress<Progress extends RetainedProgress>(
+  store: ExchangeStore<Progress>,
   key: string,
   document: string,
 ) {
@@ -220,8 +241,8 @@ export async function readRetainedProgress(
     : undefined;
 }
 
-export async function readRetainedDocument(
-  store: ExchangeStore,
+export async function readRetainedDocument<Progress extends RetainedProgress>(
+  store: ExchangeStore<Progress>,
   key: string,
   document: string,
 ) {

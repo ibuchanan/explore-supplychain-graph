@@ -8,11 +8,12 @@ type Field = {
   stableId?: string;
   schema?: { type: string; custom?: string };
 };
-type Resolution = {
-  id?: string;
-  error?: "field-unreadable" | "field-unresolved";
-  transient?: true;
-};
+type UnresolvedSelection =
+  | { id?: never; error?: never; transient?: never }
+  | { id?: never; error: "field-unreadable"; transient?: true }
+  | { id?: never; error: "field-unresolved"; transient?: never };
+type Resolution =
+  UnresolvedSelection | { id: string; error?: never; transient?: never };
 
 type CatalogPage = {
   startAt: number;

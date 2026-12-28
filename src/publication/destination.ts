@@ -4,8 +4,8 @@ import {
   type Binding,
   type ExchangeStore,
   publicationProgress,
-  type RetainedDocument,
-  type RetainedProgress,
+  type DestinationDocument as RetainedDocument,
+  type DestinationProgress as RetainedProgress,
 } from "../exchange/retained-state";
 import {
   classifyFailure,
@@ -106,7 +106,7 @@ function notifyPublication(
 const queueAttempt = (retryCount: number | undefined) => (retryCount ?? 0) + 1;
 
 async function runDestination(
-  store: ExchangeStore,
+  store: ExchangeStore<RetainedProgress>,
   deps: PublicationDependencies,
   original: RetainedProgress & { workdown?: string },
   binding: Binding,
@@ -307,7 +307,13 @@ export function advanceDestination(
   binding: Binding,
   storageKey: string,
 ) {
-  return runDestination(store, deps, record, binding, storageKey);
+  return runDestination(
+    store as ExchangeStore<RetainedProgress>,
+    deps,
+    record,
+    binding,
+    storageKey,
+  );
 }
 
 const earlyRetryPolicy = {
@@ -345,7 +351,7 @@ async function stopUnauthorizedRetry(
 
 // Entry points have already validated the record and resolved their own authority.
 export async function retryDestination(
-  store: ExchangeStore,
+  sharedStore: ExchangeStore,
   deps: PublicationDependencies,
   record: RetainedProgress & { workdown?: string },
   binding: Binding,
@@ -357,6 +363,7 @@ export async function retryDestination(
     access: RetryAccess;
   },
 ) {
+  const store = sharedStore as ExchangeStore<RetainedProgress>;
   const { stage, sequence, retryCount, access } = retry;
   const currentStage = (item: RetainedProgress | undefined) => {
     const status = item?.[stage];

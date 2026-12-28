@@ -11,6 +11,7 @@ vi.mock("@forge/kvs", async (original) =>
 
 import { readDeliveryReceipt } from "../../src/exchange/delivery-receipts";
 import { exchangeStore } from "../../src/exchange/exchange-storage";
+import type { DestinationDocument } from "../../src/exchange/retained-state";
 import { resetMockStorage, state } from "./exchange-kvs-fake";
 import { sha256 } from "../support/exchange-keys";
 
@@ -152,7 +153,7 @@ it("advances fenced notification progress without loading retained Workdown", as
   await retryDestination(
     exchangeStore,
     { notify },
-    current,
+    current as DestinationDocument,
     { cloudId: "destination", connection: fence.connection },
     "notify",
     {

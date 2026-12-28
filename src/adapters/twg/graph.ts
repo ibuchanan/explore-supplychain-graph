@@ -9,6 +9,7 @@ import { exchangeStore } from "../../exchange/exchange-storage";
 import { recordGraphWrite } from "../../exchange/graph-write-journal";
 import {
   type Binding,
+  type DestinationProgress,
   exchangeDocumentKey,
   validRetainedDocument,
 } from "../../exchange/retained-state";
@@ -485,7 +486,7 @@ async function replayDocument(
       exchangeStore,
       key,
       record,
-      acknowledgeGraphReplay(current, outcome.value),
+      acknowledgeGraphReplay(current as DestinationProgress, outcome.value),
       fence,
     );
     backgroundLog("graph-replay", saved ? "succeeded" : "storage-conflict");

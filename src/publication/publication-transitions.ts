@@ -1,20 +1,20 @@
 import type {
-  RetainedDocument,
-  RetainedProgress,
+  DestinationDocument,
+  DestinationProgress,
 } from "../exchange/retained-state";
 import { disable, pending, type succeed } from "../exchange/retry-stage";
 
 type SucceededStage = ReturnType<typeof succeed>;
 export type GraphAcknowledgment = Omit<
-  NonNullable<RetainedProgress["graphProjection"]>,
+  NonNullable<DestinationProgress["graphProjection"]>,
   "sequence"
 >;
 
 export function acknowledgeIngestion(
-  current: RetainedProgress,
+  current: DestinationProgress,
   ingestion: SucceededStage,
   graph?: GraphAcknowledgment,
-): RetainedProgress {
+): DestinationProgress {
   return {
     ...current,
     ingestion,
@@ -27,16 +27,16 @@ export function acknowledgeIngestion(
 }
 
 export function acknowledgeNotification(
-  current: RetainedProgress,
+  current: DestinationProgress,
   notification: SucceededStage,
-): RetainedProgress {
+): DestinationProgress {
   return { ...current, notification, notificationPending: false };
 }
 
 export function disableNotification(
-  current: RetainedProgress,
-  prior: RetainedProgress["notification"],
-): RetainedProgress {
+  current: DestinationProgress,
+  prior: DestinationProgress["notification"],
+): DestinationProgress {
   return {
     ...current,
     notification: disable(prior?.lastSuccessfulSequence ?? null),
@@ -46,9 +46,9 @@ export function disableNotification(
 
 /** Records the projection of an already-published version on a Connector. */
 export function acknowledgeGraphReplay(
-  current: RetainedProgress,
+  current: DestinationProgress,
   graph: GraphAcknowledgment,
-): RetainedProgress {
+): DestinationProgress {
   return {
     ...current,
     graphProjection: { ...graph, sequence: current.updateSequenceNumber },
@@ -56,15 +56,15 @@ export function acknowledgeGraphReplay(
 }
 
 type RetainedVersion = Pick<
-  RetainedDocument,
+  DestinationDocument,
   "document" | "workdown" | "updateSequenceNumber"
 >;
 
 /** Retains newer content, without carrying forward the old storage revision. */
 export function retainNewerVersion(
-  current: RetainedDocument | undefined,
+  current: DestinationDocument | undefined,
   { document, workdown, updateSequenceNumber }: RetainedVersion,
-): RetainedDocument {
+): DestinationDocument {
   const {
     delivery: _delivery,
     peerDelivery: _peerDelivery,

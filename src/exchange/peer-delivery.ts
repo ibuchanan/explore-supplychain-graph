@@ -30,6 +30,7 @@ import {
 import { exchangeStore } from "./exchange-storage";
 import {
   commitRetainedSnapshot,
+  type DestinationDocument,
   exchangeDocumentKey,
   type RetainedDocument,
   validRetainedDocument,
@@ -288,7 +289,10 @@ async function carryOutRetention(
         exchangeStore,
         storageKey,
         current,
-        retainNewerVersion(current, candidate),
+        retainNewerVersion(
+          current as DestinationDocument | undefined,
+          candidate,
+        ),
         { fence, operationId, receipt: decision.receipt },
       );
       if (!committed) return "retry";

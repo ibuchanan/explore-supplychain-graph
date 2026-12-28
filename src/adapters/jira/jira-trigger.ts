@@ -29,7 +29,11 @@ import { jiraBudgetExhaustion, withJiraBudget } from "./jira-budget";
 import { eventPrincipal } from "./jira-event-adapter";
 import { type RefreshFacts, refreshReport } from "./jira-refresh-outcome";
 
-type RefreshJob = { kind: "jira-refresh"; issue: string; connection?: string };
+export type RefreshJob = {
+  kind: "jira-refresh";
+  issue: string;
+  connection?: string;
+};
 type RefreshAttempt = { retryCount: number; correlationId: unknown };
 
 function finishRefresh(facts: RefreshFacts, attempt?: RefreshAttempt) {

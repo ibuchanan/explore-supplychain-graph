@@ -5,7 +5,7 @@
 // retries do not repeat ingestion.
 import { err, ok } from "@forge-ahead/errors";
 import { describe, expect, it } from "vitest";
-import type { RetainedDocument } from "../../src/exchange/retained-state";
+import type { DestinationDocument } from "../../src/exchange/retained-state";
 import type { IngestionFailure } from "../../src/exchange/retry";
 import {
   advanceDestination,
@@ -38,7 +38,7 @@ async function run(
   failing: string[] = [],
 ) {
   const store = memory();
-  const seeded: RetainedDocument = {
+  const seeded: DestinationDocument = {
     document,
     workdown,
     updateSequenceNumber: latest,
@@ -74,7 +74,7 @@ async function run(
       trace.push(`schedule ${body.stage} ${body.sequence}`);
     },
   };
-  const record = (await store.read(key)) as RetainedDocument;
+  const record = (await store.read(key)) as DestinationDocument;
   if (requested === undefined)
     await advanceDestination(store, deps, record, binding, key);
   else

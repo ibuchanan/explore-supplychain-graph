@@ -12,6 +12,8 @@ import type { Commands, RetryStageStatus } from "../rpc/generated/contract";
 import {
   type Binding,
   commitRetainedSnapshot,
+  type DestinationDocument,
+  type DestinationProgress,
   type ExchangeStore,
   exportableWorkdown,
   workdownIdentity as identity,
@@ -100,12 +102,12 @@ function readRetryBody(value: unknown): RetryBody | undefined {
 type LoopbackDecision =
   | { kind: "reject"; error: "internal-error" | "invalid-params" }
   | { kind: "acknowledge"; sequence: number }
-  | { kind: "publish"; record: RetainedDocument }
+  | { kind: "publish"; record: DestinationDocument }
   | { kind: "retain" };
 
 function loopbackDecision(
   candidate: RetainedDocument,
-  current: RetainedDocument | undefined,
+  current: DestinationDocument | undefined,
 ): LoopbackDecision {
   if (!current) return { kind: "retain" };
   if (!valid(current)) return { kind: "reject", error: "internal-error" };
@@ -121,12 +123,14 @@ function loopbackDecision(
 // Internal receipt seam: binding is trusted adapter context, never a public RPC
 // parameter. Only the authenticated source Command can invoke loopback receipt.
 export function createLoopbackReceiver(
-  store: ExchangeStore,
+  sharedStore: ExchangeStore,
   environment: () => string,
   publication: PublicationDependencies = {},
 ): SourceReceipt {
+  const store = sharedStore as ExchangeStore<DestinationProgress>;
+
   async function publish(
-    record: RetainedDocument,
+    record: DestinationDocument,
     binding: Binding,
     storageKey: string,
   ) {
@@ -222,9 +226,10 @@ export function createExchangeCommands(deps: Dependencies) {
     document: string,
     stage: "ingestion" | "notification",
   ) {
+    const store = deps.store as ExchangeStore<DestinationProgress>;
     return stage === "notification"
-      ? readRetainedProgress(deps.store, storageKey, document)
-      : readRetainedDocument(deps.store, storageKey, document);
+      ? readRetainedProgress(store, storageKey, document)
+      : readRetainedDocument(store, storageKey, document);
   }
 
   async function readDestination<T extends RetainedProgress>(

@@ -1,5 +1,6 @@
 import { ok } from "@forge-ahead/errors";
 import { expect, it } from "vitest";
+import type { DestinationDocument } from "../../src/exchange/retained-state";
 import { advanceDestination } from "../../src/publication/destination";
 import { document, memory, workdown } from "../exchange/exchange-fixtures";
 
@@ -51,7 +52,7 @@ it("stores the same Publication progress as it ingests and disables notification
         return ok("disabled" as const);
       },
     },
-    before,
+    before as DestinationDocument,
     { cloudId: "destination", connection: "development-loopback" },
     key,
   );

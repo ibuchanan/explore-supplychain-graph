@@ -10,6 +10,7 @@ import { retryJiraRefresh } from "./adapters/jira/jira-trigger";
 import { consumeGraphReplay } from "./adapters/twg/graph";
 import { consumeBugSharing } from "./exchange/bug-sharing-worker";
 import { findRegistration } from "./exchange/exchange-registry";
+import type { RetryJob } from "./exchange/retry-queue";
 import { consumeWithdrawal } from "./exchange/withdrawal";
 import { observeInvocation } from "./logging/invocation";
 import {
@@ -67,11 +68,11 @@ async function handleRetry(
     return backgroundLog("retry", "skipped", {
       reason: "installation-context-unavailable",
     });
-  const body = event.body;
-  if (!body)
+  if (!event.body)
     return backgroundLog("retry", "skipped", { reason: "invalid-work" });
+  const body = event.body as RetryJob;
   const retryCount = event.retryContext?.retryCount ?? 0;
-  switch (body["kind"]) {
+  switch (body.kind) {
     case "bug-sharing-backfill":
     case "bug-sharing-issue":
       return consumeBugSharing(body, site, retryCount);
@@ -83,8 +84,14 @@ async function handleRetry(
       return consumeWithdrawal(body["connectionId"]);
     case "peer-revocation":
       return retryPeerRevocation(body, context);
+    case undefined:
+      break;
+    default:
+      body satisfies never;
   }
-  return retryExchange(event, site, body);
+  // Preserve the Exchange fallback for unexpected runtime kinds on queued
+  // payloads. Its existing checks still decide whether the payload is usable.
+  return retryExchange(event, site, event.body);
 }
 
 async function retryExchange(
