@@ -301,9 +301,28 @@ it("imports only at the intended Destination and refuses a repeat without replac
   jiraAdmin();
   forge.getUrl.mockResolvedValue(endpoint);
   const invitation = await rpc("connections.invite", { destination });
-  expect(
-    (await failure(rpcResult("connections.import", { invitation }))).code,
-  ).toBe(-32016);
+  const warnings = vi.spyOn(console, "warn");
+  try {
+    expect(
+      (await failure(rpcResult("connections.import", { invitation }))).code,
+    ).toBe(-32016);
+    const commands = warnings.mock.calls
+      .map(([line]) => JSON.parse(String(line)))
+      .filter(({ msg }) => msg === "workdown.command");
+    expect(commands).toEqual([
+      expect.objectContaining({
+        method: "connections.import",
+        callPath: "web",
+        outcome: "refused",
+        statusCode: 200,
+        rpcErrorCode: -32016,
+      }),
+    ]);
+    expect(commands[0]).not.toHaveProperty("gate");
+    expect(JSON.stringify(commands)).not.toContain(invitation.bootstrapSecret);
+  } finally {
+    warnings.mockRestore();
+  }
   const records = new Map<string, unknown>();
   peerState.localCloud = destination.cloudId;
   forge.get.mockImplementation(async (key) => records.get(key));

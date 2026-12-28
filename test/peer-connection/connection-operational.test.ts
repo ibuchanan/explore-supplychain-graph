@@ -92,7 +92,9 @@ it("does not undo a pending invitation when Operational storage fails", async ()
 });
 
 const operational = () =>
-  forge.operational.mock.calls.map(([, value]) => value);
+  forge.operational.mock.calls
+    .map(([, value]) => value)
+    .filter(({ event }) => event.data.event === "workdown.connection.setup");
 
 it("distinguishes a refused import and lost readiness acknowledgment from a completed Destination", async () => {
   const { invitation, acceptResult } = await invitePeer({

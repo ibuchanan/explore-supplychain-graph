@@ -2878,6 +2878,76 @@
           }
         }
       },
+      "CommandLogData": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "installationId",
+          "environment",
+          "level",
+          "event",
+          "callPath",
+          "correlationId",
+          "outcome",
+          "durationMs"
+        ],
+        "properties": {
+          "installationId": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "environment": { "type": "string", "minLength": 1, "maxLength": 200 },
+          "level": { "type": "string", "enum": ["info", "warn", "error"] },
+          "event": { "type": "string", "enum": ["workdown.command"] },
+          "callPath": { "type": "string", "enum": ["web"] },
+          "correlationId": { "$ref": "#/components/schemas/SetupTraceId" },
+          "outcome": {
+            "type": "string",
+            "enum": ["succeeded", "refused", "failed"]
+          },
+          "durationMs": { "type": "integer", "minimum": 0 },
+          "statusCode": { "type": "integer", "minimum": 100, "maximum": 599 },
+          "rpcErrorCode": {
+            "type": "integer",
+            "minimum": -32768,
+            "maximum": -32000
+          },
+          "gate": {
+            "type": "string",
+            "enum": [
+              "environment",
+              "installation",
+              "identity",
+              "binding",
+              "input",
+              "authority"
+            ]
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "rpc.discover",
+              "workdown.export",
+              "docs.read",
+              "exchange.start",
+              "document.get",
+              "exchange.status",
+              "publication.status",
+              "logs.list",
+              "connections.invite",
+              "connections.import",
+              "connections.list",
+              "connections.accept",
+              "connections.revoke",
+              "webhooks.set",
+              "webhooks.get",
+              "bugSharing.set",
+              "bugSharing.get"
+            ]
+          }
+        }
+      },
       "StoredOperationalEvent": {
         "type": "object",
         "additionalProperties": false,
@@ -2912,6 +2982,7 @@
           "data": {
             "oneOf": [
               { "$ref": "#/components/schemas/BackgroundLogData" },
+              { "$ref": "#/components/schemas/CommandLogData" },
               {
                 "type": "object",
                 "additionalProperties": false,

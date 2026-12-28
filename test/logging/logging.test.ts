@@ -1,6 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import "./audit-runtime";
 import { runAsync, runSync } from "../../src/index";
+import { logger } from "../../src/logging/logging";
 import { failure, harness, success } from "../support/installation";
 
 vi.mock("../../src/peer-connection/connection-storage", async (original) => ({
@@ -33,7 +34,9 @@ it("logs bounded failure metadata without request content and isolates invocatio
     ),
   );
   expect(responses.map((response) => response.statusCode)).toEqual([400, 400]);
-  const records = output.mock.calls.map(([line]) => JSON.parse(String(line)));
+  const records = output.mock.calls
+    .map(([line]) => JSON.parse(String(line)))
+    .filter(({ msg }) => msg === "workdown.rpc.refused");
   expect(records).toHaveLength(2);
   for (const record of records) {
     expect(record).toMatchObject({
@@ -63,7 +66,20 @@ it("logs bounded failure metadata without request content and isolates invocatio
     );
   }
   expect(records[0].requestId).not.toBe(records[1].requestId);
-  expect(JSON.stringify(records)).not.toContain(secret);
+  const commands = output.mock.calls
+    .map(([line]) => JSON.parse(String(line)))
+    .filter(({ msg }) => msg === "workdown.command");
+  expect(commands).toHaveLength(2);
+  for (const command of commands) {
+    expect(command).toMatchObject({
+      gate: "input",
+      statusCode: 400,
+      outcome: "refused",
+    });
+    expect(command).not.toHaveProperty("method");
+  }
+  expect(commands[0].requestId).not.toBe(commands[1].requestId);
+  expect(JSON.stringify([...records, ...commands])).not.toContain(secret);
 });
 
 it("distinguishes successful JSON-RPC responses from errors over HTTP 200", async () => {
@@ -94,9 +110,41 @@ it("distinguishes successful JSON-RPC responses from errors over HTTP 200", asyn
         code: expectedCode,
       });
   }
+  const commandRecords = [info, warn, error].flatMap((sink) =>
+    sink.mock.calls
+      .map(([line]) => JSON.parse(String(line)))
+      .filter(({ msg }) => msg === "workdown.command"),
+  );
+  expect(commandRecords).toEqual([
+    expect.objectContaining({
+      method: "rpc.discover",
+      outcome: "succeeded",
+      statusCode: 200,
+    }),
+    expect.objectContaining({
+      gate: "binding",
+      outcome: "refused",
+      statusCode: 200,
+      rpcErrorCode: -32601,
+    }),
+    expect.objectContaining({
+      method: "document.get",
+      outcome: "failed",
+      statusCode: 200,
+      rpcErrorCode: -32012,
+    }),
+  ]);
+  expect(commandRecords[1]).not.toHaveProperty("method");
+  for (const record of commandRecords) {
+    expect(record.callPath).toBe("web");
+    expect(record.durationMs).toBeGreaterThanOrEqual(0);
+  }
   const records = [info, warn, error].map((sink) => {
-    expect(sink).toHaveBeenCalledTimes(1);
-    return JSON.parse(String(sink.mock.calls[0]?.[0]));
+    const legacy = sink.mock.calls
+      .map(([line]) => JSON.parse(String(line)))
+      .filter(({ msg }) => msg.startsWith("workdown.rpc."));
+    expect(legacy).toHaveLength(1);
+    return legacy[0];
   });
   expect(records[0]).toMatchObject({
     msg: "workdown.rpc.completed",
@@ -126,5 +174,38 @@ it("distinguishes successful JSON-RPC responses from errors over HTTP 200", asyn
     "openrpc",
     "private storage detail",
   ])
-    expect(JSON.stringify(records)).not.toContain(value);
+    expect(JSON.stringify([...records, ...commandRecords])).not.toContain(
+      value,
+    );
+});
+
+it("returns the original response when the observation logger throws", async () => {
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      accountId: "user",
+      active: true,
+      accountType: "atlassian",
+    }),
+  );
+  const log = logger.info.bind(logger);
+  const throwing = vi
+    .spyOn(logger, "info")
+    .mockImplementation((fields, message) => {
+      if (message === "workdown.command") throw Error("observer failed");
+      log(fields, message);
+    });
+  const response = await harness().request({
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "rpc.discover",
+      params: {},
+    }),
+  });
+  expect(response.statusCode).toBe(200);
+  expect(JSON.parse(response.body)).toMatchObject({
+    id: 1,
+    result: expect.any(Object),
+  });
+  expect(throwing).toHaveBeenCalledWith(expect.any(Object), "workdown.command");
 });

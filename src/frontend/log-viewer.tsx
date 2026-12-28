@@ -61,6 +61,8 @@ function eventSummary({ data, source, type }: LogEvent) {
   return [
     name,
     "event" in data && data.event === "workdown.background" && data.stage,
+    "callPath" in data && `path: ${data.callPath}`,
+    "gate" in data && data.gate && `gate: ${data.gate}`,
     "outcome" in data && data.outcome,
     "reason" in data && `reason: ${data.reason}`,
     "method" in data && data.method && `method: ${data.method}`,

@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Principal } from "../../src/adapters/jira/jira";
-import { admittedInstallation } from "../support/installation";
+import type { Commands } from "../../src/rpc/generated/contract";
+import {
+  admittedInstallation,
+  authorization,
+  harness,
+  success,
+} from "../support/installation";
 
 afterEach(() => vi.useRealTimers());
 
@@ -14,6 +20,7 @@ let nextCursor: string | undefined;
 const queryCalls: unknown[] = [];
 const secrets = new Map<string, unknown>();
 let appContext = {
+  environmentType: "DEVELOPMENT",
   installationAri: { installationId: "install-1" },
   environmentAri: { environmentId: "env-1" },
 };
@@ -125,7 +132,7 @@ vi.mock("@forge/kvs", async (original) => {
   };
 });
 
-const adminAuth = "Basic YWRtaW46ZmFrZQ==";
+const adminAuth = authorization;
 const nonAdminAuth = "Basic dXNlcjpmYWtl";
 const context = (authorization: Principal["authorization"] = adminAuth) => ({
   installation: admittedInstallation,
@@ -186,6 +193,7 @@ describe("logs.list reader", () => {
     secrets.clear();
     nextCursor = undefined;
     appContext = {
+      environmentType: "DEVELOPMENT",
       installationAri: { installationId: "install-1" },
       environmentAri: { environmentId: "env-1" },
     };
@@ -207,6 +215,43 @@ describe("logs.list reader", () => {
             permissions: { ADMINISTER: { havePermission: auth === adminAuth } },
           });
         throw new Error(url);
+      }),
+    );
+  });
+
+  it("shows a web Command completion with the same correlation as its audit", async () => {
+    vi.useFakeTimers();
+    const now = new Date("2026-11-22T10:00:00.000Z");
+    vi.setSystemTime(now);
+    const rpc = harness();
+    const list = async (kind: "audit" | "operational") =>
+      (await success(
+        rpc.call("logs.list", { kind }),
+      )) as Commands["logs.list"]["result"];
+    await list("operational");
+    vi.setSystemTime(now.getTime() + 1000);
+
+    const [operational, audit] = await Promise.all([
+      list("operational"),
+      list("audit"),
+    ]);
+    const outcome = audit.events.find(
+      (event) => event.type === "com.forge-ahead.rpc.outcome",
+    );
+    if (!outcome || !("correlationId" in outcome.data))
+      throw Error("Missing RPC audit outcome correlation");
+    expect(operational.events).toContainEqual(
+      expect.objectContaining({
+        type: "com.workdown.log.info",
+        data: expect.objectContaining({
+          event: "workdown.command",
+          callPath: "web",
+          method: "logs.list",
+          outcome: "succeeded",
+          statusCode: 200,
+          durationMs: expect.any(Number),
+          correlationId: outcome.data.correlationId,
+        }),
       }),
     );
   });

@@ -135,6 +135,24 @@ function dataFor(
   if (record["msg"] === "workdown.background")
     return backgroundData(base, record, requestId);
   if (validCorrelationId(requestId)) base["correlationId"] = requestId;
+  if (record["msg"] === "workdown.command")
+    return {
+      ...base,
+      event: "workdown.command",
+      ...Object.fromEntries(
+        [
+          "callPath",
+          "outcome",
+          "durationMs",
+          "statusCode",
+          "rpcErrorCode",
+          "gate",
+          "method",
+        ]
+          .filter((key) => record[key] !== undefined)
+          .map((key) => [key, record[key]]),
+      ),
+    };
   return legacyData(base, record, requestId);
 }
 
@@ -225,7 +243,8 @@ function captureRecord(line: string) {
   if (
     (data["event"] === "workdown.connection.setup" ||
       data["event"] === "workdown.jira-refresh" ||
-      data["event"] === "workdown.background") &&
+      data["event"] === "workdown.background" ||
+      data["event"] === "workdown.command") &&
     !readLogEvent("operational", event)
   )
     return;

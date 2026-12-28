@@ -159,12 +159,27 @@ Use `publication.status` or Scout's **Check Publication status** for the
 current state of a document; see
 [Publication and Automation](publication-and-automation.md).
 
+## Web Command outcomes
+
+Stored `workdown.command` events use `callPath: web`. They report
+`succeeded` at info, `refused` at warn, or `failed` at error. The
+`method` is present only for a recognized Command or `rpc.discover`.
+A pre-handler rejection can identify a bounded `gate`: `environment`,
+`installation`, `identity`, `binding`, `input`, or `authority`.
+
+`statusCode` is the HTTP status; `rpcErrorCode` is recorded separately when
+JSON-RPC returns an error, even over HTTP 200. `durationMs` measures the call
+through admission and dispatch. When there is an RPC audit record, its
+`correlationId` matches the Command event. These records do not replace the
+maintainer-only `workdown.rpc.*` transport diagnostics.
+
 ## Capture limits
 
 Operational capture is best effort, within the
 [per-invocation limits](limits.md#logs). A missing or dropped event does not
 mean that a stage did not run. Requests refused before a setup stage can be
-identified are not recorded. Required audit is separate and not affected.
+identified do not have a setup event. Required audit is separate and not
+affected.
 
 ## Maintainer-only diagnostics
 

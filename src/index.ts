@@ -9,6 +9,7 @@ import {
   withJiraBudget,
 } from "./adapters/jira/jira-budget";
 import { audit } from "./logging/audit";
+import { logCommandObservation } from "./logging/command-observation";
 import { observeInvocation } from "./logging/invocation";
 import { withOperationalLogs } from "./logging/logging";
 import { classifyWebtriggerResponse } from "./logging/webtrigger-outcome";
@@ -22,6 +23,10 @@ const admit = createWebtrigger({
   environment: { read: environmentType },
   authorize: authorizeWebCommand,
   audit,
+  observe: {
+    observers: [logCommandObservation],
+    refused: ["invitation-rejected", "invitation-already-recorded"],
+  },
   installation,
   authenticate: async (authorization, site) => {
     const result = await authenticate(authorization, site);

@@ -582,6 +582,42 @@ describe("LogViewer", () => {
     ).toBeTruthy();
   });
 
+  it("shows a web Command gate and exposes both status codes in details", async () => {
+    invoke.mockResolvedValue(
+      logPage({
+        kind: "operational",
+        events: [
+          {
+            ...operationalEvent,
+            type: "com.workdown.log.warn",
+            data: {
+              environment: "development",
+              installationId: "install-1",
+              level: "warn",
+              event: "workdown.command",
+              callPath: "web",
+              gate: "input",
+              method: "document.get",
+              outcome: "refused",
+              durationMs: 42,
+              statusCode: 200,
+              rpcErrorCode: -32602,
+              correlationId: "11111111-1111-4111-8111-111111111111",
+            },
+          },
+        ],
+      }),
+    );
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
+    render(<LogViewer />);
+    expect(
+      await screen.findByText(/workdown\.command · path: web · gate: input/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /view details/i }));
+    expect(screen.getByText(/"statusCode": 200/)).toBeTruthy();
+    expect(screen.getByText(/"rpcErrorCode": -32602/)).toBeTruthy();
+  });
+
   it("loads one continuation batch per click and deduplicates repeated ids", async () => {
     const repeated = { ...operationalEvent };
     const second = {
