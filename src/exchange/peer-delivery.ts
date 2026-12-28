@@ -6,7 +6,10 @@ import {
   readPeerSecret,
 } from "../peer-connection/connection-storage";
 import { deliveryChannel, peerParties } from "../peer-connection/peer-channel";
-import { localDescriptor, peerBinding } from "../peer-connection/peer-endpoint";
+import {
+  localDescriptor,
+  runtimeBinding,
+} from "../peer-connection/peer-endpoint";
 import { notFound, rejected } from "../peer-connection/peer-replies";
 import {
   type Descriptor,
@@ -17,16 +20,16 @@ import {
 } from "../peer-connection/peer-wire";
 import { retainNewerVersion } from "../publication/publication-transitions";
 import {
-  type DeliveryFence,
-  readDeliveryReceipt,
-  saveDeliveryReceipt,
-} from "./delivery-receipts";
-import {
   deliveryWindowClosed,
   type RetentionDecision,
   type RetentionInputs,
   retentionDecision,
 } from "./delivery-decisions";
+import {
+  type DeliveryFence,
+  readDeliveryReceipt,
+  saveDeliveryReceipt,
+} from "./delivery-receipts";
 import { exchangeStore } from "./exchange-storage";
 import {
   commitRetainedSnapshot,
@@ -52,9 +55,7 @@ async function deliveryRoute(connection: string, cloudId: string) {
     !activePeer(current, connection, "outgoing", Date.now())
   )
     return;
-  const identity = peerBinding({
-    installContext: `ari:cloud:jira::site/${cloudId}`,
-  });
+  const { binding: identity } = runtimeBinding(cloudId);
   if (!identity) return;
   const parties = peerParties(await localDescriptor(identity), record, false);
   const secret = await readPeerSecret<string>(connection, "operational");

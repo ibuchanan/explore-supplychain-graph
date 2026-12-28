@@ -85,22 +85,28 @@ export function peerBinding(context: {
   installContext?: string;
 }): RuntimeBinding | undefined {
   const site = installation(context);
-  if (!site) return;
+  return site ? runtimeBinding(site.cloudId).binding : undefined;
+}
+
+export function runtimeBinding(cloudId: string) {
   const runtime = getAppContext();
-  const binding = {
+  const binding: RuntimeBinding = {
     appId: runtime.appAri.appId,
     installationId: runtime.installationAri.installationId,
     environmentId: runtime.environmentAri.environmentId,
-    cloudId: site.cloudId,
+    cloudId,
   };
-  if (
-    !Object.values(binding).every(isUuid) ||
-    (runtime.installation &&
-      (runtime.installation.ari.installationId !== binding.installationId ||
-        !runtime.installation.contexts.some(
-          ({ cloudId }) => cloudId === site.cloudId,
-        )))
-  )
-    return;
-  return binding;
+  if (!Object.values(binding).every(isUuid))
+    return { error: "runtime-identity-invalid" } as const;
+  if (runtime.installation) {
+    if (runtime.installation.ari.installationId !== binding.installationId)
+      return { error: "runtime-installation-mismatch" } as const;
+    if (
+      !runtime.installation.contexts.some(
+        (context) => context.cloudId === cloudId,
+      )
+    )
+      return { error: "runtime-site-mismatch" } as const;
+  }
+  return { binding };
 }

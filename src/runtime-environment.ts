@@ -8,6 +8,3 @@ export function environmentType(): string {
     return "UNKNOWN";
   }
 }
-
-/** Closed whenever the environment cannot be read. */
-export const isDevelopment = () => environmentType() === "DEVELOPMENT";

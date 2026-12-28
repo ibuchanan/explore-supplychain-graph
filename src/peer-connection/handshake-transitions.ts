@@ -1,6 +1,5 @@
 import { type Payload, transition } from "./lifecycle-transition";
-
-export type { TransitionResult } from "./lifecycle-transition";
+import type { Descriptor } from "./peer-wire";
 
 type Receipt = NonNullable<Payload["accepted"]>;
 
@@ -103,12 +102,7 @@ export const handshake = {
   /** Source: commit a verified acceptance from the invited Destination. */
   commitAcceptance: transition<{
     receipt: Receipt;
-    destination: {
-      cloudId: string;
-      environmentId: string;
-      installationId: string;
-      peerEndpoint: string;
-    };
+    destination: Omit<Descriptor, "appId">;
   }>("outgoing", ["invited"], (payload, { receipt, destination }) => ({
     ...payload,
     accepted: receipt,

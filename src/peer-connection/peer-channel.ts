@@ -49,21 +49,12 @@ const replyFields = (fields: string[], status: number, body: string) => [
  * signed request fields, and the recipient always travel together, so the
  * sending and receiving side of a purpose cannot disagree about them.
  */
-function peerChannel({
-  key,
-  source,
-  destination,
-  recipient,
-  connectionId,
-  generation,
-}: {
-  key: SigningKeys;
-  source: Descriptor;
-  destination: Descriptor;
-  recipient: Descriptor;
-  connectionId: string;
-  generation: string;
-}) {
+function peerChannel(
+  key: SigningKeys,
+  { source, destination, recipient }: Omit<PeerParties, "sender">,
+  connectionId: string,
+  generation: string,
+) {
   const fields = (metadata: Metadata, body: string) =>
     requestFields(source, destination, metadata, body, recipient);
   return {
@@ -152,29 +143,27 @@ export const handshakeChannelWithKeys = (
   connectionId: string,
   generation: string,
 ) =>
-  peerChannel({
+  peerChannel(
     key,
-    source,
-    destination,
-    recipient: source,
+    { source, destination, recipient: source },
     connectionId,
     generation,
-  });
+  );
 
 export const revocationChannel = (
   secret: string,
-  { source, destination, recipient, sender }: PeerParties,
+  parties: PeerParties,
   connectionId: string,
   generation: string,
-) =>
-  peerChannel({
-    key: keys(secret, source, destination, connectionId, generation, sender),
-    source,
-    destination,
-    recipient,
+) => {
+  const { source, destination, sender } = parties;
+  return peerChannel(
+    keys(secret, source, destination, connectionId, generation, sender),
+    parties,
     connectionId,
     generation,
-  });
+  );
+};
 
 /** Delivery always travels from Source to Destination. */
 export const deliveryChannel = (
@@ -183,18 +172,9 @@ export const deliveryChannel = (
   connectionId: string,
   generation: string,
 ) =>
-  peerChannel({
-    key: keys(
-      secret,
-      source,
-      destination,
-      connectionId,
-      generation,
-      "delivery",
-    ),
-    source,
-    destination,
-    recipient: destination,
+  peerChannel(
+    keys(secret, source, destination, connectionId, generation, "delivery"),
+    { source, destination, recipient: destination },
     connectionId,
     generation,
-  });
+  );

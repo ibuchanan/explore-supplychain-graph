@@ -4,6 +4,7 @@ import {
   publishConnectionAudit,
 } from "../logging/audit";
 import { connectionSetupLog } from "../logging/logging";
+import { windowMs } from "./connection-phase";
 import {
   type Lifecycle,
   readLifecycle,
@@ -12,7 +13,7 @@ import {
   storePeerSecret,
   writeLifecycle,
 } from "./connection-storage";
-import { accepted, fresh, ready, windowMs } from "./handshake-common";
+import { accepted, fresh, ready } from "./handshake-common";
 import { handshake } from "./handshake-transitions";
 import {
   handshakeChannel,

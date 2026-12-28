@@ -55,7 +55,7 @@ describe("peer channel", () => {
       );
       expect(channel.recipient).toBe(source);
       expect(channel.fields(metadata, body)).toEqual(
-        requestFields(source, destination, metadata, body),
+        requestFields(source, destination, metadata, body, source),
       );
     },
   );

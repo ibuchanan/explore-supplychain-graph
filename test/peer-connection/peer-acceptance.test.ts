@@ -89,7 +89,7 @@ function reply(status: number, content: string, headers: HeadersInit = {}) {
       throw new Error("Expected a peer request");
     const { metadata } = decoded;
     const key = keys(secret, remote, local, connectionId, metadata.generation);
-    const fields = requestFields(remote, local, metadata, request.body);
+    const fields = requestFields(remote, local, metadata, request.body, remote);
     const responseHeaders = new Headers(headers);
     if (!responseHeaders.has("content-type"))
       responseHeaders.set("content-type", "application/json");

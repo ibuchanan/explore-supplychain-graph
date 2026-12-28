@@ -346,7 +346,7 @@ export function peerRequestFixture(phase: "accept" | "ready") {
       nonce: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa",
       timestamp: new Date(now).toISOString(),
     };
-    const fields = requestFields(source, peer, metadata, contents);
+    const fields = requestFields(source, peer, metadata, contents, source);
     const headers = encodeHeaders(metadata, sign(key.request, fields));
     return {
       method: "POST",

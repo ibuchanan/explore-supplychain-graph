@@ -98,7 +98,7 @@ export function requestFields(
   destination: Descriptor,
   headers: Metadata,
   body: string,
-  recipient = source,
+  recipient: Descriptor,
 ) {
   return [
     "1",

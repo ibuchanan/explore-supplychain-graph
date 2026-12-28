@@ -1,5 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
-import { getAppContext, webTrigger } from "@forge/api";
+import { webTrigger } from "@forge/api";
 import { err, ok } from "@forge-ahead/errors";
 import { getLogContext } from "@forge-ahead/logging";
 import {
@@ -15,7 +15,7 @@ import {
   type SetupDetail,
 } from "../logging/logging";
 import type { Commands } from "../rpc/generated/contract";
-import { isDevelopment } from "../runtime-environment";
+import { environmentType } from "../runtime-environment";
 import {
   openConnectionCursor,
   sealConnectionCursor,
@@ -36,8 +36,9 @@ import {
   localDescriptor,
   peerEndpointHostname,
   peerEndpointIssue,
+  type RuntimeBinding,
+  runtimeBinding,
 } from "./peer-endpoint";
-import { isUuid } from "./peer-wire";
 import { revokePeer } from "./revocation";
 
 const invitationLifetime = 86_400_000;
@@ -59,12 +60,7 @@ async function outgoingLimitRefusal() {
 // First matching reason wins; order puts the most actionable cause first.
 function invitationRefusal(
   { source, destination, expiresAt, protocolVersion }: Invitation,
-  local: {
-    cloudId: string;
-    environmentId: string;
-    installationId: string;
-    appId: string;
-  },
+  local: RuntimeBinding,
   now: number,
 ) {
   if (
@@ -105,7 +101,7 @@ function logPeerEndpointDiagnostic(
   issue: PeerEndpointIssue,
 ) {
   try {
-    if (!isDevelopment()) return;
+    if (environmentType() !== "DEVELOPMENT") return;
 
     const returnedHostname = peerEndpointHostname(endpoint);
     // Bypass Workdown's Operational log capture. Never emit the routing token.
@@ -125,26 +121,10 @@ function logPeerEndpointDiagnostic(
 
 function binding({ cloudId }: Installation, stage?: SetupStage) {
   try {
-    const runtime = getAppContext();
-    const local = {
-      appId: runtime.appAri.appId,
-      installationId: runtime.installationAri.installationId,
-      environmentId: runtime.environmentAri.environmentId,
-      cloudId,
-    };
-    if (!Object.values(local).every(isUuid))
-      return bindingFailure("runtime-identity-invalid", stage);
-    if (runtime.installation) {
-      if (runtime.installation.ari.installationId !== local.installationId)
-        return bindingFailure("runtime-installation-mismatch", stage);
-      if (
-        !runtime.installation.contexts.some(
-          ({ cloudId }) => cloudId === local.cloudId,
-        )
-      )
-        return bindingFailure("runtime-site-mismatch", stage);
-    }
-    return ok(local);
+    const result = runtimeBinding(cloudId);
+    return result.binding
+      ? ok(result.binding)
+      : bindingFailure(result.error, stage);
   } catch {
     return bindingFailure("runtime-context-unavailable", stage);
   }

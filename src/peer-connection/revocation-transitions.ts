@@ -1,7 +1,12 @@
-import { hasQueuedWithdrawalWork } from "../exchange/withdrawal-stage";
-import type { PhaseKey, Payload } from "./lifecycle-transition";
-import { transition } from "./lifecycle-transition";
-import { notificationWindowClosed } from "./revocation-window";
+import {
+  notificationWindowClosed,
+  withdrawalInProgress,
+} from "./connection-phase";
+import {
+  type Payload,
+  type PhaseKey,
+  transition,
+} from "./lifecycle-transition";
 
 /** Seconds before each queued notification retry, before jitter. */
 export const notificationRetryDelays = [5, 15, 45];
@@ -49,7 +54,7 @@ const queued = {
 } as const;
 
 // An incoming record accepted before the generation was stored used generation 1.
-const generation = ({ record, accept }: Payload) =>
+export const revocationGeneration = ({ record, accept }: Payload) =>
   record.credentialGeneration ??
   (record.direction === "incoming" && accept ? 1 : undefined);
 
@@ -70,9 +75,6 @@ type WithdrawalRun = {
   basis: Progress;
 };
 
-const inProgress = ({ storage, twg }: Withdrawal) =>
-  [storage, twg].some(hasQueuedWithdrawalWork);
-
 /** Named Peer Connection revocation and withdrawal transitions. */
 export const revocation = {
   /**
@@ -86,7 +88,7 @@ export const revocation = {
       const { record } = payload;
       // Two inconsistent shapes are reachable from a revoked record too.
       if (record.state === "revoked") return { disallowed: "revoked" };
-      const credentialGeneration = generation(payload);
+      const credentialGeneration = revocationGeneration(payload);
       return {
         record: {
           ...record,
@@ -169,7 +171,10 @@ export const revocation = {
     (payload, { withdrawal, progress, basis }) => {
       if (JSON.stringify(payload.withdrawalProgress) !== JSON.stringify(basis))
         return { disallowed: "checkpoint-advanced" };
-      if (!payload.record.withdrawal || !inProgress(payload.record.withdrawal))
+      if (
+        !payload.record.withdrawal ||
+        !withdrawalInProgress(payload.record.withdrawal)
+      )
         return { disallowed: "withdrawal-settled" };
       return {
         ...payload,

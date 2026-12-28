@@ -1,7 +1,16 @@
 import { hasQueuedWithdrawalWork } from "../exchange/withdrawal-stage";
 import type { Lifecycle } from "./connection-storage";
-import { maxSends, windowMs } from "./handshake-common";
-import { notificationWindowClosed } from "./revocation-window";
+
+export const windowMs = 600_000;
+/** An outbound handshake step stops sending after this many sends. */
+export const maxSends = 3;
+export const revocationWindowMs = 600_000;
+
+/** Ticket 012: the window closes at exactly revokedAt + revocationWindowMs. */
+export const notificationWindowClosed = (
+  { revokedAt }: Pick<Lifecycle["payload"], "revokedAt">,
+  now: number,
+) => revokedAt !== undefined && now >= revokedAt + revocationWindowMs;
 
 type StoredRecord = Lifecycle["payload"]["record"];
 type Notification = NonNullable<StoredRecord["revocationNotification"]>;
@@ -121,12 +130,14 @@ const inconsistency: Check = (payload) => {
   return stateInconsistency[record.state](payload);
 };
 
+export const withdrawalInProgress = (
+  withdrawal: NonNullable<StoredRecord["withdrawal"]>,
+) => stages(withdrawal).some(hasQueuedWithdrawalWork);
+
 const withdrawalPhase = ({ direction, withdrawal }: StoredRecord) => {
   if (direction === "outgoing") return "not-applicable";
   if (!withdrawal) return "unknown";
-  return stages(withdrawal).some(hasQueuedWithdrawalWork)
-    ? "in-progress"
-    : "settled";
+  return withdrawalInProgress(withdrawal) ? "in-progress" : "settled";
 };
 
 const sendWindowOpen = (attempt: NonNullable<Payload["ready"]>, now: number) =>

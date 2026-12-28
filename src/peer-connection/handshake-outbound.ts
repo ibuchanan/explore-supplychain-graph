@@ -1,7 +1,7 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import { publishConnectionAudit } from "../logging/audit";
 import { connectionSetupLog, type SetupDetail } from "../logging/logging";
-import { connectionPhase } from "./connection-phase";
+import { connectionPhase, maxSends, windowMs } from "./connection-phase";
 import {
   type Lifecycle,
   readPeerSecret,
@@ -9,8 +9,9 @@ import {
   storePeerSecret,
   writeLifecycle,
 } from "./connection-storage";
-import { accepted, fresh, maxSends, ready, windowMs } from "./handshake-common";
-import { handshake, type TransitionResult } from "./handshake-transitions";
+import { accepted, fresh, ready } from "./handshake-common";
+import { handshake } from "./handshake-transitions";
+import type { TransitionResult } from "./lifecycle-transition";
 import { handshakeChannel } from "./peer-channel";
 import { peerDescriptor } from "./peer-endpoint";
 import { rejected } from "./peer-replies";

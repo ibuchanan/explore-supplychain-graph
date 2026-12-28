@@ -4,6 +4,10 @@ import { scheduleWithdrawal } from "../exchange/withdrawal";
 import { audit, peerAuditEvent, publishPeerTarget } from "../logging/audit";
 import { retireAutomationCredential } from "../publication/automation-webhook";
 import {
+  notificationWindowClosed,
+  revocationWindowMs,
+} from "./connection-phase";
+import {
   deletePeerSecret,
   type Lifecycle,
   readLifecycle,
@@ -19,31 +23,22 @@ import {
 } from "./peer-endpoint";
 import { notFound, rejected } from "./peer-replies";
 import {
-  notificationRetryDelays,
-  type RevokeInput,
-  revocation as transitions,
-  type Settlement,
-} from "./revocation-transitions";
-import {
-  notificationWindowClosed,
-  revocationWindowMs,
-} from "./revocation-window";
-import {
   type Descriptor,
   type decodeHeaders,
   digest,
   uuid,
   validKey,
 } from "./peer-wire";
+import {
+  notificationRetryDelays,
+  type RevokeInput,
+  revocationGeneration,
+  type Settlement,
+  revocation as transitions,
+} from "./revocation-transitions";
 
 const revokeBody = '{"operation":"revoke"}';
 const revokedBody = '{"outcome":"revoked"}';
-
-const generation = (state: Lifecycle) =>
-  state.payload.record.credentialGeneration ??
-  (state.payload.record.direction === "incoming" && state.payload.accept
-    ? 1
-    : undefined);
 
 // Revoke through the transition, then retire every credential except the
 // revocation one, which is retained for the notification window.
@@ -99,7 +94,9 @@ export async function revokePeer(
     return before;
   }
   const bound = Boolean(
-    generation(before) && record.peer.installationId && record.peerEndpoint,
+    revocationGeneration(before.payload) &&
+      record.peer.installationId &&
+      record.peerEndpoint,
   );
   const secret = bound
     ? await readPeerSecret<string>(record.connectionId, "operational").catch(
@@ -143,8 +140,8 @@ type RevocationProgress = NonNullable<Lifecycle["payload"]["revocation"]>;
 type Settled = Settlement["status"];
 
 // Settle only through the transition; it refuses a late acknowledgment.
-async function settle(current: Lifecycle, status: Settled) {
-  const next = transitions.settleNotification(current, Date.now(), { status });
+async function settle(current: Lifecycle, settlement: Settlement) {
+  const next = transitions.settleNotification(current, Date.now(), settlement);
   if ("disallowed" in next) return false;
   await writeLifecycle(current, next.payload);
   return true;
@@ -222,12 +219,13 @@ const givesUp: ReadonlySet<string> = new Set([
 async function sendRevocation(before: Lifecycle, binding: RuntimeBinding) {
   const send = transitions.recordNotificationSend(before, Date.now());
   if ("disallowed" in send) {
-    if (givesUp.has(send.disallowed)) await settle(before, "failed");
+    if (givesUp.has(send.disallowed))
+      await settle(before, { status: "failed" });
     return;
   }
   const route = await revocationRoute(before.payload.record, binding);
   if (!route) {
-    await settle(before, "failed");
+    await settle(before, { status: "failed" });
     return;
   }
   await deliverRevocation(await writeLifecycle(before, send.payload), route);
@@ -247,12 +245,12 @@ async function deliverRevocation(
     revocation.sends,
   );
   if (notificationWindowClosed(current.payload, Date.now())) {
-    await settle(current, "failed");
+    await settle(current, { status: "failed" });
     return;
   }
   const status = await postRevocation(route, record, revocation);
-  if (status && (await settle(current, status))) return;
-  if (!queued) await settle(current, "failed");
+  if (status && (await settle(current, { status }))) return;
+  if (!queued) await settle(current, { status: "failed" });
 }
 
 // Commit the peer's verified revocation; false if the transition refuses it.
@@ -265,13 +263,7 @@ async function commitPeerRevocation(
     await tombstone(before, { notification: "acknowledged", receipt }, secret);
     return true;
   }
-  const settled = transitions.settleNotification(before, Date.now(), {
-    status: "acknowledged",
-    receipt,
-  });
-  if ("disallowed" in settled) return false;
-  await writeLifecycle(before, settled.payload);
-  return true;
+  return settle(before, { status: "acknowledged", receipt });
 }
 
 export async function receiveRevocation(
@@ -285,7 +277,11 @@ export async function receiveRevocation(
   const id = record.connectionId;
   const expired = () => notificationWindowClosed(before.payload, Date.now());
   const wire = peerParties(local, record, true);
-  if (!wire || expired() || metadata.generation !== String(generation(before)))
+  if (
+    !wire ||
+    expired() ||
+    metadata.generation !== String(revocationGeneration(before.payload))
+  )
     return notFound;
   const secret = await readPeerSecret<string>(
     id,
