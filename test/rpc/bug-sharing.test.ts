@@ -1,3 +1,4 @@
+import type { UserReader } from "@forge-ahead/rpc";
 import { beforeEach, expect, it, vi } from "vitest";
 import { dispatch } from "../../src/rpc";
 
@@ -165,7 +166,11 @@ const call = (method: string, params: object, allowed = true) =>
         },
       },
     },
+    undefined,
+    { reader },
   );
+// asUser Commands need a bound reader; bugSharing never calls it.
+const reader: UserReader = async () => ({ status: 200, body: undefined });
 
 it("offers at most ten Connectors, in storage order, and warns about the rest", async () => {
   const warn = vi.spyOn(console, "warn").mockImplementation(() => {});

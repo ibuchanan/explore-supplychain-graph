@@ -8,8 +8,11 @@
     "target": "ES2022",
     "module": "ESNext",
     "moduleResolution": "Bundler",
-    // The generator emits the upstream name for a type-only client import.
-    "paths": { "forge-ahead-rpc/client": ["./src/rpc/generator-client.d.ts"] },
+    // The generator emits the upstream name for type-only client and webtrigger imports.
+    "paths": {
+      "forge-ahead-rpc/client": ["./src/rpc/generator-client.d.ts"],
+      "forge-ahead-rpc/webtrigger": ["./src/rpc/generator-webtrigger.d.ts"]
+    },
     "lib": ["ES2022", "DOM"],
     "types": ["node"],
 

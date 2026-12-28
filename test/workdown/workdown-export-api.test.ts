@@ -2,7 +2,7 @@ import "../logging/audit-runtime";
 
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
-import { createWebDispatcher } from "@forge-ahead/rpc";
+import { createWebDispatcher, type UserReader } from "@forge-ahead/rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { options } from "../../src/rpc";
 import { descriptionText } from "../../src/workdown/workdown-description";
@@ -27,6 +27,9 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+// asUser Commands need a bound reader; workdown.export never calls it.
+const reader: UserReader = async () => ({ status: 200, body: undefined });
+
 describe("workdown.export", () => {
   it("returns corrective guidance directly from the Command dispatcher", async () => {
     const response = await createWebDispatcher(options).dispatch(
@@ -40,6 +43,8 @@ describe("workdown.export", () => {
         installation: { cloudId, apiBase: "https://api.atlassian.com" },
         principal: { accountId: "reader", authorization },
       },
+      undefined,
+      { reader },
     );
     expect(response).toEqual({
       jsonrpc: "2.0",
@@ -72,6 +77,8 @@ describe("workdown.export", () => {
           authorization: async () => new Response(null, { status: 503 }),
         },
       },
+      undefined,
+      { reader },
     );
     expect(response).toEqual({
       jsonrpc: "2.0",
@@ -184,6 +191,8 @@ describe("workdown.export", () => {
         installation: { cloudId, apiBase: "https://api.atlassian.com" },
         principal: { accountId: "reader", authorization },
       },
+      undefined,
+      { reader },
     );
     expect(response).toEqual({
       jsonrpc: "2.0",

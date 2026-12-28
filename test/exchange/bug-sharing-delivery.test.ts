@@ -1,5 +1,6 @@
 import type { AsyncEvent } from "@forge/events";
 import { ok } from "@forge-ahead/errors";
+import type { UserReader } from "@forge-ahead/rpc";
 import { beforeEach, expect, it, vi } from "vitest";
 import { onJiraChange } from "../../src/adapters/jira/jira-trigger";
 import type { ExchangeStore } from "../../src/exchange/exchange-commands";
@@ -85,7 +86,11 @@ const set = (id: string | null = connectionId) =>
         authorization: (path) => state.read("saving-admin", path),
       },
     },
+    undefined,
+    { reader },
   );
+// asUser Commands need a bound reader; bugSharing.set never calls it.
+const reader: UserReader = async () => ({ status: 200, body: undefined });
 
 const issue = (id: string, overrides: object = {}) => ({
   id,

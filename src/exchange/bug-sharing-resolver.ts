@@ -37,12 +37,13 @@ export function createBugSharingResolver(invoke: typeof invokeCommand) {
             method === "bugSharing.get"
               ? { projectId }
               : { projectId, connectionId: payload?.connectionId };
-          const { principal } = verified;
+          const { principal, reader } = verified;
           const result = await invoke(
             method,
             params,
             { installation: site, principal },
             resolverAudit(site, principal),
+            { reader },
           );
           return result.isOk()
             ? { ok: true, result: result.value }
