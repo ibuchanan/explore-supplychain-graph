@@ -170,8 +170,8 @@ A pre-handler rejection can identify a bounded `gate`: `environment`,
 `statusCode` is the HTTP status; `rpcErrorCode` is recorded separately when
 JSON-RPC returns an error, even over HTTP 200. `durationMs` measures the call
 through admission and dispatch. When there is an RPC audit record, its
-`correlationId` matches the Command event. These records do not replace the
-maintainer-only `workdown.rpc.*` transport diagnostics.
+`correlationId` matches the Command event. This is the HTTP RPC completion
+record; there is no separate console-only RPC completion event.
 
 ## Capture limits
 
@@ -196,6 +196,5 @@ trace ID.
 | `workdown.automation.retirement`         | Webhook credential removal after revocation. On `outcome: failed`, call `connections.revoke` again on the Destination with the same Connection ID to retry. |
 | `workdown.bug-sharing`                   | More than 10 Connectors were available; some were not offered.                                                                                              |
 
-Each Development JSON-RPC request and retry job also writes one terminal record
-with a generated `requestId`, elapsed time, and `completed`, `refused`,
-`failed`, or `retry-requested`.
+Each retry job also writes one terminal record with a generated `requestId`,
+elapsed time, and `completed`, `failed`, or `retry-requested`.

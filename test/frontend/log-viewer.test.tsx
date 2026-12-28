@@ -582,7 +582,7 @@ describe("LogViewer", () => {
     ).toBeTruthy();
   });
 
-  it("shows a web Command gate and exposes both status codes in details", async () => {
+  it("shows a web Command gate and both status codes without a legacy completion event", async () => {
     invoke.mockResolvedValue(
       logPage({
         kind: "operational",
@@ -616,6 +616,33 @@ describe("LogViewer", () => {
     fireEvent.click(screen.getByRole("button", { name: /view details/i }));
     expect(screen.getByText(/"statusCode": 200/)).toBeTruthy();
     expect(screen.getByText(/"rpcErrorCode": -32602/)).toBeTruthy();
+  });
+
+  it("renders a legacy completion record if the bridge supplies one", async () => {
+    invoke.mockResolvedValue({
+      ok: true,
+      page: {
+        kind: "operational",
+        order: "newest-first",
+        events: [
+          {
+            ...operationalEvent,
+            data: {
+              environment: "development",
+              installationId: "install-1",
+              level: "info",
+              event: "workdown.rpc.completed",
+              outcome: "success",
+            },
+          },
+        ],
+      },
+    });
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
+    render(<LogViewer />);
+    expect(
+      await screen.findByText(/workdown\.rpc\.completed · success/),
+    ).toBeTruthy();
   });
 
   it("loads one continuation batch per click and deduplicates repeated ids", async () => {

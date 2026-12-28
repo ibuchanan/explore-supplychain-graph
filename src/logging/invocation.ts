@@ -4,19 +4,10 @@ import { withLogContext } from "@forge-ahead/logging";
 import { environmentType } from "../runtime-environment";
 import { logger } from "./logging";
 
-type Entrypoint = "webtrigger" | "retry";
-type Outcome = "success" | "refused" | "retry-requested" | "failure";
-
-// Transport adapters interpret their return value, never pass it to the logger.
-export type ReturnedOutcome = {
-  outcome: Outcome;
-  statusCode?: number;
-  rpcErrorCode?: number;
-};
+type Outcome = "success" | "retry-requested" | "failure";
 
 const terminal = {
   success: { level: "info", suffix: "completed" },
-  refused: { level: "warn", suffix: "refused" },
   "retry-requested": { level: "info", suffix: "retry-requested" },
   failure: { level: "error", suffix: "failed" },
 } as const;
@@ -34,46 +25,25 @@ function exceptionKind(error: unknown) {
   return error instanceof Error ? "error" : "non-error";
 }
 
-function defaultOutcome(value: unknown): ReturnedOutcome {
-  if (
-    value &&
-    typeof value === "object" &&
-    "isOk" in value &&
-    typeof value.isOk === "function" &&
-    "isErr" in value &&
-    typeof value.isErr === "function" &&
-    value.isErr()
-  )
-    return { outcome: "failure" };
-  return { outcome: "success" };
-}
-
-/** Observes the invocation once, without changing its return or throw contract. */
+/** Observes the retry invocation without changing its return or throw contract. */
 export async function observeInvocation<T>(
-  entrypoint: Entrypoint,
   run: () => T | Promise<T>,
-  classify: (value: T) => ReturnedOutcome = defaultOutcome,
+  classify: (value: T) => Outcome,
 ): Promise<T> {
-  const operation = entrypoint === "webtrigger" ? "rpc" : "retry";
   return withLogContext(
-    { operation: entrypoint, requestId: randomUUID() },
+    { operation: "retry", requestId: randomUUID() },
     async () => {
       const start = performance.now();
-      function report(
-        { outcome, statusCode, rpcErrorCode }: ReturnedOutcome,
-        diagnostic?: string,
-      ) {
+      function report(outcome: Outcome, diagnostic?: string) {
         const { level, suffix } = terminal[outcome];
         logger[level](
           {
-            eventType: entrypoint,
+            eventType: "retry",
             outcome,
             durationMs: Math.round(performance.now() - start),
-            ...(statusCode === undefined ? {} : { statusCode }),
-            ...(rpcErrorCode === undefined ? {} : { rpcErrorCode }),
             ...(diagnostic === undefined ? {} : { exceptionKind: diagnostic }),
           },
-          `workdown.${operation}.${suffix}`,
+          `workdown.retry.${suffix}`,
         );
       }
 
@@ -83,7 +53,7 @@ export async function observeInvocation<T>(
       } catch (error) {
         try {
           report(
-            { outcome: "failure" },
+            "failure",
             richDiagnosticsEnabled() ? exceptionKind(error) : undefined,
           );
         } catch {
@@ -92,11 +62,11 @@ export async function observeInvocation<T>(
         throw error;
       }
 
-      let outcome: ReturnedOutcome;
+      let outcome: Outcome;
       try {
         outcome = classify(value);
       } catch {
-        outcome = { outcome: "failure" };
+        outcome = "failure";
       }
       try {
         report(outcome);

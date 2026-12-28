@@ -1,5 +1,4 @@
 import { getAppContext } from "@forge/api";
-import { err } from "@forge-ahead/errors";
 import { afterEach, expect, it, vi } from "vitest";
 import { observeInvocation } from "../../src/logging/invocation";
 import * as events from "../../src/logging/log-events";
@@ -39,9 +38,12 @@ it.each([
     failure.name = "private name";
     await expect(
       withOperationalLogs(() =>
-        observeInvocation("retry", () => {
-          throw failure;
-        }),
+        observeInvocation(
+          () => {
+            throw failure;
+          },
+          () => "success",
+        ),
       ),
     ).rejects.toBe(failure);
     expect(output).toHaveBeenCalledTimes(1);
@@ -54,24 +56,11 @@ it.each([
   },
 );
 
-it("reports a returned Err once without serializing it", async () => {
-  const output = vi.spyOn(console, "error").mockImplementation(() => {});
-  const failure = err("private result");
-  await expect(observeInvocation("retry", () => failure)).resolves.toBe(
-    failure,
-  );
-  expect(output).toHaveBeenCalledTimes(1);
-  const line = String(output.mock.calls[0]?.[0]);
-  expect(JSON.parse(line)).toMatchObject({ outcome: "failure" });
-  expect(line).not.toContain("private result");
-});
-
 it("does not replace a return value when classification fails", async () => {
   const output = vi.spyOn(console, "error").mockImplementation(() => {});
   const result = { body: "private response" };
   await expect(
     observeInvocation(
-      "webtrigger",
       () => result,
       () => {
         throw new Error("private classifier error");
@@ -92,8 +81,9 @@ it("preserves success and the original rejection when the log sink throws", asyn
   vi.spyOn(console, "error").mockImplementation(failLogging);
   const result = { returned: true };
   const failure = new Error("handler failed");
-  await expect(observeInvocation("retry", () => result)).resolves.toBe(result);
+  const classify = () => "success" as const;
+  await expect(observeInvocation(() => result, classify)).resolves.toBe(result);
   await expect(
-    observeInvocation("retry", () => Promise.reject(failure)),
+    observeInvocation(() => Promise.reject(failure), classify),
   ).rejects.toBe(failure);
 });

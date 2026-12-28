@@ -34,7 +34,6 @@ export const onRetry = (
 ) =>
   withOperationalLogs(() =>
     observeInvocation(
-      "retry",
       () =>
         withJiraBudget(() => {
           const handoffId = event.body?.["handoffId"];
@@ -53,9 +52,7 @@ export const onRetry = (
             },
           );
         }, WEB_AND_RETRY_JIRA_BUDGET_MS),
-      (value: unknown) => ({
-        outcome: requestedRetry(value) ? "retry-requested" : "success",
-      }),
+      (value) => (requestedRetry(value) ? "retry-requested" : "success"),
     ),
   );
 

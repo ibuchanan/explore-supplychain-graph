@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { withLogContext } from "@forge-ahead/logging";
 import { createWebtrigger } from "@forge-ahead/rpc/webtrigger";
 import {
   authenticate,
@@ -10,9 +12,7 @@ import {
 } from "./adapters/jira/jira-budget";
 import { audit } from "./logging/audit";
 import { logCommandObservation } from "./logging/command-observation";
-import { observeInvocation } from "./logging/invocation";
 import { withOperationalLogs } from "./logging/logging";
-import { classifyWebtriggerResponse } from "./logging/webtrigger-outcome";
 import { authorizeWebCommand, loggedReader, options } from "./rpc";
 import { environmentType } from "./runtime-environment";
 
@@ -42,14 +42,11 @@ const admit = createWebtrigger({
 
 export const runSync: typeof admit = async (request, context) =>
   withOperationalLogs(() =>
-    observeInvocation(
-      "webtrigger",
-      () =>
-        withJiraBudget(
-          () => admit(request, context),
-          WEB_AND_RETRY_JIRA_BUDGET_MS,
-        ),
-      classifyWebtriggerResponse,
+    withLogContext({ operation: "webtrigger", requestId: randomUUID() }, () =>
+      withJiraBudget(
+        () => admit(request, context),
+        WEB_AND_RETRY_JIRA_BUDGET_MS,
+      ),
     ),
   );
 
