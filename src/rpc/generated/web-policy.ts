@@ -36,7 +36,10 @@ export const webPolicy = {
     "audit": "critical",
     "authority": [
       "jira:administer"
-    ]
+    ],
+    "response": {
+      "store": false
+    }
   },
   "connections.import": {
     "execution": "asApp",

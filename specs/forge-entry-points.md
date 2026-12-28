@@ -144,6 +144,9 @@ UI Kit rendering and browser-side workflows, not tenant authorization.
   here. `publication.published` is an internal notification, not a Forge event.
 - Development HTTP RPC authenticates the caller and binds the Jira site to
   trusted installation context. Caller parameters never select the tenant.
+  The OpenRPC contract marks `connections.invite` responses non-storable.
+  The RPC library adds `Cache-Control: no-store` when it identifies the
+  Command, including on authentication and invalid-parameter rejections.
   The peer trigger is separate and uses [Peer Connection][peer] trust.
   The admin UI uses Forge Bridge and a resolver that rechecks authority on
   the server. Hiding an action in UI Kit does not secure the Command.

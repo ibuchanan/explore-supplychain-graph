@@ -40,30 +40,13 @@ const admit = createWebtrigger({
   }),
 });
 
-const handle: typeof admit = async (request, context) => {
-  // The method selects response decoration only; admission never depends on it.
-  let method: unknown;
-  try {
-    method = JSON.parse(request.body ?? "").method;
-  } catch {
-    /* Malformed requests fail after authentication as JSON-RPC errors. */
-  }
-  const response = await admit(request, context);
-  if (method === "connections.invite")
-    return {
-      ...response,
-      headers: { ...response.headers, "Cache-Control": ["no-store"] },
-    };
-  return response;
-};
-
-export const runSync: typeof handle = async (request, context) =>
+export const runSync: typeof admit = async (request, context) =>
   withOperationalLogs(() =>
     observeInvocation(
       "webtrigger",
       () =>
         withJiraBudget(
-          () => handle(request, context),
+          () => admit(request, context),
           WEB_AND_RETRY_JIRA_BUDGET_MS,
         ),
       classifyWebtriggerResponse,

@@ -220,6 +220,57 @@ it("returns a no-store invitation with a 24-hour life and a 32-byte bootstrap se
   expect(Buffer.from(result.bootstrapSecret, "base64url")).toHaveLength(32);
   expect(result.expiresAt).toBe(new Date(issuedAt + 86_400_000).toISOString());
   expect(response.headers).toMatchObject({ "Cache-Control": ["no-store"] });
+
+  const listing = await webtrigger().request({
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 2,
+      method: "connections.list",
+      params: {},
+    }),
+  });
+  expect(JSON.parse(listing.body)).toHaveProperty("result");
+  expect(listing.headers).not.toHaveProperty("Cache-Control");
+});
+
+it("marks an invitation request without authentication as no-store", async () => {
+  const response = await webtrigger().request({
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "connections.invite",
+      params: { destination },
+    }),
+    headers: { "Content-Type": ["application/json"] },
+  });
+
+  expect(response.statusCode).toBe(401);
+  expect(response.headers).toMatchObject({ "Cache-Control": ["no-store"] });
+});
+
+it("marks an invitation request with invalid parameters as no-store", async () => {
+  jiraAdmin();
+  const response = await webtrigger().request({
+    body: JSON.stringify({
+      jsonrpc: "2.0",
+      id: 1,
+      method: "connections.invite",
+      params: {},
+    }),
+  });
+
+  expect(JSON.parse(response.body)).toMatchObject({ error: { code: -32602 } });
+  expect(response.headers).toMatchObject({ "Cache-Control": ["no-store"] });
+});
+
+it("does not assign a Command's cache policy to an unparseable body", async () => {
+  jiraAdmin();
+  const response = await webtrigger().request({
+    body: '{"method":"connections.invite",',
+  });
+
+  expect(JSON.parse(response.body)).toMatchObject({ error: { code: -32700 } });
+  expect(response.headers).not.toHaveProperty("Cache-Control");
 });
 
 it("stores the invitation secret as a secret, apart from the Connection record", async () => {

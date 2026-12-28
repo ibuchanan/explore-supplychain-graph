@@ -1273,7 +1273,8 @@
         "web": true,
         "execution": "asApp",
         "audit": "critical",
-        "authority": ["jira:administer"]
+        "authority": ["jira:administer"],
+        "response": { "store": false }
       },
       "examples": [
         {
