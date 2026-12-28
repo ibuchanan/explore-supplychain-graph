@@ -35,6 +35,7 @@ import {
   validRetainedDocument,
 } from "./retained-state";
 import { documentConcurrencyKey, enqueueRetry } from "./retry-queue";
+import { isStopped, secondsUntilDue } from "./retry-stage";
 
 const maxReplyBytes = 4096;
 
@@ -291,29 +292,47 @@ async function carryOutRetention(
         { fence, operationId, receipt: decision.receipt },
       );
       if (!committed) return "retry";
-      await enqueueRetainedDelivery(
-        fence.connection,
-        candidate.document,
-        sequence,
-      );
     }
   } catch {
     return "retry";
   }
+  await enqueueRetainedDelivery(
+    fence.connection,
+    candidate.document,
+    storageKey,
+    decision.kind === "retain" ? sequence : undefined,
+  );
   return { sequence };
 }
 
 async function enqueueRetainedDelivery(
   connection: string,
   document: string,
-  sequence: number,
+  storageKey: string,
+  newlyRetainedSequence: number | undefined,
 ) {
   try {
+    let sequence = newlyRetainedSequence;
+    let delay = 0;
+    if (sequence === undefined) {
+      const current = await exchangeStore.readProgress(storageKey);
+      if (
+        !current?.ingestion ||
+        current.ingestion.sequence !== current.updateSequenceNumber ||
+        isStopped(current.ingestion)
+      )
+        return;
+      sequence = current.updateSequenceNumber;
+      delay = secondsUntilDue(current.ingestion, Date.now());
+    }
     await enqueueRetry(
       { connection, document, sequence, stage: "ingestion" },
-      { concurrencyKey: documentConcurrencyKey(connection, document) },
+      {
+        concurrencyKey: documentConcurrencyKey(connection, document),
+        delayInSeconds: delay || undefined,
+      },
     );
   } catch {
-    // Durable retention is independent of enqueue; status remains pending.
+    // Progress reads and queue submissions must not change a durable receipt.
   }
 }

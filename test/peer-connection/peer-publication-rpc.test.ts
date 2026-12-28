@@ -49,7 +49,23 @@ it("replays the original signed delivery receipt after a newer Workdown is retai
   );
   forge.enqueue.mockClear();
   expect(await send(12, firstOperation)).toEqual(original);
-  expect(forge.enqueue).not.toHaveBeenCalled();
+  expect(forge.enqueue).toHaveBeenCalledExactlyOnceWith({
+    body: {
+      connection: binding.connection,
+      document: transferDocument,
+      sequence: 14,
+      stage: "ingestion",
+    },
+    concurrency: {
+      key: JSON.stringify([binding.connection, transferDocument]),
+      limit: 1,
+    },
+  });
+  expect(await send(12, "11111111-1111-4111-8111-000000000048")).toEqual(
+    ok(14),
+  );
+  expect(forge.enqueue).toHaveBeenCalledTimes(2);
+  expect(forge.enqueue.mock.calls[1]).toEqual(forge.enqueue.mock.calls[0]);
 });
 
 const publicationNow = Date.parse("2026-12-03T15:22:32.000Z");
@@ -275,7 +291,67 @@ describe("a signed peer publication on the Destination", () => {
       }),
     );
     expect(await deliverSigned(peer)).toEqual(response);
-    expect(forge.enqueue).toHaveBeenCalledOnce();
+    expect(forge.enqueue).toHaveBeenCalledTimes(2);
+    expect(forge.enqueue.mock.calls[1]).toEqual(forge.enqueue.mock.calls[0]);
+    await ingestAccepted(peer);
+    await runRetry(peer, "ingestion", "duplicate-event");
+    expect(forge.setObjects).toHaveBeenCalledOnce();
+    expect(await publicationStatus(peer)).toMatchObject({
+      publishedSequence: 12,
+      ingestion: { state: "succeeded", attempts: 1 },
+    });
+    forge.enqueue.mockClear();
+    expect(await deliverSigned(peer)).toEqual(response);
+    expect(forge.enqueue).not.toHaveBeenCalled();
+  });
+
+  it("re-drives pending ingestion when the first queue submission fails and the delivery is replayed", async () => {
+    const peer = await givenIncomingPeer("unconfigured");
+    forge.enqueue.mockRejectedValueOnce(new Error("queue unavailable"));
+
+    const response = await deliverSigned(peer);
+    expect(response.statusCode).toBe(200);
+    expect(await deliverSigned(peer)).toEqual(response);
+    expect(await publicationStatus(peer)).toMatchObject({
+      retainedSequence: 12,
+      publishedSequence: null,
+      ingestion: { state: "pending", sequence: 12 },
+    });
+    expect(forge.enqueue).toHaveBeenCalledTimes(2);
+    expect(forge.enqueue).toHaveBeenLastCalledWith({
+      body: {
+        connection: peer.connection,
+        document: peer.document,
+        sequence: 12,
+        stage: "ingestion",
+      },
+      concurrency: {
+        key: JSON.stringify([peer.connection, peer.document]),
+        limit: 1,
+      },
+    });
+    await ingestAccepted(peer);
+    expect(await publicationStatus(peer)).toMatchObject({
+      publishedSequence: 12,
+    });
+  });
+
+  it("does not requeue ingestion stopped by a Graph refusal", async () => {
+    const peer = await givenIncomingPeer("unconfigured");
+    const response = await deliverSigned(peer);
+    forge.get.mockResolvedValue("synthetic-twg-connector");
+    forge.setObjects.mockResolvedValueOnce({
+      success: false,
+      originalError: { status: 403 },
+    });
+    await runRetry(peer, "ingestion", "refused-event");
+    expect(await publicationStatus(peer)).toMatchObject({
+      publishedSequence: null,
+      ingestion: { state: "failed", lastFailure: "authorization" },
+    });
+    forge.enqueue.mockClear();
+    expect(await deliverSigned(peer)).toEqual(response);
+    expect(forge.enqueue).not.toHaveBeenCalled();
   });
 
   it("accepts the delivery, queues ingestion, and returns a signed receipt", async () => {
@@ -590,7 +666,7 @@ it("recovers a lost delivery acknowledgment and retains a later Jira update", as
     forge.enqueue.mock.calls.filter(
       ([event]) => event.body.stage === "ingestion",
     ),
-  ).toHaveLength(1);
+  ).toHaveLength(2);
   peerState.localCloud = destination.cloudId;
   const read = { connection, document: transferDocument };
   expect(await rpc("document.get", read)).toMatchObject({

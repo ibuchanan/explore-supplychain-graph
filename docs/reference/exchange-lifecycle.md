@@ -90,8 +90,11 @@ attempts run on a Forge queue. Retry counts and backoff are in
 - Repeating unchanged content does not reset backoff or restart a finished
   stage. New content starts a new target and keeps the last success.
 - Delivery is at least once. Exactly-once delivery and a hard cap on network
-  calls are not guaranteed, and a gap between storage and the queue can leave
-  work stranded in `pending`.
+  calls are not guaranteed. If the Destination retains a peer delivery but
+  cannot queue ingestion, a redelivery can queue ingestion for the latest
+  retained version without changing the receipt. This preserves backoff and
+  does not restart a stopped stage. Without a redelivery, work can still remain
+  `pending`.
 
 Each stage reports a status with these fields:
 
