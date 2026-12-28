@@ -3,7 +3,11 @@ import { Filter, FilterConditions, kvs, WhereConditions } from "@forge/kvs";
 import type { Commands } from "../rpc/generated/contract";
 
 type Summary = Commands["connections.import"]["result"];
-export type ConnectionRecord = Omit<Summary, "invitationExpired"> & {
+export type ConnectionRecord = Omit<
+  Summary,
+  "invitationExpired" | "acceptanceProgress"
+> & {
+  acceptanceProgress?: "unconfirmed";
   peerEndpoint?: string;
   withdrawalTracked?: boolean;
 };

@@ -497,6 +497,34 @@ it("imports a masked invitation without accepting until the admin selects the pe
   expect(invoke).toHaveBeenCalledWith("connections.accept", { connectionId });
 });
 
+it.each([false, true])(
+  "shows a refused acceptance with no accept action (expired=%s)",
+  async (invitationExpired) => {
+    mockConnections(async () => ({
+      ok: true,
+      result: {
+        connections: [
+          {
+            connectionId,
+            peer: { cloudId, environmentId },
+            direction: "incoming",
+            state: "pending",
+            invitationExpired,
+            acceptanceProgress: "refused",
+          },
+        ],
+      },
+    }));
+
+    render(<ConnectionWizard />);
+    expect(await screen.findByText("Refused")).toBeTruthy();
+    expect(
+      screen.getByText("Ask the Source Site Admin for a new invitation."),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: /accept/i })).toBeNull();
+  },
+);
+
 it("shows acceptance in progress and offers safe recovery if it is unconfirmed", async () => {
   const openOperationalLogs = vi.fn();
   let rejectAcceptance = (_error: Error) => {};

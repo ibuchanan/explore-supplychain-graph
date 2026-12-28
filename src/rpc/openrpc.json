@@ -2324,8 +2324,8 @@
           },
           "acceptanceProgress": {
             "type": "string",
-            "enum": ["unconfirmed"],
-            "description": "Present on a pending incoming Connection when the Source may have committed acceptance but the Destination has not verified the acknowledgement. Remains visible after retry exhaustion. Omitted otherwise."
+            "enum": ["unconfirmed", "refused"],
+            "description": "Present only on pending incoming Connections. Unconfirmed means the Source may have committed acceptance but the Destination has not verified the acknowledgement, even after retry exhaustion. Refused means the Destination verified the Source's refusal; it remains visible after invitation expiry."
           },
           "readiness": {
             "type": "string",

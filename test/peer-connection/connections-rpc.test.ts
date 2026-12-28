@@ -408,6 +408,71 @@ it("lists expired pending Connections without disclosing endpoints or credential
   expect(JSON.stringify(result)).not.toContain(endpoint);
 });
 
+it.each([false, true])(
+  "lists a Source-refused acceptance (expired=%s)",
+  async (invitationExpired) => {
+    jiraAdmin();
+    const record = {
+      connectionId: "77777777-7777-4777-8777-777777777777",
+      direction: "incoming",
+      state: "pending",
+      peer: {
+        cloudId: destination.cloudId,
+        environmentId: destination.environmentId,
+      },
+      invitationExpiresAt: new Date(
+        Date.now() + (invitationExpired ? -60_000 : 60_000),
+      ).toISOString(),
+    };
+    forge.query.mockReturnValue({
+      where: () => ({
+        limit: () => ({
+          getMany: async () => ({
+            results: [
+              {
+                key: `peer-connection:v1:${record.connectionId}`,
+                value: record,
+              },
+            ],
+          }),
+        }),
+      }),
+    });
+    forge.readEntity.mockResolvedValue({
+      revision: "refused",
+      payload: {
+        record,
+        accept: {
+          operationId: "88888888-8888-4888-8888-888888888888",
+          startedAt: Date.now() - 120_000,
+          sends: 1,
+          digest: "synthetic-digest",
+        },
+        refused: true,
+      },
+    });
+
+    const expected = {
+      connections: [
+        { ...record, invitationExpired, acceptanceProgress: "refused" },
+      ],
+    };
+    expect(await rpc("connections.list", {})).toEqual(expected);
+    const { listConnections } = await import(
+      "../../src/scout/connections-action"
+    );
+    expect(
+      await listConnections(
+        {},
+        {
+          installContext: `ari:cloud:jira::site/${sourceCloud}`,
+          principal: { accountId: "admin" },
+        },
+      ),
+    ).toEqual({ ok: true, status: expected });
+  },
+);
+
 it("reports unknown withdrawal for a legacy revoked Destination Connection", async () => {
   jiraAdmin();
   const value = {

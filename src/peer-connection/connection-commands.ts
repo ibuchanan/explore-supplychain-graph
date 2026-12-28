@@ -200,9 +200,10 @@ function summary(
     peer,
     invitationExpiresAt,
     credentialGeneration,
-    acceptanceProgress,
     readiness,
   } = record;
+  const acceptanceProgress =
+    phase.name === "refused" ? "refused" : record.acceptanceProgress;
   return {
     connectionId,
     direction,

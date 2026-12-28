@@ -132,6 +132,7 @@ function eligibility(state: State) {
 export type DisplayPhase =
   | "awaitingAcceptance"
   | "acceptanceUnconfirmed"
+  | "refused"
   | "invitationExpired"
   | "readinessUnconfirmed"
   | "ready"
@@ -144,6 +145,7 @@ export function displayPhase(connection: Connection): DisplayPhase {
   if (state === "revoked") return "revoked";
   if (state === "active")
     return readiness === "confirmed" ? "ready" : "readinessUnconfirmed";
+  if (acceptanceProgress === "refused") return "refused";
   if (invitationExpired) return "invitationExpired";
   return acceptanceProgress === "unconfirmed"
     ? "acceptanceUnconfirmed"
@@ -193,6 +195,11 @@ const presentations: Record<
           nextStep:
             "Waiting for the Destination Site Admin to import and accept the invitation you gave them. Select Refresh to check.",
         },
+  refused: () => ({
+    label: "Refused",
+    appearance: "warning",
+    nextStep: "Ask the Source Site Admin for a new invitation.",
+  }),
   invitationExpired: (direction) => ({
     label: "Invitation expired",
     appearance: "warning",
