@@ -221,12 +221,13 @@ async function runOutboundPhase(
 }
 
 // A step starts only from a phase its attempt allows, so a refusal ends it. A
-// stored acceptance attempt that can no longer send still starts, so the send
-// checks report why it stays unconfirmed.
+// stored attempt that can no longer send still reaches the send checks, which
+// report why it stays unconfirmed without recording another attempt.
 function startable(phase: OutboundPhase, before: Lifecycle, now: number) {
   if (phase.attempt.allows(before, now)) return true;
   const current = connectionPhase(before, now);
   return (
+    (phase.name === "ready" && current.name === "readiness-exhausted") ||
     current.name === "acceptance-unconfirmed" ||
     (current.name === "inconsistent" &&
       current.reason === "acceptance-attempt-without-progress")

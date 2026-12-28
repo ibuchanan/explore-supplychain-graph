@@ -118,6 +118,28 @@ describe("outbound peer acceptance and readiness", () => {
     expect(forge.getSecret).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ["accept", "acceptance-unconfirmed"],
+    ["ready", "readiness-unconfirmed"],
+  ] as const)(
+    "does not resend %s after its window closes",
+    async (phase, error) => {
+      const { lifecycle, run, writes } = fixture(phase);
+      lifecycle.payload.record.invitationExpiresAt = new Date(
+        now + 86_400_000,
+      ).toISOString();
+      if (phase === "accept")
+        lifecycle.payload.record.acceptanceProgress = "unconfirmed";
+      else lifecycle.payload.record.readiness = "unconfirmed";
+      lifecycle.payload[phase] = progress;
+      vi.setSystemTime(now + 600_000);
+
+      expect(await run()).toEqual({ error });
+      expect(writes).not.toHaveBeenCalled();
+      expect(transportPeer.requests).toHaveLength(0);
+    },
+  );
+
   it("rejects a missing peer endpoint", async () => {
     const { lifecycle, run } = fixture();
     delete lifecycle.payload.record.peerEndpoint;
@@ -274,8 +296,10 @@ describe("outbound peer acceptance and readiness", () => {
     },
   );
 
-  it("confirms readiness even after the original invitation expires", async () => {
-    const { run, writes } = fixture("ready");
+  it("confirms readiness on the last allowed send even after the invitation expires", async () => {
+    const { lifecycle, run, writes } = fixture("ready");
+    lifecycle.payload.record.readiness = "unconfirmed";
+    lifecycle.payload.ready = { ...progress, sends: 2 };
     vi.setSystemTime(now + 1000);
     reply(200, readied);
     expect(await run()).toMatchObject({

@@ -30,6 +30,7 @@ const unrevoked: readonly PhaseKey[] = [
   "acceptance-sending",
   "acceptance-unconfirmed",
   "readiness-unconfirmed",
+  "readiness-exhausted",
   "ready",
   "inconsistent:invitation-expiry-invalid",
   "inconsistent:refused-not-pending",

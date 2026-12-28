@@ -31,7 +31,8 @@ type Inconsistency =
  *   retried within its send window.
  * - `acceptance-unconfirmed`: the send window, send budget, or invitation ran
  *   out without a verified reply.
- * - `readiness-unconfirmed`: accepted, with readiness not yet confirmed.
+ * - `readiness-unconfirmed`: accepted, waiting for readiness confirmation.
+ * - `readiness-exhausted`: the Destination cannot send readiness again.
  * - `ready`: both sides confirmed; the operational credential is usable.
  * - `revoked`: revoked locally, with the peer notification as an Admin should
  *   read it and the Destination's withdrawal progress.
@@ -46,6 +47,7 @@ export type ConnectionPhase =
   | { name: "acceptance-sending"; invitationExpired: false }
   | { name: "acceptance-unconfirmed"; invitationExpired: boolean }
   | { name: "readiness-unconfirmed" }
+  | { name: "readiness-exhausted" }
   | { name: "ready" }
   | {
       name: "revoked";
@@ -127,6 +129,9 @@ const withdrawalPhase = ({ direction, withdrawal }: StoredRecord) => {
     : "settled";
 };
 
+const sendWindowOpen = (attempt: NonNullable<Payload["ready"]>, now: number) =>
+  attempt.sends < maxSends && now < attempt.startedAt + windowMs;
+
 function pendingPhase(
   { accept, refused }: Payload,
   invitationExpired: boolean,
@@ -137,9 +142,7 @@ function pendingPhase(
     return invitationExpired
       ? { name: "invitation-expired", invitationExpired }
       : { name: "invited", invitationExpired };
-  return !invitationExpired &&
-    accept.sends < maxSends &&
-    now < accept.startedAt + windowMs
+  return !invitationExpired && sendWindowOpen(accept, now)
     ? { name: "acceptance-sending", invitationExpired }
     : { name: "acceptance-unconfirmed", invitationExpired };
 }
@@ -170,10 +173,13 @@ export function connectionPhase(
       notification: notification as Notification,
       withdrawal: withdrawalPhase(record),
     };
-  if (record.state === "active")
-    return record.readiness === "confirmed"
-      ? { name: "ready" }
-      : { name: "readiness-unconfirmed" };
+  if (record.state === "active") {
+    if (record.readiness === "confirmed") return { name: "ready" };
+    const { ready } = payload;
+    if (record.direction === "incoming" && ready && !sendWindowOpen(ready, now))
+      return { name: "readiness-exhausted" };
+    return { name: "readiness-unconfirmed" };
+  }
   return pendingPhase(payload, invitationExpired, now);
 }
 

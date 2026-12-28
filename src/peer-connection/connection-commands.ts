@@ -184,13 +184,29 @@ function inspectPhase(lifecycle: Lifecycle): ConnectionPhase {
   return phase;
 }
 
+function handshakeSummary(record: ConnectionRecord, phase: ConnectionPhase) {
+  const { state, direction } = record;
+  const exhausted =
+    phase.name === "acceptance-unconfirmed" ||
+    phase.name === "readiness-exhausted"
+      ? { handshakeExhausted: true as const }
+      : {};
+  if (state !== "pending") return exhausted;
+  const acceptanceProgress =
+    phase.name === "refused" ? ("refused" as const) : record.acceptanceProgress;
+  return {
+    ...exhausted,
+    invitationExpired: "invitationExpired" in phase && phase.invitationExpired,
+    ...(direction === "incoming" &&
+      acceptanceProgress && { acceptanceProgress }),
+  };
+}
+
 function summary(
   lifecycle: Lifecycle,
 ): Commands["connections.import"]["result"] {
   const phase = inspectPhase(lifecycle);
   const { record } = lifecycle.payload;
-  const invitationExpired =
-    "invitationExpired" in phase && phase.invitationExpired;
   const revocationNotification =
     "notification" in phase ? phase.notification : undefined;
   const {
@@ -200,10 +216,7 @@ function summary(
     peer,
     invitationExpiresAt,
     credentialGeneration,
-    readiness,
   } = record;
-  const acceptanceProgress =
-    phase.name === "refused" ? "refused" : record.acceptanceProgress;
   return {
     connectionId,
     direction,
@@ -216,12 +229,11 @@ function summary(
         ? {}
         : { installationId: peer.installationId }),
     },
-    ...(state === "pending" ? { invitationExpired } : {}),
+    ...handshakeSummary(record, phase),
     ...(credentialGeneration === undefined ? {} : { credentialGeneration }),
-    ...(state === "pending" && direction === "incoming" && acceptanceProgress
-      ? { acceptanceProgress }
+    ...(state === "active" && record.readiness
+      ? { readiness: record.readiness }
       : {}),
-    ...(state === "active" && readiness ? { readiness } : {}),
     ...(state === "revoked" && direction === "incoming"
       ? {
           withdrawal: record.withdrawal ?? {

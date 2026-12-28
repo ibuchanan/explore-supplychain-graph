@@ -477,6 +477,66 @@ it.each([false, true])(
   },
 );
 
+it.each(["acceptance", "readiness"] as const)(
+  "lists Destination %s after its send window closes",
+  async (step) => {
+    jiraAdmin();
+    const record = {
+      connectionId: "77777777-7777-4777-8777-777777777777",
+      direction: "incoming",
+      peer: {
+        cloudId: destination.cloudId,
+        environmentId: destination.environmentId,
+      },
+      invitationExpiresAt: new Date(Date.now() + 60_000).toISOString(),
+      ...(step === "acceptance"
+        ? { state: "pending", acceptanceProgress: "unconfirmed" }
+        : { state: "active", readiness: "unconfirmed" }),
+    };
+    forge.query.mockReturnValue({
+      where: () => ({
+        limit: () => ({
+          getMany: async () => ({ results: [{ value: record }] }),
+        }),
+      }),
+    });
+    forge.readEntity.mockResolvedValue({
+      revision: "exhausted",
+      payload: {
+        record,
+        [step === "acceptance" ? "accept" : "ready"]: {
+          operationId: "88888888-8888-4888-8888-888888888888",
+          startedAt: Date.now() - 600_000,
+          sends: 1,
+          digest: "synthetic-digest",
+        },
+      },
+    });
+
+    const result = await rpc("connections.list", {});
+    const { presentConnection } = await import(
+      "../../src/frontend/connection-workflow"
+    );
+    const connection = result.connections[0];
+    expect(connection).toMatchObject({ handshakeExhausted: true });
+    const presentation = presentConnection(connection, false);
+    expect(presentation.accept).toBeUndefined();
+    expect(presentation.nextStep).toBe("Revoke and request a new invitation.");
+    const { listConnections } = await import(
+      "../../src/scout/connections-action"
+    );
+    expect(
+      await listConnections(
+        {},
+        {
+          installContext: `ari:cloud:jira::site/${sourceCloud}`,
+          principal: { accountId: "admin" },
+        },
+      ),
+    ).toEqual({ ok: true, status: result });
+  },
+);
+
 it("reports unknown withdrawal for a legacy revoked Destination Connection", async () => {
   jiraAdmin();
   const value = {

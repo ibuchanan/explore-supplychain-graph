@@ -132,6 +132,8 @@ function eligibility(state: State) {
 export type DisplayPhase =
   | "awaitingAcceptance"
   | "acceptanceUnconfirmed"
+  | "acceptanceExhausted"
+  | "readinessExhausted"
   | "refused"
   | "invitationExpired"
   | "readinessUnconfirmed"
@@ -140,12 +142,20 @@ export type DisplayPhase =
 
 /** The one place the connection summary fields are decoded for display. */
 export function displayPhase(connection: Connection): DisplayPhase {
-  const { state, readiness, invitationExpired, acceptanceProgress } =
-    connection;
+  const {
+    state,
+    readiness,
+    invitationExpired,
+    acceptanceProgress,
+    handshakeExhausted,
+  } = connection;
   if (state === "revoked") return "revoked";
-  if (state === "active")
-    return readiness === "confirmed" ? "ready" : "readinessUnconfirmed";
+  if (state === "active") {
+    if (readiness === "confirmed") return "ready";
+    return handshakeExhausted ? "readinessExhausted" : "readinessUnconfirmed";
+  }
   if (acceptanceProgress === "refused") return "refused";
+  if (handshakeExhausted) return "acceptanceExhausted";
   if (invitationExpired) return "invitationExpired";
   return acceptanceProgress === "unconfirmed"
     ? "acceptanceUnconfirmed"
@@ -223,6 +233,16 @@ const presentations: Record<
           nextStep:
             "Select Refresh to check readiness. If it stays unconfirmed, check Operational logs.",
         },
+  acceptanceExhausted: () => ({
+    label: "Acceptance exhausted",
+    appearance: "warning",
+    nextStep: "Revoke and request a new invitation.",
+  }),
+  readinessExhausted: () => ({
+    label: "Readiness exhausted",
+    appearance: "warning",
+    nextStep: "Revoke and request a new invitation.",
+  }),
   ready: () => ({ label: "Ready", appearance: "success", nextStep: "" }),
   revoked: () => ({ label: "Revoked", appearance: "neutral", nextStep: "" }),
 };
@@ -239,7 +259,9 @@ export function presentConnection(
   if (accepting)
     return {
       label:
-        phase === "readinessUnconfirmed" ? "Checking readiness" : "Accepting",
+        phase === "readinessUnconfirmed" || phase === "readinessExhausted"
+          ? "Checking readiness"
+          : "Accepting",
       appearance: "warning",
       nextStep: "",
     };

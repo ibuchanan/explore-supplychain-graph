@@ -51,7 +51,11 @@ const eligible = async (connection: string) => {
   const { name } = connectionPhase(lifecycle, Date.now());
   // The Destination can prepare the webhook after acceptance, even while
   // the Source's readiness confirmation is still pending.
-  return name === "readiness-unconfirmed" || name === "ready";
+  return (
+    name === "readiness-unconfirmed" ||
+    name === "readiness-exhausted" ||
+    name === "ready"
+  );
 };
 
 export async function notifyAutomation({

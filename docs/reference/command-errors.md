@@ -57,8 +57,8 @@ See [Workdown profiles](workdown-profiles.md) for eligibility rules.
 | `-32015` | Connection binding unavailable | This site's installation or endpoint could not be confirmed. See the `binding` details in [Logs](logs.md#peer-connection-setup-events). |
 | `-32016` | Invitation rejected            | Import or acceptance refused the invitation. The Operational log `reason` says why.                                                     |
 | `-32017` | Invitation already recorded    | This invitation was already imported here. Check the existing row.                                                                      |
-| `-32018` | Acceptance unconfirmed         | The Source's reply to acceptance could not be verified. Use **Retry acceptance**.                                                       |
-| `-32019` | Readiness unconfirmed          | Readiness could not be confirmed. Use **Retry readiness** after checking the other site's row.                                          |
+| `-32018` | Acceptance unconfirmed         | The Source's reply to acceptance could not be verified. Refresh the Connection row for **Retry acceptance** or revoke guidance.         |
+| `-32019` | Readiness unconfirmed          | Readiness could not be confirmed. Refresh the Connection row for **Retry readiness** or revoke guidance.                                |
 
 An error from a Peer Connection change does not prove that nothing was
 written. Check this site's row before repeating a step. The

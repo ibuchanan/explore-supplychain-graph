@@ -9,7 +9,7 @@ import {
 type Summary = Commands["connections.import"]["result"];
 export type ConnectionRecord = Omit<
   Summary,
-  "invitationExpired" | "acceptanceProgress"
+  "invitationExpired" | "acceptanceProgress" | "handshakeExhausted"
 > & {
   acceptanceProgress?: "unconfirmed";
   peerEndpoint?: string;

@@ -168,6 +168,16 @@ describe("connectionPhase", () => {
       { name: "readiness-unconfirmed" },
     ],
     [
+      "Destination readiness exhausted after its send window closes",
+      stored(active("unconfirmed"), { ready: attempt(now - 600_000).accept }),
+      { name: "readiness-exhausted" },
+    ],
+    [
+      "Destination readiness exhausted after three sends",
+      stored(active("unconfirmed"), { ready: attempt(now - 1000, 3).accept }),
+      { name: "readiness-exhausted" },
+    ],
+    [
       "Source accepted with readiness unconfirmed",
       stored({ ...active("unconfirmed"), direction: "outgoing" }, receipts(1)),
       { name: "readiness-unconfirmed" },

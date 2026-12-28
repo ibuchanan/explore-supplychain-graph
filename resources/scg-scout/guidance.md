@@ -143,6 +143,11 @@ This is not a fresh export, Publication, or proof of Search visibility.
 
 This site's Site Admin only. Use for the local row of an existing invitation
 or Connection. Optional `limit`: 1–20; omit it for the default.
+When an incoming row has `handshakeExhausted: true`, say which step stopped:
+acceptance on a pending row, readiness on an active row. Do not suggest Retry.
+Tell the Destination admin to revoke the Connection in Workdown admin and ask
+the Source Site Admin for a new invitation. This row does not establish the
+Source's status.
 
 ### Read Operational logs
 

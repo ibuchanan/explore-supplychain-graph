@@ -565,6 +565,30 @@ it("shows acceptance in progress and offers safe recovery if it is unconfirmed",
   expect(screen.getByRole("button", { name: "Retry acceptance" })).toBeTruthy();
 });
 
+it("offers revoke instead of retry for an exhausted handshake", async () => {
+  mockConnections(async () => ({
+    ok: true,
+    result: {
+      connections: [
+        {
+          connectionId,
+          peer: { cloudId, environmentId },
+          direction: "incoming",
+          state: "active",
+          readiness: "unconfirmed",
+          handshakeExhausted: true,
+        },
+      ],
+    },
+  }));
+  render(<ConnectionWizard />);
+  expect(await screen.findByText("Readiness exhausted")).toBeTruthy();
+  expect(screen.getByText("Revoke and request a new invitation.")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
+  click("Revoke");
+  expect(screen.getByRole("button", { name: "Confirm revoke" })).toBeTruthy();
+});
+
 it("requires confirmation before revoking and reports cleanup separately", async () => {
   let revoked = false;
   mockConnections(async (method) => {

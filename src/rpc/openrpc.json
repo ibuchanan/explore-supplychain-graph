@@ -2322,6 +2322,11 @@
             "maximum": 9007199254740991,
             "description": "Operational credential generation, omitted until established by acceptance. Not a credential."
           },
+          "handshakeExhausted": {
+            "type": "boolean",
+            "const": true,
+            "description": "Present only on incoming Connections when unconfirmed acceptance or readiness can no longer be sent. Revoke and request a new invitation instead of retrying."
+          },
           "acceptanceProgress": {
             "type": "string",
             "enum": ["unconfirmed", "refused"],

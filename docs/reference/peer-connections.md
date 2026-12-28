@@ -18,18 +18,19 @@ records the trust design.
 **Workdown admin → Connectors → Peer Connections** shows one row per local
 Connection. **Send** rows are outgoing and **Receive** rows are incoming.
 
-| Status                                  | Meaning                                                                                                          | Next step                                                                                                            |
-| --------------------------------------- | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
-| **Pending**, Receive                    | Imported, not yet accepted.                                                                                      | Review the Source, then select **Accept**.                                                                           |
-| **Pending**, Send                       | Invitation created, not yet accepted.                                                                            | Wait for the Destination Site Admin; select **Refresh** to check.                                                    |
-| **Acceptance unconfirmed**, Receive     | This site sent its acceptance but has not verified the Source's reply. The Source may already have committed it. | Select **Retry acceptance**. If it stays unconfirmed, check Operational logs.                                        |
-| **Acceptance unconfirmed**, Send        | As for **Pending**, Send.                                                                                        | Wait for the Destination Site Admin.                                                                                 |
-| **Refused**, Receive                    | The Source refused acceptance. Refused still shows after the invitation expires.                                 | Ask the Source Site Admin for a new invitation.                                                                      |
-| **Invitation expired**                  | The invitation passed its expiry before acceptance.                                                              | Receive: ask the Source for a new invitation. Send: revoke this row and create a new invitation.                     |
-| **Readiness unconfirmed**               | Locally active, but readiness for the current credential has not been confirmed. Not a working Connection.       | Receive: select **Retry readiness**. Send: select **Refresh**. Check the other site's row before repeating anything. |
-| **Accepting** or **Checking readiness** | A request from this page is in progress.                                                                         | Wait for it to finish.                                                                                               |
-| **Ready**                               | Both sides confirmed readiness. Delivery can use this Connection.                                                | None.                                                                                                                |
-| **Revoked**                             | Revoked locally or by the peer. Terminal.                                                                        | Create a new invitation to share again.                                                                              |
+| Status                                                       | Meaning                                                                                                          | Next step                                                                                                            |
+| ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **Pending**, Receive                                         | Imported, not yet accepted.                                                                                      | Review the Source, then select **Accept**.                                                                           |
+| **Pending**, Send                                            | Invitation created, not yet accepted.                                                                            | Wait for the Destination Site Admin; select **Refresh** to check.                                                    |
+| **Acceptance unconfirmed**, Receive                          | This site sent its acceptance but has not verified the Source's reply. The Source may already have committed it. | Select **Retry acceptance**. If it stays unconfirmed, check Operational logs.                                        |
+| **Acceptance unconfirmed**, Send                             | As for **Pending**, Send.                                                                                        | Wait for the Destination Site Admin.                                                                                 |
+| **Refused**, Receive                                         | The Source refused acceptance. Refused still shows after the invitation expires.                                 | Ask the Source Site Admin for a new invitation.                                                                      |
+| **Invitation expired**                                       | The invitation passed its expiry before acceptance.                                                              | Receive: ask the Source for a new invitation. Send: revoke this row and create a new invitation.                     |
+| **Readiness unconfirmed**                                    | Locally active, but readiness for the current credential has not been confirmed. Not a working Connection.       | Receive: select **Retry readiness**. Send: select **Refresh**. Check the other site's row before repeating anything. |
+| **Acceptance exhausted** or **Readiness exhausted**, Receive | This site cannot send the unconfirmed step again.                                                                | Select **Revoke** and request a new invitation from the Source Site Admin.                                           |
+| **Accepting** or **Checking readiness**                      | A request from this page is in progress.                                                                         | Wait for it to finish.                                                                                               |
+| **Ready**                                                    | Both sides confirmed readiness. Delivery can use this Connection.                                                | None.                                                                                                                |
+| **Revoked**                                                  | Revoked locally or by the peer. Terminal.                                                                        | Create a new invitation to share again.                                                                              |
 
 Only a **Ready** Connection delivers Workdown. There is no installation-level
 switch and no fallback to Development loopback when no ready Connection exists.
@@ -51,12 +52,18 @@ endpoints, and they do not contact the other site.
 | `credentialGeneration`   | Present after acceptance. A counter, not a credential.                                                                                                                        |
 | `acceptanceProgress`     | Pending incoming rows only: `unconfirmed` if acceptance was sent but not verified, or `refused` if the Source's refusal was verified. Omitted otherwise.                      |
 | `readiness`              | Active rows only: `confirmed` or `unconfirmed`. Acceptance alone never authorizes delivery.                                                                                   |
+| `handshakeExhausted`     | Incoming rows only; `true` when the unconfirmed step cannot send again. Omitted otherwise.                                                                                    |
 | `revocationNotification` | Revoked rows only; see [below](#revocation).                                                                                                                                  |
 | `withdrawal`             | Revoked incoming rows only; see [Withdrawal](exchange-lifecycle.md#withdrawal).                                                                                               |
 
 Rows are ordered by ascending Connection ID. The Development loopback is never
 listed. Status is this site's local record, not proof of the other site's
 state.
+
+**Open question:** How should the Source surface that readiness was never
+confirmed by the Destination? The Source can show **Ready** after committing
+readiness even if the Destination could not verify the reply and shows
+**Readiness exhausted**. This change only reports what the Destination knows.
 
 ## Invitations
 

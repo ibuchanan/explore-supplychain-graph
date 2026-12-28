@@ -84,7 +84,11 @@ export const handshake = {
   /** Destination: the Source verifiably confirmed readiness at `now`. */
   ready: transition<void>(
     "incoming",
-    ["readiness-unconfirmed", "inconsistent:active-without-readiness"],
+    [
+      "readiness-unconfirmed",
+      "readiness-exhausted",
+      "inconsistent:active-without-readiness",
+    ],
     (payload, _, now) => ({
       ...payload,
       record: {
@@ -124,7 +128,11 @@ export const handshake = {
   /** Source: commit verified readiness; completion is the commit time. */
   commitReadiness: transition<Receipt>(
     "outgoing",
-    ["readiness-unconfirmed", "inconsistent:active-without-readiness"],
+    [
+      "readiness-unconfirmed",
+      "readiness-exhausted",
+      "inconsistent:active-without-readiness",
+    ],
     (payload, receipt) => ({
       ...payload,
       readied: receipt,

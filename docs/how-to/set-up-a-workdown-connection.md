@@ -140,15 +140,15 @@ outcome `unconfirmed`, reason `peer-unconfirmed`. Its `detail` and `peerStatus`
 say why. The [setup events reference][setup-events] lists every stage,
 outcome, reason, and detail:
 
-| `detail`             | `peerStatus` | Meaning and next step                                                                                                                                        |
-| -------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `request-failed`     | none         | No usable reply: a timeout (4 seconds), blocked or redirected request. Retry once; if it repeats, ask the app operator to check egress and Forge logs.       |
-| `unsigned-reply`     | 404          | The other site refused or did not recognize the request, and does not say why. Ask its admin to read their log, below.                                       |
-| `unsigned-reply`     | 503          | The other site hit an error. Ask its operator to check Forge logs.                                                                                           |
-| `unsigned-reply`     | other        | The platform did not reach the app, for example an uninstalled or different app version. Ask the operator.                                                   |
-| `unexpected-reply`   | any          | A signed but unexpected answer. Check that both sites run the same app version.                                                                              |
-| `send-window-closed` | none         | The three sends or ten minutes for this step are used. Retrying will not send; check the other site's row, then create a new invitation if it is not active. |
-| `invitation-expired` | none         | The invitation expired. The Source creates a new one.                                                                                                        |
+| `detail`             | `peerStatus` | Meaning and next step                                                                                                                                         |
+| -------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `request-failed`     | none         | No usable reply: a timeout (4 seconds), blocked or redirected request. Retry once; if it repeats, ask the app operator to check egress and Forge logs.        |
+| `unsigned-reply`     | 404          | The other site refused or did not recognize the request, and does not say why. Ask its admin to read their log, below.                                        |
+| `unsigned-reply`     | 503          | The other site hit an error. Ask its operator to check Forge logs.                                                                                            |
+| `unsigned-reply`     | other        | The platform did not reach the app, for example an uninstalled or different app version. Ask the operator.                                                    |
+| `unexpected-reply`   | any          | A signed but unexpected answer. Check that both sites run the same app version.                                                                               |
+| `send-window-closed` | none         | The three sends or ten minutes for this step are used. Retrying will not send. Revoke the Destination row and ask the Source Site Admin for a new invitation. |
+| `invitation-expired` | none         | The invitation expired. The Source creates a new one.                                                                                                         |
 
 On the other site, look for `accept-peer` or `ready-peer` events with outcome
 `refused` and reason `invitation`. Detail `wrong-state` means the connection is

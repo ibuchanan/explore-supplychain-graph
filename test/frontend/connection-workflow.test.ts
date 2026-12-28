@@ -230,6 +230,17 @@ const examples: Record<DisplayPhase, object> = {
     state: "pending",
     acceptanceProgress: "unconfirmed",
   },
+  acceptanceExhausted: {
+    state: "pending",
+    acceptanceProgress: "unconfirmed",
+    invitationExpired: true,
+    handshakeExhausted: true,
+  },
+  readinessExhausted: {
+    state: "active",
+    readiness: "unconfirmed",
+    handshakeExhausted: true,
+  },
   refused: { state: "pending", acceptanceProgress: "refused" },
   invitationExpired: { state: "pending", invitationExpired: true },
   readinessUnconfirmed: { state: "active", readiness: "unconfirmed" },
