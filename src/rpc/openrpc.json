@@ -2509,6 +2509,10 @@
                 "pattern": "^[A-Za-z0-9._:-]{1,200}$"
               },
               "callPath": { "$ref": "#/components/schemas/AuditCallPath" },
+              "actor": { "$ref": "#/components/schemas/AuditActor" },
+              "networkOrigin": {
+                "$ref": "#/components/schemas/AuditNetworkOrigin"
+              },
               "method": {
                 "type": "string",
                 "enum": [
@@ -2643,6 +2647,10 @@
                 "pattern": "^[A-Za-z0-9._:-]{1,200}$"
               },
               "callPath": { "$ref": "#/components/schemas/AuditCallPath" },
+              "actor": { "$ref": "#/components/schemas/AuditActor" },
+              "networkOrigin": {
+                "$ref": "#/components/schemas/AuditNetworkOrigin"
+              },
               "connectionId": {
                 "type": "string",
                 "maxLength": 36,
@@ -2655,6 +2663,44 @@
             }
           }
         }
+      },
+      "AuditActor": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["kind", "role"],
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "human",
+              "peer-connection",
+              "system",
+              "unauthenticated",
+              "unavailable"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "pattern": "^[A-Za-z0-9._:-]+$"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "site-admin",
+              "project-admin",
+              "peer",
+              "not-established",
+              "not-applicable",
+              "unavailable"
+            ]
+          }
+        }
+      },
+      "AuditNetworkOrigin": {
+        "type": "string",
+        "enum": ["unavailable", "not-applicable"]
       },
       "AuditCallPath": {
         "type": "string",
@@ -2717,6 +2763,10 @@
                 "maxLength": 200
               },
               "callPath": { "$ref": "#/components/schemas/AuditCallPath" },
+              "actor": { "$ref": "#/components/schemas/AuditActor" },
+              "networkOrigin": {
+                "$ref": "#/components/schemas/AuditNetworkOrigin"
+              },
               "target": {
                 "type": "object",
                 "additionalProperties": false,

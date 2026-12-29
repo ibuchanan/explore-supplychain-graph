@@ -78,6 +78,8 @@ it("records resolver attribution rather than caller-supplied execution context",
       event: expect.objectContaining({
         data: expect.objectContaining({
           callPath: "resolver",
+          actor: { kind: "human", id: "admin", role: "site-admin" },
+          networkOrigin: "unavailable",
           installationId: "installation",
           environment: "environment",
         }),

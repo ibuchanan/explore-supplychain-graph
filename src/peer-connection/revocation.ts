@@ -304,7 +304,7 @@ export async function receiveRevocation(
       : reply(409, rejected);
   }
   const { operationId } = metadata;
-  const audit = auditFor("peer");
+  const audit = auditFor("peer", record.connectionId);
   await audit.publish(
     peerAuditEvent("attempt", "connections.revoke", operationId),
   );

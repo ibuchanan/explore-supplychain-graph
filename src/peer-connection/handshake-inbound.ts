@@ -283,7 +283,7 @@ async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
   if (!phase.canCommit()) return refuse();
   const attempt = peerAuditEvent("attempt", "connections.accept", operationId);
   try {
-    await auditFor("peer").publish(attempt);
+    await auditFor("peer", id).publish(attempt);
   } catch (error) {
     connectionSetupLog(stage, "failed", id, "audit");
     throw error;

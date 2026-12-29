@@ -3,7 +3,7 @@ import { kvs } from "@forge/kvs";
 import { err, ok } from "@forge-ahead/errors";
 import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
 import { classifyFailure } from "../exchange/retry";
-import { publishPeerTarget } from "../logging/audit";
+import { humanActor, publishPeerTarget } from "../logging/audit";
 import { logger } from "../logging/logging";
 import {
   connectionPhase,
@@ -104,6 +104,7 @@ export const webhookCommands = {
           direction: "incoming",
         },
         context.callPath,
+        humanActor(context, "site-admin"),
       );
       const configuration = await kvs.getSecret<Configuration>(key(connection));
       return ok({ connection, configured: configuration != null });
@@ -125,6 +126,7 @@ export const webhookCommands = {
           direction: "incoming",
         },
         context.callPath,
+        humanActor(context, "site-admin"),
       );
       if (configuration === null) await kvs.deleteSecret(key(connection));
       else await kvs.setSecret(key(connection), configuration);

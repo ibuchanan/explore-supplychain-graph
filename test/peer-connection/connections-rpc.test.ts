@@ -314,6 +314,8 @@ it("audits successful invitation creation against the new Connection", async () 
       connectionId: result.connectionId,
       direction: "outgoing",
       callPath: "web",
+      actor: { kind: "human", id: "admin", role: "site-admin" },
+      networkOrigin: "unavailable",
     },
   ]);
 });

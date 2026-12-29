@@ -52,10 +52,7 @@ export function bindAction(
       principal: { accountId, authorization: userJiraReader() },
       callPath,
     }),
-    audit: {
-      ...auditFor("action"),
-      accountId: ({ accountId }) => accountId,
-    },
+    audit: auditFor("action"),
     observe: { observers: [logCommandObservation] },
     present,
   });

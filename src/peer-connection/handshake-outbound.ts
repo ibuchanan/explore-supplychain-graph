@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { CommandContext } from "../adapters/jira/jira";
-import { publishConnectionAudit } from "../logging/audit";
+import { humanActor, publishConnectionAudit } from "../logging/audit";
 import { connectionSetupLog, type SetupDetail } from "../logging/logging";
 import { connectionPhase, maxSends, windowMs } from "./connection-phase";
 import {
@@ -119,7 +119,7 @@ const diagnostics = (result: {
 export async function acceptPeer(
   before: Lifecycle,
   destination: Descriptor,
-  callPath?: CommandContext["callPath"],
+  context?: CommandContext,
 ) {
   const record = before.payload.record;
   const source = peerDescriptor(destination, record);
@@ -152,7 +152,7 @@ export async function acceptPeer(
       current,
       source,
       destination,
-      callPath,
+      context,
     ).catch((error: unknown) => {
       connectionSetupLog(stage, "failed", id, "storage");
       throw error;
@@ -177,7 +177,7 @@ async function runOutboundPhase(
   before: Lifecycle,
   source: Descriptor,
   destination: Descriptor,
-  callPath: CommandContext["callPath"],
+  context: CommandContext | undefined,
 ) {
   const { record } = before.payload;
   const id = record.connectionId;
@@ -232,7 +232,7 @@ async function runOutboundPhase(
       operationId: progress.operationId,
       deadline,
     },
-    callPath,
+    context,
   );
 }
 
@@ -276,7 +276,7 @@ async function sendRecordedHandshake(
     operationId: string;
     deadline: number;
   },
-  callPath: CommandContext["callPath"],
+  context: CommandContext | undefined,
 ) {
   const { record } = sending.payload;
   const id = record.connectionId;
@@ -311,7 +311,8 @@ async function sendRecordedHandshake(
         "completed",
         next.payload.record,
         completedAt,
-        callPath,
+        context?.callPath,
+        context ? humanActor(context, "site-admin") : undefined,
       );
     if (phase.cleanup) await phase.cleanup(id);
     return outcome.refused

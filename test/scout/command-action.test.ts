@@ -49,6 +49,8 @@ it("uses the verified caller as audit actor and strips matching page context", a
       event: expect.objectContaining({
         data: expect.objectContaining({
           accountId: "reader",
+          actor: { kind: "human", id: "reader", role: "not-established" },
+          networkOrigin: "unavailable",
           method: "docs.read",
           correlationId: expect.any(String),
           callPath: "action",

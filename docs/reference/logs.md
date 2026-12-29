@@ -85,6 +85,27 @@ Older records and recovered completion records whose original entry point is
 unknown show **Not recorded**. The app does not record infrastructure host
 names, regions, or the actual webtrigger URL.
 
+## Audit actor and network origin
+
+Audit details distinguish a verified Jira human (account ID) from an
+authenticated Peer Connection (Connection ID). A Connection ID is never a
+human account ID. Background jobs currently emit Operational events, not
+Audit events; the audit format reserves a system actor for future use. The role
+reflects evidence from that event, not the actor's current permissions or
+roles checked elsewhere in a handler.
+**Not established** means no named role was established by that record;
+**Not applicable** means no role applies, and **Unavailable** means evidence
+could not be obtained or recovered. **Unauthenticated** denotes a refused
+identity. Legacy records without attribution show **Not recorded**.
+
+The supported Forge entry points do not supply a trusted caller IP to this app.
+Audit reports network origin as **Unavailable** for remote callers and **Not
+applicable** for system work. It does not collect source IPs, trust forwarded
+headers, or add a proxy for attribution. Account and Connection IDs remain in
+installation-local audit storage, readable only by local Site Admins, with the
+existing 90-day retention. Credentials, headers and request bodies are not
+retained.
+
 ## Peer Connection setup events
 
 Event `workdown.connection.setup` traces the Peer Connection wizard and the

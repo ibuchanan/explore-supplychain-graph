@@ -269,7 +269,11 @@ describe("logs.list reader", () => {
       documentId:
         "ari:cloud:jira:22222222-2222-4222-8222-222222222222:issue/42",
     } as const;
-    await publishResourceAudit("document.get", target, "action");
+    await publishResourceAudit("document.get", target, "action", {
+      kind: "human",
+      id: "reader",
+      role: "not-established",
+    });
     await publishResourceAudit("document.get", {
       ...target,
       documentId: "https://example.com/PRIVATE-PATH",
@@ -291,6 +295,8 @@ describe("logs.list reader", () => {
               method: "document.get",
               target,
               callPath: "action",
+              actor: { kind: "human", id: "reader", role: "not-established" },
+              networkOrigin: "unavailable",
               installationId: "install-1",
               environment: "env-1",
             },

@@ -98,6 +98,12 @@ describe("peer handshake", () => {
         connectionId: peer.invitation.connectionId,
         direction: "outgoing",
         callPath: "peer",
+        actor: {
+          kind: "peer-connection",
+          id: peer.invitation.connectionId,
+          role: "peer",
+        },
+        networkOrigin: "unavailable",
       },
     ]);
     expect(await peer.accept()).toMatchObject({

@@ -7,7 +7,11 @@ import {
   type Installation,
   isSameSiteAdmin,
 } from "../adapters/jira/jira";
-import { publishConnectionAudit, publishPeerTarget } from "../logging/audit";
+import {
+  humanActor,
+  publishConnectionAudit,
+  publishPeerTarget,
+} from "../logging/audit";
 import {
   connectionSetupLog,
   logger,
@@ -296,6 +300,7 @@ export const connectionCommands = {
         "connections.revoke",
         revoked.payload.record,
         context.callPath,
+        humanActor(context, "site-admin"),
       );
       return ok(summary(revoked));
     } catch {
@@ -358,7 +363,7 @@ export const connectionCommands = {
         );
         return err("connection-binding-unavailable");
       }
-      const result = await acceptPeer(lifecycle, destination, context.callPath);
+      const result = await acceptPeer(lifecycle, destination, context);
       return result.error ? err(result.error) : ok(summary(result.lifecycle));
     } catch {
       return err("storage-unavailable");
@@ -403,7 +408,12 @@ export const connectionCommands = {
         connectionSetupLog("import", "refused", undefined, "already-recorded");
         return err("invitation-already-recorded");
       }
-      await publishPeerTarget("connections.import", record, context.callPath);
+      await publishPeerTarget(
+        "connections.import",
+        record,
+        context.callPath,
+        humanActor(context, "site-admin"),
+      );
       connectionSetupLog("import", "pending", record.connectionId);
       return ok(summary({ revision: "", payload: { record } }));
     } catch {
@@ -476,6 +486,7 @@ export const connectionCommands = {
         { connectionId: bundle.connectionId, direction: "outgoing" },
         Date.now(),
         context.callPath,
+        humanActor(context, "site-admin"),
       );
       connectionSetupLog("invite", "pending", bundle.connectionId);
       return ok(bundle);

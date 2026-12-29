@@ -44,7 +44,7 @@ vi.mock("@forge/kvs", () => ({
 }));
 
 import { runAsync, runSync } from "../../src/index";
-import { audit } from "../../src/logging/audit";
+import { audit, auditFor } from "../../src/logging/audit";
 import {
   authorization,
   cloudId,
@@ -55,7 +55,17 @@ import {
 
 it("records the web entry point and Forge runtime on an admission audit", async () => {
   vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }));
-  await harness().call("rpc.discover", {});
+  await harness().request({
+    headers: {
+      Authorization: [authorization],
+      "Content-Type": ["application/json"],
+      "X-Forwarded-For": ["192.0.2.42"],
+    },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "rpc.discover" }),
+  });
+  expect(JSON.stringify([...state.records.values()])).not.toContain(
+    "192.0.2.42",
+  );
 
   expect([...state.records.values()]).toContainEqual(
     expect.objectContaining({
@@ -65,6 +75,8 @@ it("records the web entry point and Forge runtime on an admission audit", async 
           source: "urn:workdown:audit",
           data: expect.objectContaining({
             callPath: "web",
+            actor: { kind: "unauthenticated", role: "not-applicable" },
+            networkOrigin: "unavailable",
             installationId: "installation-1",
             environment: "environment-1",
           }),
@@ -131,6 +143,12 @@ it("stores only the Jira-established Subject reference for an authorized export"
             type: "com.workdown.resource.resolved",
             data: expect.objectContaining({
               method: "workdown.export",
+              actor: {
+                kind: "human",
+                id: "verified-human",
+                role: "site-admin",
+              },
+              networkOrigin: "unavailable",
               target: {
                 kind: "subject",
                 subjectId: `ari:cloud:jira:${cloudId}:issue/10042`,
@@ -140,6 +158,20 @@ it("stores only the Jira-established Subject reference for an authorized export"
         }),
       }),
     ]),
+  );
+  expect(stored).toContainEqual(
+    expect.objectContaining({
+      value: expect.objectContaining({
+        event: expect.objectContaining({
+          type: "com.forge-ahead.rpc.authorization",
+          data: expect.objectContaining({
+            method: "workdown.export",
+            actor: { kind: "human", id: "verified-human", role: "site-admin" },
+            networkOrigin: "unavailable",
+          }),
+        }),
+      }),
+    }),
   );
   expect(JSON.stringify(stored)).not.toMatch(
     /PRIVATE-|DEMO-42|source\.example\.com/,
@@ -385,19 +417,11 @@ it("supplies runtime installation/environment identity and only verified human I
   expect(
     audit.identity({ cloudId: "untrusted-site", apiBase: "unused" }),
   ).toEqual({ installationId: "installation-1", environment: "environment-1" });
+  expect(audit.accountId?.({ accountId: "verified-human" })).toBe(
+    "verified-human",
+  );
   expect(
-    audit.accountId?.({
-      accountId: "verified-human",
-      authorization,
-    }),
-  ).toBe("verified-human");
-  expect(
-    audit.accountId?.({
-      accountId: "connection-principal",
-      authorization: async () => {
-        throw new Error("unused");
-      },
-    }),
+    auditFor("peer").accountId?.({ accountId: "connection-principal" }),
   ).toBe("");
 });
 
@@ -480,6 +504,7 @@ it("audits a non-admin request for an admin-only Command as an authorization den
         reason: "denied",
         method: "webhooks.get",
         accountId: "verified-human",
+        actor: { kind: "human", id: "verified-human", role: "not-established" },
       }),
     }),
   ]);

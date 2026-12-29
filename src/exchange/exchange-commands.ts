@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
 import type { CommandContext } from "../adapters/jira/jira";
-import { publishResourceAudit } from "../logging/audit";
+import { humanActor, publishResourceAudit } from "../logging/audit";
 import { backgroundLog } from "../logging/logging";
 import {
   advanceDestination,
@@ -257,6 +257,7 @@ export function createExchangeCommands(deps: Dependencies) {
           documentId: record.document,
         },
         context.callPath,
+        humanActor(context),
       );
       return ok({ record, loopback });
     } catch {
@@ -350,6 +351,7 @@ export function createExchangeCommands(deps: Dependencies) {
           subjectId: document,
         },
         context.callPath,
+        humanActor(context, "project-admin"),
       );
       const delivered = await source.deliver(binding, draft.value, target);
       if ("error" in delivered) return delivered;
@@ -480,6 +482,7 @@ export function createExchangeCommands(deps: Dependencies) {
             subjectId: record.document,
           },
           context.callPath,
+          humanActor(context, "project-admin"),
         );
         return ok({
           ...params,

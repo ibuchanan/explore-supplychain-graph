@@ -81,10 +81,7 @@ defineResolvers(
       principal: { accountId, authorization: userJiraReader() },
       callPath,
     }),
-    audit: {
-      ...auditFor("resolver"),
-      accountId: ({ accountId }) => accountId,
-    },
+    audit: auditFor("resolver"),
     observe: {
       observers: [logCommandObservation],
       refused: ["invitation-rejected", "invitation-already-recorded"],

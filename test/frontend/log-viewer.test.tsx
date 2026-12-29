@@ -256,6 +256,12 @@ describe("LogViewer", () => {
         data: {
           ...identity,
           callPath: "resolver",
+          actor: {
+            kind: "human",
+            id: "verified-reader",
+            role: "not-established",
+          },
+          networkOrigin: "unavailable",
           method: "workdown.export",
           target: {
             kind: "subject",
@@ -298,6 +304,16 @@ describe("LogViewer", () => {
       expect(
         dialog.getByText(
           `Entry point: ${index === 0 ? "resolver" : "Not recorded"}`,
+        ),
+      ).toBeTruthy();
+      expect(
+        dialog.getByText(
+          `Actor: ${index === 0 ? "Human (verified-reader)" : "Not recorded"}`,
+        ),
+      ).toBeTruthy();
+      expect(
+        dialog.getByText(
+          `Network origin: ${index === 0 ? "Unavailable" : "Not recorded"}`,
         ),
       ).toBeTruthy();
       expect(dialog.getByText("Installation: install-1")).toBeTruthy();

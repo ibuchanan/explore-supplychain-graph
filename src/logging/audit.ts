@@ -11,7 +11,12 @@ import { persistEvent, runtimeIdentity } from "./log-events";
 import { withTimeout } from "./with-timeout";
 
 type AuditPort = NonNullable<
-  WebtriggerOptions<CommandContext, unknown, Installation, Principal>["audit"]
+  WebtriggerOptions<
+    CommandContext,
+    unknown,
+    Installation,
+    Pick<Principal, "accountId">
+  >["audit"]
 >;
 type AuditEvent = Parameters<AuditPort["publish"]>[0];
 
@@ -40,16 +45,64 @@ type AuditCallPath = NonNullable<CommandContext["callPath"]> | "peer";
 
 export const audit: AuditPort = auditFor("web");
 
-export function auditFor(callPath: AuditCallPath): AuditPort {
+const siteAdminCommands = new Set(
+  Object.entries(reviewedPolicy)
+    .filter(
+      ([, policy]) =>
+        "authority" in policy && policy.authority.includes("jira:administer"),
+    )
+    .map(([method]) => method),
+);
+
+function humanRole({ data }: AuditEvent, callPath: AuditCallPath) {
+  if (data.reason === "unavailable") return "unavailable";
+  // Attempts and outcomes follow reviewed dispatch authorization.
+  const admitted = ["allowed", "started", "succeeded", "failed"].includes(
+    data.reason,
+  );
+  const requiresSiteAdmin =
+    siteAdminCommands.has(data.method ?? "") ||
+    (data.method === "workdown.export" && callPath === "web");
+  return admitted && requiresSiteAdmin ? "site-admin" : "not-established";
+}
+
+function rpcAttribution(
+  event: AuditEvent,
+  callPath: AuditCallPath,
+  connectionId?: string,
+) {
+  if (callPath === "peer" && connectionId)
+    return attribution(callPath, peerActor(connectionId));
+  const { accountId, reason } = event.data;
+  if (callPath !== "peer" && accountId)
+    return {
+      ...attribution(callPath, {
+        kind: "human",
+        id: accountId,
+        role: humanRole(event, callPath),
+      }),
+      accountId,
+    };
+  return attribution(
+    callPath,
+    ["invalid-credentials", "not-admin"].includes(reason)
+      ? { kind: "unauthenticated", role: "not-applicable" }
+      : undefined,
+  );
+}
+
+const peerActor = (id: string) =>
+  ({ kind: "peer-connection", id, role: "peer" }) as const;
+
+export function auditFor(
+  callPath: AuditCallPath,
+  connectionId?: string,
+): AuditPort {
   return {
     source: "urn:workdown:audit",
     identity: runtimeIdentity,
-    // Only Jira-token admission currently establishes a human web caller.
-    accountId: (principal) =>
-      typeof principal.authorization === "string" &&
-      /^Basic [A-Za-z0-9+/]+={0,2}$/.test(principal.authorization)
-        ? principal.accountId
-        : "",
+    // Human adapters call this only after verifying the Jira identity.
+    accountId: ({ accountId }) => (callPath === "peer" ? "" : accountId),
     timeoutMs: 1000,
     onFailure: () => {},
     async publish(event) {
@@ -69,11 +122,10 @@ export function auditFor(callPath: AuditCallPath): AuditPort {
         data: {
           installationId: event.data.installationId,
           environment: event.data.environment,
-          callPath,
           correlationId: event.data.correlationId,
           reason: event.data.reason,
+          ...rpcAttribution(event, callPath, connectionId),
           ...(event.data.method ? { method: event.data.method } : {}),
-          ...(event.data.accountId ? { accountId: event.data.accountId } : {}),
           target: {
             kind:
               event.type === "com.forge-ahead.rpc.authentication" ||
@@ -119,16 +171,35 @@ type ResourceAudit = Extract<
   { type: "com.workdown.resource.resolved" }
 >["data"];
 
+type Actor = NonNullable<ResourceAudit["actor"]>;
+
+export const humanActor = (
+  { principal }: CommandContext,
+  role: "site-admin" | "project-admin" | "not-established" = "not-established",
+): Actor | undefined =>
+  principal.accountId
+    ? { kind: "human", id: principal.accountId, role }
+    : undefined;
+
+function attribution(callPath?: AuditCallPath, actor?: Actor) {
+  return {
+    ...(callPath ? { callPath } : {}),
+    actor: actor ?? { kind: "unavailable", role: "unavailable" },
+    networkOrigin: actor?.kind === "system" ? "not-applicable" : "unavailable",
+  };
+}
+
 export function publishResourceAudit(
   method: ResourceAudit["method"],
   target: ResourceAudit["target"],
   callPath?: AuditCallPath,
+  actor?: Actor,
 ) {
   return publishDomainAudit(
     "com.workdown.resource.resolved",
     randomUUID(),
     Date.now(),
-    { method, target, ...(callPath ? { callPath } : {}) },
+    { method, target, ...attribution(callPath, actor) },
   );
 }
 
@@ -143,6 +214,7 @@ export function publishPeerTarget(
     direction,
   }: { connectionId: string; direction: "incoming" | "outgoing" },
   callPath?: AuditCallPath,
+  actor?: Actor,
 ) {
   return publishResourceAudit(
     method,
@@ -152,6 +224,7 @@ export function publishPeerTarget(
       connectionId,
     },
     callPath,
+    callPath === "peer" ? peerActor(connectionId) : actor,
   );
 }
 
@@ -160,6 +233,7 @@ export function publishConnectionAudit(
   connection: { connectionId: string; direction: "incoming" | "outgoing" },
   committedAt: number,
   callPath?: AuditCallPath,
+  actor?: Actor,
 ) {
   return publishDomainAudit(
     `com.workdown.connection.${outcome}`,
@@ -168,7 +242,10 @@ export function publishConnectionAudit(
     {
       connectionId: connection.connectionId,
       direction: connection.direction,
-      ...(callPath ? { callPath } : {}),
+      ...attribution(
+        callPath,
+        callPath === "peer" ? peerActor(connection.connectionId) : actor,
+      ),
     },
   );
 }

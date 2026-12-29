@@ -116,6 +116,35 @@ function auditTarget({ data }: LogEvent) {
   return `${labels[target.kind]} (${locations[target.location]})`;
 }
 
+type Actor = NonNullable<
+  Extract<LogEvent, { source: "urn:workdown:audit" }>["data"]["actor"]
+>;
+
+function auditActor(actor: Actor | undefined) {
+  if (!actor) return "Not recorded";
+  const label = {
+    human: "Human",
+    "peer-connection": "Peer Connection",
+    system: "System",
+    unauthenticated: "Unauthenticated",
+    unavailable: "Unavailable",
+  }[actor.kind];
+  return actor.id ? `${label} (${actor.id})` : label;
+}
+
+function auditRole(value?: Actor["role"]) {
+  return value
+    ? {
+        "site-admin": "Site Admin",
+        "project-admin": "Project Admin",
+        peer: "Peer Connection",
+        "not-established": "Not established",
+        "not-applicable": "Not applicable",
+        unavailable: "Unavailable",
+      }[value]
+    : "Not recorded";
+}
+
 function prettyJson(value: unknown) {
   return JSON.stringify(value, null, 2);
 }
@@ -171,6 +200,13 @@ function LogEventDetails({
                   Entry point: {event.data.callPath ?? "Not recorded"}
                 </Text>
                 <Text>Target: {auditTarget(event)}</Text>
+                <Text>Actor: {auditActor(event.data.actor)}</Text>
+                <Text>
+                  Authorization role: {auditRole(event.data.actor?.role)}
+                </Text>
+                <Text>
+                  Network origin: {auditRole(event.data.networkOrigin)}
+                </Text>
               </>
             ) : null}
             <CodeBlock
