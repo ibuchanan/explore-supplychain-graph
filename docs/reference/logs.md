@@ -194,7 +194,7 @@ trace ID.
 | `workdown.scout.denied`                  | A Scout Action was refused before running, with the failed gate number.                                                                                     |
 | `workdown.scout.failed`                  | A Scout Action failed, with the Command, error code, and stage.                                                                                             |
 | `workdown.logs.read-failed`              | A log read returned `-32014`, with the read stage and whether the deadline expired.                                                                         |
-| `workdown.connection.phase-inconsistent` | A stored Connection has a field combination no writer produces. The summary is unchanged.                                                                   |
+| `workdown.connection.phase-inconsistent` | A stored Connection has a field combination no writer produces. Its `phase` is the one its state alone implies.                                             |
 | `workdown.automation.retirement`         | Webhook credential removal after revocation. On `outcome: failed`, call `connections.revoke` again on the Destination with the same Connection ID to retry. |
 | `workdown.bug-sharing`                   | More than 10 Connectors were available; some were not offered.                                                                                              |
 

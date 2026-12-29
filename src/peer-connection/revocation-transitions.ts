@@ -1,5 +1,7 @@
 import {
+  acceptancePhases,
   notificationWindowClosed,
+  readinessPhases,
   withdrawalInProgress,
 } from "./connection-phase";
 import {
@@ -32,10 +34,8 @@ const unrevoked: readonly PhaseKey[] = [
   "invited",
   "invitation-expired",
   "refused",
-  "acceptance-sending",
-  "acceptance-unconfirmed",
-  "readiness-unconfirmed",
-  "readiness-exhausted",
+  ...acceptancePhases,
+  ...readinessPhases,
   "ready",
   "inconsistent:invitation-expiry-invalid",
   "inconsistent:refused-not-pending",

@@ -29,6 +29,8 @@ type OutboundReply = {
 type OutboundPhase = {
   name: "accept" | "ready";
   uncertain: "acceptance-unconfirmed" | "readiness-unconfirmed";
+  /** The phase in which this step has used its sends without a reply. */
+  exhausted: "acceptance-exhausted" | "readiness-exhausted";
   secretName: "bootstrap" | "operational";
   generation: "0" | "1";
   canSend: (record: OutboundRecord, now: number) => boolean;
@@ -44,6 +46,7 @@ const outboundPhases = {
   accept: {
     name: "accept",
     uncertain: "acceptance-unconfirmed",
+    exhausted: "acceptance-exhausted",
     secretName: "bootstrap",
     generation: "0",
     canSend: fresh,
@@ -70,6 +73,7 @@ const outboundPhases = {
   ready: {
     name: "ready",
     uncertain: "readiness-unconfirmed",
+    exhausted: "readiness-exhausted",
     secretName: "operational",
     generation: "1",
     canSend: () => true,
@@ -221,15 +225,14 @@ async function runOutboundPhase(
   });
 }
 
-// A step starts only from a phase its attempt allows, so a refusal ends it. A
-// stored attempt that can no longer send still reaches the send checks, which
-// report why it stays unconfirmed without recording another attempt.
+// A step starts only from a phase its attempt allows, so a refusal ends it. An
+// exhausted step still reaches the send checks, which report why it stays
+// unconfirmed without recording another attempt.
 function startable(phase: OutboundPhase, before: Lifecycle, now: number) {
   if (phase.attempt.allows(before, now)) return true;
   const current = connectionPhase(before, now);
   return (
-    (phase.name === "ready" && current.name === "readiness-exhausted") ||
-    current.name === "acceptance-unconfirmed" ||
+    current.name === phase.exhausted ||
     (current.name === "inconsistent" &&
       current.reason === "acceptance-attempt-without-progress")
   );

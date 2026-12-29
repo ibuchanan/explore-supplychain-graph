@@ -36,11 +36,11 @@ type Inconsistency =
  * - `invited`: the invitation is recorded, unexpired, and not yet accepted.
  * - `invitation-expired`: the invitation expired before any acceptance.
  * - `refused`: the Source verifiably refused this Destination's acceptance.
- * - `acceptance-sending`: an acceptance send is in flight or can still be
+ * - `acceptance-pending`: an acceptance send is in flight or can still be
  *   retried within its send window.
- * - `acceptance-unconfirmed`: the send window, send budget, or invitation ran
- *   out without a verified reply.
- * - `readiness-unconfirmed`: accepted, waiting for readiness confirmation.
+ * - `acceptance-exhausted`: the send window, send budget, or invitation ran
+ *   out without a verified reply, so acceptance cannot be sent again.
+ * - `readiness-pending`: accepted, waiting for readiness confirmation.
  * - `readiness-exhausted`: the Destination cannot send readiness again.
  * - `ready`: both sides confirmed; the operational credential is usable.
  * - `revoked`: revoked locally, with the peer notification as an Admin should
@@ -53,9 +53,9 @@ export type ConnectionPhase =
   | { name: "invited"; invitationExpired: false }
   | { name: "invitation-expired"; invitationExpired: true }
   | { name: "refused"; invitationExpired: boolean }
-  | { name: "acceptance-sending"; invitationExpired: false }
-  | { name: "acceptance-unconfirmed"; invitationExpired: boolean }
-  | { name: "readiness-unconfirmed" }
+  | { name: "acceptance-pending"; invitationExpired: false }
+  | { name: "acceptance-exhausted"; invitationExpired: boolean }
+  | { name: "readiness-pending" }
   | { name: "readiness-exhausted" }
   | { name: "ready" }
   | {
@@ -69,6 +69,23 @@ export type ConnectionPhase =
       invitationExpired: boolean;
       notification?: Notification;
     };
+
+type PhaseName = ConnectionPhase["name"];
+
+/** A handshake step's phases, from its first send until it gives up. */
+export const acceptancePhases = [
+  "acceptance-pending",
+  "acceptance-exhausted",
+] as const satisfies readonly PhaseName[];
+export const readinessPhases = [
+  "readiness-pending",
+  "readiness-exhausted",
+] as const satisfies readonly PhaseName[];
+
+/** Acceptance is committed: the record is active, whether or not ready. */
+export const isAccepted = (phase: PhaseName) =>
+  phase === "ready" ||
+  (readinessPhases as readonly PhaseName[]).includes(phase);
 
 const notificationAt = (payload: Lifecycle["payload"], now: number) => {
   const { revocationNotification } = payload.record;
@@ -154,8 +171,8 @@ function pendingPhase(
       ? { name: "invitation-expired", invitationExpired }
       : { name: "invited", invitationExpired };
   return !invitationExpired && sendWindowOpen(accept, now)
-    ? { name: "acceptance-sending", invitationExpired }
-    : { name: "acceptance-unconfirmed", invitationExpired };
+    ? { name: "acceptance-pending", invitationExpired }
+    : { name: "acceptance-exhausted", invitationExpired };
 }
 
 /**
@@ -189,7 +206,7 @@ export function connectionPhase(
     const { ready } = payload;
     if (record.direction === "incoming" && ready && !sendWindowOpen(ready, now))
       return { name: "readiness-exhausted" };
-    return { name: "readiness-unconfirmed" };
+    return { name: "readiness-pending" };
   }
   return pendingPhase(payload, invitationExpired, now);
 }
@@ -197,11 +214,19 @@ export function connectionPhase(
 export function holdsOutgoingConnectionSlot(lifecycle: Lifecycle, now: number) {
   const { record } = lifecycle.payload;
   if (record.direction !== "outgoing") return false;
-  switch (connectionPhase(lifecycle, now).name) {
+  const phase = connectionPhase(lifecycle, now);
+  switch (phase.name) {
     case "invited":
-    case "readiness-unconfirmed":
+    case "readiness-pending":
+    case "readiness-exhausted":
     case "ready":
       return true;
+    case "invitation-expired":
+    case "refused":
+    case "acceptance-pending":
+    case "acceptance-exhausted":
+    case "revoked":
+      return false;
     case "inconsistent":
       // Preserve the conservative pre-phase count, including invalid active
       // records, without counting an expired or unparseable pending invitation.
@@ -210,7 +235,5 @@ export function holdsOutgoingConnectionSlot(lifecycle: Lifecycle, now: number) {
         (record.state === "pending" &&
           Date.parse(record.invitationExpiresAt) > now)
       );
-    default:
-      return false;
   }
 }

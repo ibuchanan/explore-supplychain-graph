@@ -357,9 +357,20 @@ it("imports only at the intended Destination and refuses a repeat without replac
     expect(
       (await failure(rpcResult("connections.import", { invitation }))).code,
     ).toBe(-32016);
-    const commands = warnings.mock.calls
-      .map(([line]) => JSON.parse(String(line)))
-      .filter(({ msg }) => msg === "workdown.command");
+    const lines = warnings.mock.calls.map(([line]) => JSON.parse(String(line)));
+    const commands = lines.filter(({ msg }) => msg === "workdown.command");
+    const setups = lines.filter(
+      ({ msg }) => msg === "workdown.connection.setup",
+    );
+    // One request, one requestId: the outcome joins the setup refusal.
+    expect(setups).toEqual([
+      expect.objectContaining({
+        stage: "import",
+        outcome: "refused",
+        requestId: commands[0]?.requestId,
+      }),
+    ]);
+    expect(commands[0]?.requestId).toEqual(expect.any(String));
     expect(commands).toEqual([
       expect.objectContaining({
         method: "connections.import",
@@ -385,6 +396,7 @@ it("imports only at the intended Destination and refuses a repeat without replac
     connectionId: invitation.connectionId,
     direction: "incoming",
     state: "pending",
+    phase: "invited",
     peer: {
       cloudId: sourceCloud,
       environmentId: invitation.source.environmentId,
@@ -473,6 +485,7 @@ it("lists expired pending Connections without disclosing endpoints or credential
         connectionId: value.connectionId,
         direction: "incoming",
         state: "pending",
+        phase: "invitation-expired",
         peer: value.peer,
         invitationExpiresAt: value.invitationExpiresAt,
         invitationExpired: true,
@@ -527,9 +540,7 @@ it.each([false, true])(
     });
 
     const expected = {
-      connections: [
-        { ...record, invitationExpired, acceptanceProgress: "refused" },
-      ],
+      connections: [{ ...record, phase: "refused", invitationExpired }],
     };
     expect(await rpc("connections.list", {})).toEqual(expected);
     const { listConnections } = await import(
@@ -588,7 +599,7 @@ it.each(["acceptance", "readiness"] as const)(
       "../../src/frontend/connection-workflow"
     );
     const connection = result.connections[0];
-    expect(connection).toMatchObject({ handshakeExhausted: true });
+    expect(connection).toMatchObject({ phase: `${step}-exhausted` });
     const presentation = presentConnection(connection, false);
     expect(presentation.accept).toBeUndefined();
     expect(presentation.nextStep).toBe("Revoke and request a new invitation.");
@@ -636,40 +647,81 @@ it("reports unknown withdrawal for a legacy revoked Destination Connection", asy
   });
 });
 
-it("lists an inconsistent stored Connection unchanged and logs why", async () => {
-  jiraAdmin();
-  const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
-  // No writer stores an active Connection without readiness.
-  const value = {
-    connectionId: "88888888-8888-4888-8888-888888888888",
-    direction: "outgoing",
-    state: "active",
-    peer: {
-      cloudId: destination.cloudId,
-      environmentId: destination.environmentId,
+const peerSite = {
+  cloudId: "22222222-2222-4222-8222-222222222222",
+  environmentId: "44444444-4444-4444-8444-444444444444",
+};
+const later = "2999-01-01T00:00:00.000Z";
+const earlier = "2026-01-01T00:00:00.000Z";
+// No writer stores these; each reports the phase its stored state implies.
+it.each([
+  {
+    reason: "active-without-readiness",
+    stored: { direction: "outgoing", state: "active", credentialGeneration: 1 },
+    listed: { phase: "readiness-pending" },
+  },
+  {
+    reason: "ready-without-credential",
+    stored: { direction: "incoming", state: "active", readiness: "confirmed" },
+    listed: { phase: "ready" },
+  },
+  {
+    reason: "acceptance-progress-without-attempt",
+    stored: {
+      direction: "incoming",
+      state: "pending",
+      invitationExpiresAt: later,
+      acceptanceProgress: "unconfirmed",
     },
-    invitationExpiresAt: "2026-01-01T00:00:00.000Z",
-    credentialGeneration: 1,
-  };
-  forge.query.mockReturnValue({
-    where: () => ({
-      limit: () => ({
-        getMany: async () => ({
-          results: [{ key: `peer-connection:v1:${value.connectionId}`, value }],
+    listed: { phase: "acceptance-pending", invitationExpired: false },
+  },
+  {
+    reason: "outgoing-acceptance",
+    stored: {
+      direction: "outgoing",
+      state: "pending",
+      acceptanceProgress: "unconfirmed",
+    },
+    omitted: "acceptanceProgress",
+    listed: { phase: "invitation-expired", invitationExpired: true },
+  },
+])(
+  "lists an inconsistent $reason Connection by its stored state and logs why",
+  async ({ reason, stored, listed, omitted }) => {
+    jiraAdmin();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => undefined);
+    const value = {
+      connectionId: "88888888-8888-4888-8888-888888888888",
+      peer: peerSite,
+      invitationExpiresAt: earlier,
+      ...stored,
+    };
+    forge.query.mockReturnValue({
+      where: () => ({
+        limit: () => ({
+          getMany: async () => ({
+            results: [
+              { key: `peer-connection:v1:${value.connectionId}`, value },
+            ],
+          }),
         }),
       }),
-    }),
-  });
-  const result = await rpc("connections.list", {});
-  expect(result.connections).toEqual([value]);
-  expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual(
-    expect.objectContaining({
-      msg: "workdown.connection.phase-inconsistent",
-      connectionId: value.connectionId,
-      reason: "active-without-readiness",
-    }),
-  );
-});
+    });
+    const result = await rpc("connections.list", {});
+    const { [omitted ?? "none"]: _omitted, ...summary } = value as Record<
+      string,
+      unknown
+    >;
+    expect(result.connections).toEqual([{ ...summary, ...listed }]);
+    expect(warn.mock.calls.map(([line]) => JSON.parse(line))).toContainEqual(
+      expect.objectContaining({
+        msg: "workdown.connection.phase-inconsistent",
+        connectionId: value.connectionId,
+        reason,
+      }),
+    );
+  },
+);
 
 it("binds continuations to the installation and original page size", async () => {
   jiraAdmin();

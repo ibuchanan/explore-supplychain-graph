@@ -1,10 +1,7 @@
 import { expect, it, vi } from "vitest";
 import {
-  canAccept,
+  type Connection,
   createConnectionWorkflow,
-  type DisplayPhase,
-  displayPhase,
-  nextStep,
   type PeerCall,
   presentConnection,
 } from "../../src/frontend/connection-workflow";
@@ -18,6 +15,7 @@ const row = {
   peer: site,
   direction: "incoming",
   state: "pending",
+  phase: "invited",
 };
 const success = <T>(result: T) => ({ ok: true as const, result });
 const listResult = (method: string, page: { connections: unknown[] }) =>
@@ -84,7 +82,9 @@ it("requires confirmation and reconciles the list after an uncertain revocation"
       return { ok: false, code: -32603 };
     }
     return listResult(method, {
-      connections: [{ ...row, state: revoked ? "revoked" : "pending" }],
+      connections: [
+        revoked ? { ...row, state: "revoked", phase: "revoked" } : row,
+      ],
     });
   });
   const workflow = createConnectionWorkflow({
@@ -116,7 +116,9 @@ it("retains existing rows and retries the same continuation after a failed page"
       });
     if (++attempts === 1) return { ok: false, code: -32603 };
     return success({
-      connections: [{ ...row, connectionId: "second", state: "revoked" }],
+      connections: [
+        { ...row, connectionId: "second", state: "revoked", phase: "revoked" },
+      ],
     });
   });
   const workflow = createConnectionWorkflow({
@@ -165,114 +167,73 @@ it("names which destination ID is invalid and blocks authorization", async () =>
 
 it.each([
   [
-    { direction: "outgoing", state: "pending" },
+    { direction: "outgoing", state: "pending", phase: "invited" },
     /Waiting for the Destination Site Admin to import and accept/,
   ],
   [
-    { direction: "outgoing", state: "pending", invitationExpired: true },
+    { direction: "outgoing", state: "pending", phase: "invitation-expired" },
     /Revoke this row and create a new invitation/,
   ],
   [
-    { direction: "incoming", state: "pending" },
+    { direction: "incoming", state: "pending", phase: "invited" },
     /Review the Source, then select Accept/,
   ],
   [
-    { direction: "incoming", state: "pending", invitationExpired: true },
+    { direction: "incoming", state: "pending", phase: "invitation-expired" },
     /Ask the Source Site Admin for a new invitation/,
   ],
   [
-    { direction: "outgoing", state: "active", readiness: "unconfirmed" },
+    { direction: "outgoing", state: "active", phase: "readiness-pending" },
     /Refresh/,
   ],
-  [{ direction: "incoming", state: "active", readiness: "confirmed" }, /^$/],
-  [{ direction: "incoming", state: "revoked" }, /^$/],
+  [{ direction: "incoming", state: "active", phase: "ready" }, /^$/],
+  [{ direction: "incoming", state: "revoked", phase: "revoked" }, /^$/],
 ])("tells the admin what happens next for %j", (partial, expected) => {
-  expect(nextStep({ ...row, ...partial } as never)).toMatch(expected);
+  expect(
+    presentConnection({ ...row, ...partial } as never, false).nextStep,
+  ).toMatch(expected);
 });
 
-it.each([
-  [
-    {
-      direction: "incoming",
-      state: "pending",
-      invitationExpired: true,
-      acceptanceProgress: "unconfirmed",
-    },
-    "invitationExpired",
-  ],
-  [{ direction: "incoming", state: "active" }, "readinessUnconfirmed"],
-  [
-    {
-      direction: "incoming",
-      state: "active",
-      readiness: "confirmed",
-      invitationExpired: true,
-    },
-    "ready",
-  ],
-  [
-    { direction: "outgoing", state: "revoked", readiness: "confirmed" },
-    "revoked",
-  ],
-  [
-    { direction: "incoming", state: "revoked", invitationExpired: true },
-    "revoked",
-  ],
-])("decodes %j as the %s display phase", (partial, expected) => {
-  expect(displayPhase({ ...row, ...partial } as never)).toBe(expected);
-});
-
-// One example summary per display phase; the Record type makes a new phase
+// One example summary per reported phase; the Record type makes a new phase
 // fail to compile here until it is given an example.
-const examples: Record<DisplayPhase, object> = {
-  awaitingAcceptance: { state: "pending" },
-  acceptanceUnconfirmed: {
+const examples: Record<Connection["phase"], object> = {
+  invited: { state: "pending" },
+  "acceptance-pending": {
     state: "pending",
     acceptanceProgress: "unconfirmed",
   },
-  acceptanceExhausted: {
+  "acceptance-exhausted": {
     state: "pending",
     acceptanceProgress: "unconfirmed",
     invitationExpired: true,
-    handshakeExhausted: true,
   },
-  readinessExhausted: {
-    state: "active",
-    readiness: "unconfirmed",
-    handshakeExhausted: true,
-  },
-  refused: { state: "pending", acceptanceProgress: "refused" },
-  invitationExpired: { state: "pending", invitationExpired: true },
-  readinessUnconfirmed: { state: "active", readiness: "unconfirmed" },
+  "readiness-exhausted": { state: "active", readiness: "unconfirmed" },
+  refused: { state: "pending" },
+  "invitation-expired": { state: "pending", invitationExpired: true },
+  "readiness-pending": { state: "active", readiness: "unconfirmed" },
   ready: { state: "active", readiness: "confirmed" },
   revoked: { state: "revoked" },
 };
 const everyPhase = Object.entries(examples).flatMap(([phase, partial]) =>
   ["incoming", "outgoing"].map(
     (direction) =>
-      [phase, direction, { ...row, ...partial, direction }] as const,
+      [phase, direction, { ...row, ...partial, phase, direction }] as const,
   ),
 );
 
 it.each([
-  ["awaitingAcceptance", "incoming", "Pending", "Accept"],
-  ["awaitingAcceptance", "outgoing", "Pending", undefined],
+  ["invited", "incoming", "Pending", "Accept"],
+  ["invited", "outgoing", "Pending", undefined],
   [
-    "acceptanceUnconfirmed",
+    "acceptance-pending",
     "incoming",
     "Acceptance unconfirmed",
     "Retry acceptance",
   ],
-  ["acceptanceUnconfirmed", "outgoing", "Acceptance unconfirmed", undefined],
-  ["invitationExpired", "incoming", "Invitation expired", undefined],
-  ["invitationExpired", "outgoing", "Invitation expired", undefined],
-  [
-    "readinessUnconfirmed",
-    "incoming",
-    "Readiness unconfirmed",
-    "Retry readiness",
-  ],
-  ["readinessUnconfirmed", "outgoing", "Readiness unconfirmed", undefined],
+  ["invitation-expired", "incoming", "Invitation expired", undefined],
+  ["invitation-expired", "outgoing", "Invitation expired", undefined],
+  ["readiness-pending", "incoming", "Readiness unconfirmed", "Retry readiness"],
+  ["readiness-pending", "outgoing", "Readiness unconfirmed", undefined],
   ["ready", "incoming", "Ready", undefined],
   ["ready", "outgoing", "Ready", undefined],
   ["revoked", "incoming", "Revoked", undefined],
@@ -295,8 +256,6 @@ it.each(everyPhase)(
   "agrees on status, next step, and accept for %s %s",
   (phase, _direction, connection) => {
     const presented = presentConnection(connection as never, false);
-    expect(displayPhase(connection as never)).toBe(phase);
-    expect(canAccept(connection as never)).toBe(!!presented.accept);
     if (presented.accept)
       expect(presented.nextStep).toMatch(
         new RegExp(`select ${presented.accept}\\b`, "i"),
@@ -314,9 +273,10 @@ it.each(everyPhase)(
 );
 
 it.each([
-  ["awaitingAcceptance", "Accepting"],
-  ["acceptanceUnconfirmed", "Accepting"],
-  ["readinessUnconfirmed", "Checking readiness"],
+  ["invited", "Accepting"],
+  ["acceptance-pending", "Accepting"],
+  ["readiness-pending", "Checking readiness"],
+  ["readiness-exhausted", "Checking readiness"],
 ])("shows %s in flight as %s without a next step", (phase, label) => {
   const connection = everyPhase.find(
     ([p, d]) => p === phase && d === "incoming",

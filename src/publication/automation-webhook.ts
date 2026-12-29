@@ -5,7 +5,10 @@ import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
 import { classifyFailure } from "../exchange/retry";
 import { publishPeerTarget } from "../logging/audit";
 import { logger } from "../logging/logging";
-import { connectionPhase } from "../peer-connection/connection-phase";
+import {
+  connectionPhase,
+  isAccepted,
+} from "../peer-connection/connection-phase";
 import {
   type Lifecycle,
   readLifecycle,
@@ -48,14 +51,9 @@ const eligible = async (connection: string) => {
     lifecycle.payload.record.direction !== "incoming"
   )
     return false;
-  const { name } = connectionPhase(lifecycle, Date.now());
   // The Destination can prepare the webhook after acceptance, even while
   // the Source's readiness confirmation is still pending.
-  return (
-    name === "readiness-unconfirmed" ||
-    name === "readiness-exhausted" ||
-    name === "ready"
-  );
+  return isAccepted(connectionPhase(lifecycle, Date.now()).name);
 };
 
 export async function notifyAutomation({

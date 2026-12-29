@@ -145,27 +145,27 @@ describe("connectionPhase", () => {
     [
       "acceptance being sent",
       stored(sending, attempt(now - 599_999)),
-      { name: "acceptance-sending", invitationExpired: false },
+      { name: "acceptance-pending", invitationExpired: false },
     ],
     [
       "acceptance unconfirmed once the send window closes",
       stored(sending, attempt(now - 600_000)),
-      { name: "acceptance-unconfirmed", invitationExpired: false },
+      { name: "acceptance-exhausted", invitationExpired: false },
     ],
     [
       "acceptance unconfirmed after three sends",
       stored(sending, attempt(now - 1000, 3)),
-      { name: "acceptance-unconfirmed", invitationExpired: false },
+      { name: "acceptance-exhausted", invitationExpired: false },
     ],
     [
       "acceptance unconfirmed once the invitation expires",
       stored({ ...sending, invitationExpiresAt: earlier }, attempt(now - 1000)),
-      { name: "acceptance-unconfirmed", invitationExpired: true },
+      { name: "acceptance-exhausted", invitationExpired: true },
     ],
     [
       "Destination accepted with readiness unconfirmed",
       stored(active("unconfirmed"), attempt(now - 1000)),
-      { name: "readiness-unconfirmed" },
+      { name: "readiness-pending" },
     ],
     [
       "Destination readiness exhausted after its send window closes",
@@ -180,7 +180,7 @@ describe("connectionPhase", () => {
     [
       "Source accepted with readiness unconfirmed",
       stored({ ...active("unconfirmed"), direction: "outgoing" }, receipts(1)),
-      { name: "readiness-unconfirmed" },
+      { name: "readiness-pending" },
     ],
     [
       "Destination ready after the invitation expires",

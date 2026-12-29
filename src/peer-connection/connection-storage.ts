@@ -7,11 +7,7 @@ import {
 } from "./connection-phase";
 
 type Summary = Commands["connections.import"]["result"];
-export type ConnectionRecord = Omit<
-  Summary,
-  "invitationExpired" | "acceptanceProgress" | "handshakeExhausted"
-> & {
-  acceptanceProgress?: "unconfirmed";
+export type ConnectionRecord = Omit<Summary, "invitationExpired" | "phase"> & {
   peerEndpoint?: string;
   withdrawalTracked?: boolean;
 };

@@ -128,40 +128,6 @@ function eligibility(state: State) {
   };
 }
 
-/** Where a Peer Connection stands from the admin's point of view. */
-export type DisplayPhase =
-  | "awaitingAcceptance"
-  | "acceptanceUnconfirmed"
-  | "acceptanceExhausted"
-  | "readinessExhausted"
-  | "refused"
-  | "invitationExpired"
-  | "readinessUnconfirmed"
-  | "ready"
-  | "revoked";
-
-/** The one place the connection summary fields are decoded for display. */
-export function displayPhase(connection: Connection): DisplayPhase {
-  const {
-    state,
-    readiness,
-    invitationExpired,
-    acceptanceProgress,
-    handshakeExhausted,
-  } = connection;
-  if (state === "revoked") return "revoked";
-  if (state === "active") {
-    if (readiness === "confirmed") return "ready";
-    return handshakeExhausted ? "readinessExhausted" : "readinessUnconfirmed";
-  }
-  if (acceptanceProgress === "refused") return "refused";
-  if (handshakeExhausted) return "acceptanceExhausted";
-  if (invitationExpired) return "invitationExpired";
-  return acceptanceProgress === "unconfirmed"
-    ? "acceptanceUnconfirmed"
-    : "awaitingAcceptance";
-}
-
 type Presentation = {
   label: string;
   appearance: "success" | "neutral" | "warning";
@@ -172,10 +138,10 @@ type Presentation = {
 };
 
 const presentations: Record<
-  DisplayPhase,
+  Connection["phase"],
   (direction: Connection["direction"]) => Presentation
 > = {
-  awaitingAcceptance: (direction) =>
+  invited: (direction) =>
     direction === "incoming"
       ? {
           label: "Pending",
@@ -190,27 +156,20 @@ const presentations: Record<
           nextStep:
             "Waiting for the Destination Site Admin to import and accept the invitation you gave them. Select Refresh to check.",
         },
-  acceptanceUnconfirmed: (direction) =>
-    direction === "incoming"
-      ? {
-          label: "Acceptance unconfirmed",
-          appearance: "warning",
-          nextStep:
-            "Select Retry acceptance. If it stays unconfirmed, check Operational logs.",
-          accept: "Retry acceptance",
-        }
-      : {
-          label: "Acceptance unconfirmed",
-          appearance: "warning",
-          nextStep:
-            "Waiting for the Destination Site Admin to import and accept the invitation you gave them. Select Refresh to check.",
-        },
+  // Only the Destination sends acceptance, so only incoming rows reach it.
+  "acceptance-pending": () => ({
+    label: "Acceptance unconfirmed",
+    appearance: "warning",
+    nextStep:
+      "Select Retry acceptance. If it stays unconfirmed, check Operational logs.",
+    accept: "Retry acceptance",
+  }),
   refused: () => ({
     label: "Refused",
     appearance: "warning",
     nextStep: "Ask the Source Site Admin for a new invitation.",
   }),
-  invitationExpired: (direction) => ({
+  "invitation-expired": (direction) => ({
     label: "Invitation expired",
     appearance: "warning",
     nextStep:
@@ -218,7 +177,7 @@ const presentations: Record<
         ? "The invitation expired. Ask the Source Site Admin for a new invitation."
         : "The invitation expired. Revoke this row and create a new invitation.",
   }),
-  readinessUnconfirmed: (direction) =>
+  "readiness-pending": (direction) =>
     direction === "incoming"
       ? {
           label: "Readiness unconfirmed",
@@ -233,12 +192,12 @@ const presentations: Record<
           nextStep:
             "Select Refresh to check readiness. If it stays unconfirmed, check Operational logs.",
         },
-  acceptanceExhausted: () => ({
+  "acceptance-exhausted": () => ({
     label: "Acceptance exhausted",
     appearance: "warning",
     nextStep: "Revoke and request a new invitation.",
   }),
-  readinessExhausted: () => ({
+  "readiness-exhausted": () => ({
     label: "Readiness exhausted",
     appearance: "warning",
     nextStep: "Revoke and request a new invitation.",
@@ -249,17 +208,18 @@ const presentations: Record<
 
 /**
  * The status label, next step, and accept action for a row, all from its
- * display phase. While its acceptance is in flight the row shows only progress.
+ * reported phase. While its acceptance is in flight the row shows only
+ * progress.
  */
 export function presentConnection(
   connection: Connection,
   accepting: boolean,
 ): Presentation {
-  const phase = displayPhase(connection);
+  const { phase } = connection;
   if (accepting)
     return {
       label:
-        phase === "readinessUnconfirmed" || phase === "readinessExhausted"
+        phase === "readiness-pending" || phase === "readiness-exhausted"
           ? "Checking readiness"
           : "Accepting",
       appearance: "warning",
@@ -268,12 +228,8 @@ export function presentConnection(
   return presentations[phase](connection.direction);
 }
 
-export function canAccept(connection: Connection) {
+function canAccept(connection: Connection) {
   return !!presentConnection(connection, false).accept;
-}
-
-export function nextStep(connection: Connection) {
-  return presentConnection(connection, false).nextStep;
 }
 
 export function createConnectionWorkflow({ call }: { call: PeerCall }) {

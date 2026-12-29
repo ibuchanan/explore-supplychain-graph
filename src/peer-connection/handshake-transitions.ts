@@ -1,3 +1,4 @@
+import { acceptancePhases, readinessPhases } from "./connection-phase";
 import { type Payload, transition } from "./lifecycle-transition";
 import type { Descriptor } from "./peer-wire";
 
@@ -28,7 +29,7 @@ export const handshake = {
     "incoming",
     [
       "invited",
-      "acceptance-sending",
+      "acceptance-pending",
       "inconsistent:acceptance-attempt-without-progress",
     ],
     (payload, attempt) => ({
@@ -43,7 +44,7 @@ export const handshake = {
    */
   recordReadyAttempt: transition<Attempt>(
     "incoming",
-    ["readiness-unconfirmed", "inconsistent:active-without-readiness"],
+    ["readiness-pending", "inconsistent:active-without-readiness"],
     (payload, attempt) => ({
       ...payload,
       ready: recordSend(payload.ready, attempt),
@@ -53,41 +54,29 @@ export const handshake = {
    * Destination: the Source verifiably accepted the recorded send. A reply to
    * the last send arrives after the budget closes, so that phase settles too.
    */
-  accept: transition<void>(
-    "incoming",
-    ["acceptance-sending", "acceptance-unconfirmed"],
-    (payload) => ({
-      ...payload,
-      record: {
-        ...settled(payload.record),
-        state: "active",
-        credentialGeneration: 1,
-        readiness: "unconfirmed",
-      },
-    }),
-  ),
+  accept: transition<void>("incoming", acceptancePhases, (payload) => ({
+    ...payload,
+    record: {
+      ...settled(payload.record),
+      state: "active",
+      credentialGeneration: 1,
+      readiness: "unconfirmed",
+    },
+  })),
   /**
    * Destination: the Source verifiably refused the recorded send. The record
    * stays pending and reads as `refused`; the stored flag is unchanged so
    * records written before ticket 015 read the same way.
    */
-  refuse: transition<void>(
-    "incoming",
-    ["acceptance-sending", "acceptance-unconfirmed"],
-    (payload) => ({
-      ...payload,
-      record: settled(payload.record),
-      refused: true,
-    }),
-  ),
+  refuse: transition<void>("incoming", acceptancePhases, (payload) => ({
+    ...payload,
+    record: settled(payload.record),
+    refused: true,
+  })),
   /** Destination: the Source verifiably confirmed readiness at `now`. */
   ready: transition<void>(
     "incoming",
-    [
-      "readiness-unconfirmed",
-      "readiness-exhausted",
-      "inconsistent:active-without-readiness",
-    ],
+    [...readinessPhases, "inconsistent:active-without-readiness"],
     (payload, _, now) => ({
       ...payload,
       record: {
@@ -122,11 +111,7 @@ export const handshake = {
   /** Source: commit verified readiness; completion is the commit time. */
   commitReadiness: transition<Receipt>(
     "outgoing",
-    [
-      "readiness-unconfirmed",
-      "readiness-exhausted",
-      "inconsistent:active-without-readiness",
-    ],
+    [...readinessPhases, "inconsistent:active-without-readiness"],
     (payload, receipt) => ({
       ...payload,
       readied: receipt,

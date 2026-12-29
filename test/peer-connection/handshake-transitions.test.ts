@@ -48,17 +48,17 @@ const phases = {
   "invited (Destination)": lifecycle({}),
   "invited (Source)": lifecycle({ direction: "outgoing" }),
   "invitation-expired": lifecycle({ invitationExpiresAt: earlier }),
-  "acceptance-sending": lifecycle(
+  "acceptance-pending": lifecycle(
     { acceptanceProgress: "unconfirmed" },
     sent(1),
   ),
-  "acceptance-unconfirmed": lifecycle(
+  "acceptance-exhausted": lifecycle(
     { acceptanceProgress: "unconfirmed" },
     sent(3),
   ),
   refused: lifecycle({}, { ...sent(1), refused: true }),
-  "readiness-unconfirmed (Destination)": lifecycle(active("unconfirmed")),
-  "readiness-unconfirmed (Source)": lifecycle(
+  "readiness-pending (Destination)": lifecycle(active("unconfirmed")),
+  "readiness-pending (Source)": lifecycle(
     { direction: "outgoing", ...active("unconfirmed") },
     { accepted: receipt },
   ),
@@ -86,11 +86,11 @@ const phaseKeys: { [phase in Phase]: string } = {
   "invited (Destination)": "invited",
   "invited (Source)": "invited",
   "invitation-expired": "invitation-expired",
-  "acceptance-sending": "acceptance-sending",
-  "acceptance-unconfirmed": "acceptance-unconfirmed",
+  "acceptance-pending": "acceptance-pending",
+  "acceptance-exhausted": "acceptance-exhausted",
   refused: "refused",
-  "readiness-unconfirmed (Destination)": "readiness-unconfirmed",
-  "readiness-unconfirmed (Source)": "readiness-unconfirmed",
+  "readiness-pending (Destination)": "readiness-pending",
+  "readiness-pending (Source)": "readiness-pending",
   "ready (Destination)": "ready",
   "ready (Source)": "ready",
   revoked: "revoked",
@@ -113,30 +113,30 @@ const allowed: {
     input: { operationId: id, startedAt: now, digest: "d" } as never,
     from: [
       "invited (Destination)",
-      "acceptance-sending",
+      "acceptance-pending",
       "acceptance attempt without progress",
     ],
   },
   recordReadyAttempt: {
     input: { operationId: id, startedAt: now, digest: "r" } as never,
     from: [
-      "readiness-unconfirmed (Destination)",
+      "readiness-pending (Destination)",
       "active without readiness (Destination)",
     ],
   },
   // A verified reply settles the recorded send, even one made at the limit.
   accept: {
     input: undefined as never,
-    from: ["acceptance-sending", "acceptance-unconfirmed"],
+    from: ["acceptance-pending", "acceptance-exhausted"],
   },
   refuse: {
     input: undefined as never,
-    from: ["acceptance-sending", "acceptance-unconfirmed"],
+    from: ["acceptance-pending", "acceptance-exhausted"],
   },
   ready: {
     input: undefined as never,
     from: [
-      "readiness-unconfirmed (Destination)",
+      "readiness-pending (Destination)",
       "active without readiness (Destination)",
     ],
   },
@@ -146,10 +146,7 @@ const allowed: {
   },
   commitReadiness: {
     input: receipt as never,
-    from: [
-      "readiness-unconfirmed (Source)",
-      "active without readiness (Source)",
-    ],
+    from: ["readiness-pending (Source)", "active without readiness (Source)"],
   },
 };
 
@@ -180,7 +177,7 @@ describe.each(Object.entries(allowed))(
 describe("handshake.recordAcceptAttempt", () => {
   it("counts a resend under the attempt's original operation", () => {
     const result = handshake.recordAcceptAttempt(
-      phases["acceptance-sending"],
+      phases["acceptance-pending"],
       now,
       { operationId: "other", startedAt: now, digest: "d" },
     );
@@ -220,7 +217,7 @@ describe("handshake.recordAcceptAttempt", () => {
 
 describe("handshake.recordReadyAttempt", () => {
   it("records a readiness send and leaves the record unchanged", () => {
-    const start = phases["readiness-unconfirmed (Destination)"];
+    const start = phases["readiness-pending (Destination)"];
     const result = handshake.recordReadyAttempt(start, now, {
       operationId: id,
       startedAt: now,
@@ -237,7 +234,7 @@ describe("handshake.recordReadyAttempt", () => {
 
 describe("handshake.accept", () => {
   it("activates the Connection and keeps the settled attempt", () => {
-    const result = handshake.accept(phases["acceptance-unconfirmed"], now);
+    const result = handshake.accept(phases["acceptance-exhausted"], now);
     expect(result).toEqual({
       payload: {
         record: {
@@ -257,7 +254,7 @@ describe("handshake.accept", () => {
 
 describe("handshake.refuse", () => {
   it("leaves the Connection pending and reads as refused", () => {
-    const result = handshake.refuse(phases["acceptance-sending"], now);
+    const result = handshake.refuse(phases["acceptance-pending"], now);
     expect(result).toEqual({
       payload: {
         record: {
@@ -339,7 +336,7 @@ describe("handshake.commitReadiness", () => {
   it("confirms readiness at the time the Source committed it", () => {
     const readied = { operationId: id, digest: "r", committedAt: now - 5 };
     const result = handshake.commitReadiness(
-      phases["readiness-unconfirmed (Source)"],
+      phases["readiness-pending (Source)"],
       now,
       readied,
     );

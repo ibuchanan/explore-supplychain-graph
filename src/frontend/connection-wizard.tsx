@@ -19,7 +19,6 @@ import { callPeer, openScoutForInvitationFailure } from "./bridge";
 import {
   type Connection,
   createConnectionWorkflow,
-  displayPhase,
   presentConnection,
 } from "./connection-workflow";
 
@@ -513,8 +512,7 @@ function ConnectionDetails({
   onClose: () => void;
 }) {
   const pending = details.state === "pending";
-  const phase = displayPhase(details);
-  const incomplete = phase !== "ready" && phase !== "revoked";
+  const incomplete = details.phase !== "ready" && details.phase !== "revoked";
   return (
     <SectionMessage title="Peer Connection details">
       <Stack space="space.050">

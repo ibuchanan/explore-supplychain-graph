@@ -164,22 +164,26 @@ function inspectPhase(lifecycle: Lifecycle): ConnectionPhase {
   return phase;
 }
 
-function handshakeSummary(record: ConnectionRecord, phase: ConnectionPhase) {
-  const { state, direction } = record;
-  const exhausted =
-    phase.name === "acceptance-unconfirmed" ||
-    phase.name === "readiness-exhausted"
-      ? { handshakeExhausted: true as const }
-      : {};
-  if (state !== "pending") return exhausted;
-  const acceptanceProgress =
-    phase.name === "refused" ? ("refused" as const) : record.acceptanceProgress;
-  return {
-    ...exhausted,
-    invitationExpired: "invitationExpired" in phase && phase.invitationExpired,
-    ...(direction === "incoming" &&
-      acceptanceProgress && { acceptanceProgress }),
-  };
+type ReportedPhase = Commands["connections.import"]["result"]["phase"];
+
+// An inconsistent record reports what its stored state alone implies, as the
+// summary fields did before the phase was reported.
+function reportedPhase(
+  { state, direction, readiness, acceptanceProgress }: ConnectionRecord,
+  phase: ConnectionPhase,
+): ReportedPhase {
+  if (phase.name !== "inconsistent") return phase.name;
+  switch (state) {
+    case "revoked":
+      return "revoked";
+    case "active":
+      return readiness === "confirmed" ? "ready" : "readiness-pending";
+    case "pending":
+      if (phase.invitationExpired) return "invitation-expired";
+      return direction === "incoming" && acceptanceProgress
+        ? "acceptance-pending"
+        : "invited";
+  }
 }
 
 function summary(
@@ -196,11 +200,14 @@ function summary(
     peer,
     invitationExpiresAt,
     credentialGeneration,
+    acceptanceProgress,
+    readiness,
   } = record;
   return {
     connectionId,
     direction,
     state,
+    phase: reportedPhase(record, phase),
     invitationExpiresAt,
     peer: {
       cloudId: peer.cloudId,
@@ -209,11 +216,17 @@ function summary(
         ? {}
         : { installationId: peer.installationId }),
     },
-    ...handshakeSummary(record, phase),
-    ...(credentialGeneration === undefined ? {} : { credentialGeneration }),
-    ...(state === "active" && record.readiness
-      ? { readiness: record.readiness }
+    ...(state === "pending"
+      ? {
+          invitationExpired:
+            "invitationExpired" in phase && phase.invitationExpired,
+        }
       : {}),
+    ...(credentialGeneration === undefined ? {} : { credentialGeneration }),
+    ...(state === "pending" && direction === "incoming" && acceptanceProgress
+      ? { acceptanceProgress }
+      : {}),
+    ...(state === "active" && readiness ? { readiness } : {}),
     ...(state === "revoked" && direction === "incoming"
       ? {
           withdrawal: record.withdrawal ?? {
