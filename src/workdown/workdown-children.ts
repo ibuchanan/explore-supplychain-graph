@@ -4,18 +4,18 @@ import {
   readSourceJiraResult,
 } from "../adapters/jira/jira";
 
+import type { Frontmatter } from "../generated/frontmatter";
+import {
+  hasDisplayName,
+  isJiraId,
+  toWorkStatus,
+  workStatusLines,
+} from "./workdown-fields";
+
 export const escapeMarkdown = (text: string) =>
   text.replace(/&/g, "&amp;").replace(/[\\`*_{}[\]<>()#+!|~>-]/g, "\\$&");
 
-export type Child = {
-  source_id: string;
-  title: string;
-  resource: string;
-  work_type: string;
-  key?: string;
-  work_status?: { name: string; category?: string };
-  resolution?: string;
-};
+export type Child = NonNullable<Frontmatter["children"]>[number];
 
 export function childrenTable(children: Child[]): string {
   if (!children.length) return "";
@@ -72,14 +72,12 @@ function readPage(value: unknown, seen: ReadonlySet<string>): Page | undefined {
   return { kind: "continuing", rows: page.issues, next };
 }
 
-const isNumericId = (value: unknown) =>
-  typeof value === "string" && /^\d+$/.test(value);
 const isSingleLine = (value: unknown): value is string =>
   typeof value === "string" && !/[\r\n]/.test(value);
 const isNonblankLine = (value: unknown) =>
   isSingleLine(value) && !!value.trim();
-const hasDisplayName = (value: { name: unknown } | null | undefined) =>
-  value === null || (typeof value === "object" && isSingleLine(value.name));
+const isNullableSingleLineName = (value: unknown) =>
+  value === null || (hasDisplayName(value) && isSingleLine(value.name));
 
 function hasChildFields(fields: Issue["fields"], parentId: string): boolean {
   if (fields.parent?.id !== parentId || fields.project?.simplified !== false)
@@ -96,7 +94,7 @@ function classifyChild(value: unknown, parentId: string): ChildRow {
   const issue = value as Issue | null;
   const fields = issue?.fields;
   const security = fields?.security;
-  if (security && typeof security === "object" && isNumericId(security.id))
+  if (security && typeof security === "object" && isJiraId(security.id))
     return { kind: "secured" };
   if (
     !issue ||
@@ -105,11 +103,11 @@ function classifyChild(value: unknown, parentId: string): ChildRow {
     security !== null
   )
     return { kind: "invalid" };
-  if (!hasChildFields(fields, parentId) || !isNumericId(issue.id))
+  if (!hasChildFields(fields, parentId) || !isJiraId(issue.id))
     return { kind: "invalid" };
   if (![fields.issuetype.name, issue.key, fields.summary].every(isNonblankLine))
     return { kind: "invalid" };
-  if (![fields.status, fields.resolution].every(hasDisplayName))
+  if (![fields.status, fields.resolution].every(isNullableSingleLineName))
     return { kind: "invalid" };
   const category = fields.status?.statusCategory;
   if (category != null && !isNonblankLine(category.key)) {
@@ -118,26 +116,16 @@ function classifyChild(value: unknown, parentId: string): ChildRow {
   return { kind: "eligible", issue };
 }
 
-const statusCategories: Record<string, string> = {
-  new: "todo",
-  indeterminate: "in_progress",
-  done: "done",
-};
-
 function toChild(issue: Issue, cloudId: string, origin: string): Child {
   const { summary, issuetype, status, resolution } = issue.fields;
-  const category = statusCategories[status?.statusCategory?.key ?? ""];
+  const workStatus = toWorkStatus(status);
   return {
     source_id: `ari:cloud:jira:${cloudId}:issue/${issue.id}`,
     title: summary,
     resource: `${origin}/browse/${encodeURIComponent(issue.key)}`,
     work_type: issuetype.name,
     key: issue.key,
-    ...(status?.name.trim()
-      ? {
-          work_status: { name: status.name, ...(category ? { category } : {}) },
-        }
-      : {}),
+    ...(workStatus ? { work_status: workStatus } : {}),
     ...(resolution?.name.trim() ? { resolution: resolution.name } : {}),
   };
 }
@@ -216,15 +204,7 @@ export function childLines(child: Child): string[] {
     `    resource: ${JSON.stringify(child.resource)}`,
     `    work_type: ${JSON.stringify(child.work_type)}`,
     ...(child.key ? [`    key: ${JSON.stringify(child.key)}`] : []),
-    ...(child.work_status
-      ? [
-          "    work_status:",
-          `      name: ${JSON.stringify(child.work_status.name)}`,
-          ...(child.work_status.category
-            ? [`      category: ${JSON.stringify(child.work_status.category)}`]
-            : []),
-        ]
-      : []),
+    ...workStatusLines(child.work_status, "    "),
     ...(child.resolution
       ? [`    resolution: ${JSON.stringify(child.resolution)}`]
       : []),

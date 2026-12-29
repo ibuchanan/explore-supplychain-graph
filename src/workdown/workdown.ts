@@ -17,6 +17,12 @@ import {
   readChildren,
 } from "./workdown-children";
 import { descriptionText } from "./workdown-description";
+import {
+  hasDisplayName,
+  isJiraId,
+  toWorkStatus,
+  workStatusLines,
+} from "./workdown-fields";
 
 const quote = JSON.stringify;
 
@@ -51,11 +57,6 @@ const calendarDay = /^\d{4}-\d{2}-\d{2}$/;
 
 const isNonblank = (value: unknown) =>
   typeof value === "string" && !!value.trim();
-const hasDisplayName = (value: unknown) =>
-  value !== null &&
-  typeof value === "object" &&
-  "name" in value &&
-  typeof value.name === "string";
 const isLabelList = (value: unknown) =>
   Array.isArray(value) && value.every(isNonblank);
 
@@ -102,17 +103,7 @@ type ScalarFields = Pick<Epic["fields"], ScalarField>;
 type ScalarField = "status" | "priority" | "resolution" | "labels" | "created";
 
 function scalarFields(fields: ScalarFields): string[] {
-  const result: string[] = [];
-  if (fields.status?.name.trim()) {
-    result.push("work_status:", `  name: ${quote(fields.status.name)}`);
-    const category = (
-      { new: "todo", indeterminate: "in_progress", done: "done" } as Record<
-        string,
-        string
-      >
-    )[fields.status.statusCategory?.key ?? ""];
-    if (category) result.push(`  category: ${quote(category)}`);
-  }
+  const result = workStatusLines(toWorkStatus(fields.status));
   for (const key of ["resolution", "priority"] as const) {
     if (fields[key]?.name.trim())
       result.push(`${key}: ${quote(fields[key].name)}`);
@@ -189,8 +180,7 @@ function hasSecurityId(security: unknown): boolean {
     !!security &&
     typeof security === "object" &&
     "id" in security &&
-    typeof security.id === "string" &&
-    /^\d+$/.test(security.id)
+    isJiraId(security.id)
   );
 }
 
@@ -251,10 +241,6 @@ function standaloneTypeFailure(
   if (type.hierarchyLevel !== 0 || type.subtask)
     return err("profile-mismatch" as const);
   return undefined;
-}
-
-function isJiraId(value: unknown): value is string {
-  return typeof value === "string" && /^\d+$/.test(value);
 }
 
 function checkStandalone(fields: Epic["fields"], expectedName: StandaloneType) {

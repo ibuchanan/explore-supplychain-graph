@@ -183,6 +183,39 @@ describe("workdown.export", () => {
       }),
     );
   });
+  it.each([
+    ["new", '\n  category: "todo"', '\n      category: "todo"'],
+    [
+      "indeterminate",
+      '\n  category: "in_progress"',
+      '\n      category: "in_progress"',
+    ],
+    ["done", '\n  category: "done"', '\n      category: "done"'],
+    ["custom", "", ""],
+  ])(
+    "renders %s status canonically on the Epic and its child",
+    async (key, epicCategory, childCategory) => {
+      const status = { name: 'Ready "now"', statusCategory: { key } };
+      const workdown = await call({
+        issue: { ...epic, fields: { ...epic.fields, status } },
+        route: (url) =>
+          url.pathname.endsWith("/search/jql")
+            ? Response.json({
+                isLast: true,
+                issues: [{ ...child, fields: { ...child.fields, status } }],
+              })
+            : undefined,
+      });
+      expect(workdown).toContain(
+        `\nwork_status:\n  name: "Ready \\"now\\""${epicCategory}\nupdated_at:`,
+      );
+      expect(workdown).toContain(
+        `\n    work_status:\n      name: "Ready \\"now\\""${childCategory}\n---\n`,
+      );
+      expect(validateWorkdown(workdown)).toBe(true);
+    },
+  );
+
   it("reads every page as the caller and sorts completed children by lexical native ID", async () => {
     const first = {
       ...child,
