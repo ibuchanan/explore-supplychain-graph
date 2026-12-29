@@ -1,3 +1,4 @@
+import { getLogContext } from "@forge-ahead/logging";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Principal } from "../../src/adapters/jira/jira";
 import type { Commands } from "../../src/rpc/generated/contract";
@@ -219,27 +220,27 @@ describe("logs.list reader", () => {
     );
   });
 
-  it("shows a web Command completion with the same correlation as its audit", async () => {
+  it("shows a web Command completion under its request's correlation", async () => {
     vi.useFakeTimers();
     const now = new Date("2026-11-22T10:00:00.000Z");
     vi.setSystemTime(now);
+    const requestIds: unknown[] = [];
+    const stubbed = globalThis.fetch;
+    vi.stubGlobal("fetch", (...args: Parameters<typeof fetch>) => {
+      requestIds.push(getLogContext()["requestId"]);
+      return stubbed(...args);
+    });
     const rpc = harness();
-    const list = async (kind: "audit" | "operational") =>
+    const list = async () =>
       (await success(
-        rpc.call("logs.list", { kind }),
+        rpc.call("logs.list", { kind: "operational" }),
       )) as Commands["logs.list"]["result"];
-    await list("operational");
+    await list();
+    const [requestId] = requestIds;
+    expect(requestId).toEqual(expect.any(String));
     vi.setSystemTime(now.getTime() + 1000);
 
-    const [operational, audit] = await Promise.all([
-      list("operational"),
-      list("audit"),
-    ]);
-    const outcome = audit.events.find(
-      (event) => event.type === "com.forge-ahead.rpc.outcome",
-    );
-    if (!outcome || !("correlationId" in outcome.data))
-      throw Error("Missing RPC audit outcome correlation");
+    const operational = await list();
     expect(operational.events).toContainEqual(
       expect.objectContaining({
         type: "com.workdown.log.info",
@@ -250,7 +251,7 @@ describe("logs.list reader", () => {
           outcome: "succeeded",
           statusCode: 200,
           durationMs: expect.any(Number),
-          correlationId: outcome.data.correlationId,
+          correlationId: requestId,
         }),
       }),
     );

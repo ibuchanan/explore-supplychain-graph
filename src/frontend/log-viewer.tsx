@@ -56,16 +56,34 @@ function params(query: LogQuery): Commands["logs.list"]["params"] {
   };
 }
 
+// Summary fields after the event name and stage, in order; a labeled field
+// reads "label: value".
+const summaryFields = [
+  ["callPath", "path"],
+  ["gate", "gate"],
+  ["outcome", undefined],
+  ["reason", "reason"],
+  ["method", "method"],
+] as const;
+
+function summaryField(
+  fields: Record<string, unknown>,
+  [key, label]: (typeof summaryFields)[number],
+) {
+  const value = fields[key];
+  if (value === undefined || value === "") return [];
+  return [label ? `${label}: ${value}` : String(value)];
+}
+
 function eventSummary({ data, source, type }: LogEvent) {
-  const name = "event" in data ? data.event : type;
+  const fields: Record<string, unknown> = data;
+  // Only background events name their stage in the summary.
+  const stage =
+    fields["event"] === "workdown.background" ? fields["stage"] : undefined;
   return [
-    name,
-    "event" in data && data.event === "workdown.background" && data.stage,
-    "callPath" in data && `path: ${data.callPath}`,
-    "gate" in data && data.gate && `gate: ${data.gate}`,
-    "outcome" in data && data.outcome,
-    "reason" in data && `reason: ${data.reason}`,
-    "method" in data && data.method && `method: ${data.method}`,
+    fields["event"] ?? type,
+    stage,
+    ...summaryFields.flatMap((field) => summaryField(fields, field)),
     `source: ${source}`,
   ]
     .filter(Boolean)

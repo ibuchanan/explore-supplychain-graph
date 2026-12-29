@@ -169,9 +169,11 @@ A pre-handler rejection can identify a bounded `gate`: `environment`,
 
 `statusCode` is the HTTP status; `rpcErrorCode` is recorded separately when
 JSON-RPC returns an error, even over HTTP 200. `durationMs` measures the call
-through admission and dispatch. When there is an RPC audit record, its
-`correlationId` matches the Command event. This is the HTTP RPC completion
-record; there is no separate console-only RPC completion event.
+through admission and dispatch. Its `correlationId` is the request's
+`invocationId`, shared with that request's setup events. It does not match
+the RPC audit records' `correlationId`, which the RPC library assigns
+separately. This is the HTTP RPC completion record; there is no separate
+console-only RPC completion event.
 
 ## Capture limits
 

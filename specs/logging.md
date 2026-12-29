@@ -103,9 +103,11 @@ cannot be read, the warning may only be available in Forge logs.
 Library Command observation supplies the RPC webtriggers' terminal record,
 `workdown.command`, in Operational logs. It distinguishes `succeeded`,
 `refused`, and `failed`, with HTTP status and a separate JSON-RPC error code
-when present. Unrecognized Command errors become the library's generic
-`command-failed` error. The webtriggers no longer emit a separate
-`workdown.rpc.*` completion line.
+when present. It is logged under its HTTP request's own correlation, so it
+joins that request's setup events; the library's audit correlation ID is not
+exposed to the app and is not shared. Unrecognized Command errors become the
+library's generic `command-failed` error. The webtriggers no longer emit a
+separate `workdown.rpc.*` completion line.
 
 The retry consumer emits a terminal record in Forge logs, subject to log level
 and sink availability. The consumer records
