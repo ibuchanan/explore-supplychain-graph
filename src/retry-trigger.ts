@@ -116,5 +116,6 @@ async function retryExchange(
   return exchange.consume(event, {
     installation: site,
     principal: eventPrincipal(registration.accountId),
+    callPath: "event",
   });
 }

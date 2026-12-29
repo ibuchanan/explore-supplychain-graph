@@ -23,6 +23,7 @@ const context = {
     apiBase: `https://api.atlassian.com/ex/jira/${cloudId}`,
   },
   principal: { accountId: "admin", authorization: "Basic fake" },
+  callPath: "web" as const,
 };
 const params = {
   connection: "development-loopback",

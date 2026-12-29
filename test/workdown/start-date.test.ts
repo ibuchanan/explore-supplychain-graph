@@ -25,6 +25,7 @@ async function expectUnreadablePages(...pages: unknown[]) {
         apiBase: `https://api.atlassian.com/ex/jira/${cloudId}`,
       },
       principal: { accountId: "reader", authorization },
+      callPath: "web",
     },
     "10000",
   );

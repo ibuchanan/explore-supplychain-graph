@@ -82,6 +82,7 @@ export async function consumeBugSharing(
   const context: CommandContext = {
     installation: site,
     principal: eventPrincipal(route.accountId),
+    callPath: "event",
     onJiraReadFailure: (_, retry) => {
       if (retry) transient = retry;
     },

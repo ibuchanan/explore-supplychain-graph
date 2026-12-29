@@ -166,6 +166,7 @@ async function refreshRegistration(
       {
         installation: site,
         principal: eventPrincipal(accountId),
+        callPath: "event",
         onJiraReadFailure: (...report) => {
           reports.push(report);
         },

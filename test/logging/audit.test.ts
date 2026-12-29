@@ -44,7 +44,7 @@ vi.mock("@forge/kvs", () => ({
 }));
 
 import { runAsync, runSync } from "../../src/index";
-import { audit, auditFor } from "../../src/logging/audit";
+import { audit, auditFor, peerOrigin } from "../../src/logging/audit";
 import {
   authorization,
   cloudId,
@@ -332,7 +332,11 @@ it("fails closed before a critical handler when durable audit is unavailable or 
         authorization,
       },
     }),
-    context: (installation, principal) => ({ installation, principal }),
+    context: (installation, principal) => ({
+      installation,
+      principal,
+      callPath: "web" as const,
+    }),
     audit,
   });
   const rpc = harness(critical);
@@ -426,7 +430,9 @@ it("supplies runtime installation/environment identity and only verified human I
     "verified-human",
   );
   expect(
-    auditFor("peer").accountId?.({ accountId: "connection-principal" }),
+    auditFor(peerOrigin("connection-1")).accountId?.({
+      accountId: "connection-principal",
+    }),
   ).toBe("");
 });
 

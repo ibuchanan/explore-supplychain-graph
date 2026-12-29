@@ -165,6 +165,7 @@ const call = (method: string, params: object, allowed = true) =>
           throw new Error(`Unexpected Jira path: ${path}`);
         },
       },
+      callPath: "web",
     },
     undefined,
     { reader },

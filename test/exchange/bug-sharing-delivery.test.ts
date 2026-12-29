@@ -85,6 +85,7 @@ const set = (id: string | null = connectionId) =>
         accountId: "saving-admin",
         authorization: (path) => state.read("saving-admin", path),
       },
+      callPath: "web",
     },
     undefined,
     { reader },

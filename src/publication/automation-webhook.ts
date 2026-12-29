@@ -3,7 +3,7 @@ import { kvs } from "@forge/kvs";
 import { err, ok } from "@forge-ahead/errors";
 import { type CommandContext, isSameSiteAdmin } from "../adapters/jira/jira";
 import { classifyFailure } from "../exchange/retry";
-import { humanActor, publishPeerTarget } from "../logging/audit";
+import { publishPeerTarget } from "../logging/audit";
 import { logger } from "../logging/logging";
 import {
   connectionPhase,
@@ -97,15 +97,10 @@ export const webhookCommands = {
     if (!(await isSameSiteAdmin(context))) return err("forbidden");
     try {
       if (!(await eligible(connection))) return err("connection-unavailable");
-      await publishPeerTarget(
-        "webhooks.get",
-        {
-          connectionId: connection,
-          direction: "incoming",
-        },
-        context.callPath,
-        humanActor(context, "site-admin"),
-      );
+      await publishPeerTarget(context, "webhooks.get", {
+        connectionId: connection,
+        direction: "incoming",
+      });
       const configuration = await kvs.getSecret<Configuration>(key(connection));
       return ok({ connection, configured: configuration != null });
     } catch {
@@ -119,15 +114,10 @@ export const webhookCommands = {
     if (!(await isSameSiteAdmin(context))) return err("forbidden");
     try {
       if (!(await eligible(connection))) return err("connection-unavailable");
-      await publishPeerTarget(
-        "webhooks.set",
-        {
-          connectionId: connection,
-          direction: "incoming",
-        },
-        context.callPath,
-        humanActor(context, "site-admin"),
-      );
+      await publishPeerTarget(context, "webhooks.set", {
+        connectionId: connection,
+        direction: "incoming",
+      });
       if (configuration === null) await kvs.deleteSecret(key(connection));
       else await kvs.setSecret(key(connection), configuration);
       return ok({ connection, configured: configuration !== null });

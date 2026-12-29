@@ -109,6 +109,7 @@ export const context = {
       "https://api.atlassian.com/ex/jira/00000000-0000-4000-8000-000000000001",
   },
   principal: { accountId: "source-admin", authorization: "Basic fake" },
+  callPath: "web" as const,
 };
 export const read = { connection: params.connection, document };
 export const defaults = () => ({

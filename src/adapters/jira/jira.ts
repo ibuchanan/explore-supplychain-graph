@@ -33,7 +33,8 @@ type JiraReadFailure = {
 export type CommandContext = {
   installation: Installation;
   principal: Principal;
-  callPath?: "web" | "resolver" | "action";
+  /** The entry point that admitted the caller; `event` for trigger-driven work. */
+  callPath: "web" | "resolver" | "action" | "event";
   onJiraReadFailure?: (
     evidence: JiraReadFailure | undefined,
     retry?: IngestionFailure,

@@ -24,6 +24,7 @@ const dispatch = (request: unknown) =>
   dispatchCommand(request, {
     installation: admittedInstallation,
     principal: { accountId: "reader", authorization },
+    callPath: "web",
   });
 
 describe("docs.read", () => {
@@ -183,6 +184,7 @@ describe("discovery dispatcher", () => {
           {
             installation: admittedInstallation,
             principal: { accountId: "reader", authorization },
+            callPath,
           },
           undefined,
           { callPath },
@@ -238,6 +240,7 @@ describe("critical Commands on direct dispatch", () => {
           accountId: "site-admin",
           authorization,
         },
+        callPath: "web",
       },
       undefined,
       // The jira:administer Authority reads the caller's global permission.
@@ -277,6 +280,7 @@ describe("Site Admin Authority on in-process invocation", () => {
   const context = {
     installation: admittedInstallation,
     principal: { accountId: "caller", authorization },
+    callPath: "web" as const,
   };
   const list = (options?: { reader: UserReader }) =>
     invokeCommand("connections.list", {}, context, undefined, {

@@ -1,6 +1,6 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
 import type { CommandContext } from "../adapters/jira/jira";
-import { humanActor, publishResourceAudit } from "../logging/audit";
+import { publishResourceAudit } from "../logging/audit";
 import { backgroundLog } from "../logging/logging";
 import {
   advanceDestination,
@@ -248,17 +248,12 @@ export function createExchangeCommands(deps: Dependencies) {
       if (!record) return err("document-unavailable");
       if (!validate(record, loopback) || record.document !== params.document)
         return err("internal-error");
-      await publishResourceAudit(
-        method,
-        {
-          kind: "retained-document",
-          location: targetLocation(loopback, "peer-source"),
-          connectionId: binding.connection,
-          documentId: record.document,
-        },
-        context.callPath,
-        humanActor(context),
-      );
+      await publishResourceAudit(context, method, {
+        kind: "retained-document",
+        location: targetLocation(loopback, "peer-source"),
+        connectionId: binding.connection,
+        documentId: record.document,
+      });
       return ok({ record, loopback });
     } catch {
       return err("storage-unavailable");
@@ -342,17 +337,12 @@ export function createExchangeCommands(deps: Dependencies) {
         target.loopback ? undefined : target.fence,
       );
       if ("error" in remembered) return remembered;
-      await publishResourceAudit(
-        "exchange.start",
-        {
-          kind: "exchange",
-          location: targetLocation(target.loopback, "peer-destination"),
-          connectionId: binding.connection,
-          subjectId: document,
-        },
-        context.callPath,
-        humanActor(context, "project-admin"),
-      );
+      await publishResourceAudit(context, "exchange.start", {
+        kind: "exchange",
+        location: targetLocation(target.loopback, "peer-destination"),
+        connectionId: binding.connection,
+        subjectId: document,
+      });
       const delivered = await source.deliver(binding, draft.value, target);
       if ("error" in delivered) return delivered;
       return ok({
@@ -473,17 +463,12 @@ export function createExchangeCommands(deps: Dependencies) {
           record.document !== params.document
         )
           return err("internal-error");
-        await publishResourceAudit(
-          "exchange.status",
-          {
-            kind: "exchange",
-            location: targetLocation(loopback, "peer-destination"),
-            connectionId: params.connection,
-            subjectId: record.document,
-          },
-          context.callPath,
-          humanActor(context, "project-admin"),
-        );
+        await publishResourceAudit(context, "exchange.status", {
+          kind: "exchange",
+          location: targetLocation(loopback, "peer-destination"),
+          connectionId: params.connection,
+          subjectId: record.document,
+        });
         return ok({
           ...params,
           loopback,

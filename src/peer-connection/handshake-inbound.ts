@@ -1,6 +1,7 @@
 import {
   auditFor,
   peerAuditEvent,
+  peerOrigin,
   publishConnectionAudit,
 } from "../logging/audit";
 import { connectionSetupLog } from "../logging/logging";
@@ -157,10 +158,10 @@ function prepareReadiness({
       if (!("payload" in next)) return "unavailable";
       await writeLifecycle(before, next.payload);
       await publishConnectionAudit(
+        peerOrigin(record.connectionId),
         "completed",
         record,
         receipt.committedAt,
-        "peer",
       );
       return "committed";
     },
@@ -240,7 +241,12 @@ async function replayCompletionAudit(
 ) {
   const { record, completedAt } = lifecycle.payload;
   if (phase.receiptField === "readied" && completedAt !== undefined)
-    await publishConnectionAudit("completed", record, completedAt, "peer");
+    await publishConnectionAudit(
+      peerOrigin(record.connectionId),
+      "completed",
+      record,
+      completedAt,
+    );
 }
 
 async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
@@ -283,7 +289,7 @@ async function finishHandshake(message: PeerMessage, phase: HandshakePhase) {
   if (!phase.canCommit()) return refuse();
   const attempt = peerAuditEvent("attempt", "connections.accept", operationId);
   try {
-    await auditFor("peer", id).publish(attempt);
+    await auditFor(peerOrigin(id)).publish(attempt);
   } catch (error) {
     connectionSetupLog(stage, "failed", id, "audit");
     throw error;

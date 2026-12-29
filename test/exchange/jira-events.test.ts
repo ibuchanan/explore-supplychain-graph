@@ -29,6 +29,7 @@ const context = {
     accountId: "sharing-admin",
     authorization: "Basic request-only",
   },
+  callPath: "web" as const,
 };
 const params = {
   issue: "DEMO-42",

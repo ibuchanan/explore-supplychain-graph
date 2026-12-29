@@ -6,6 +6,11 @@ import type {
   Principal,
 } from "../adapters/jira/jira";
 import type { Commands } from "../rpc/generated/contract";
+import {
+  isReadOnly,
+  requiresSiteAdmin,
+  verifiedRole,
+} from "../rpc/command-policy";
 import { reviewedPolicy } from "../rpc/generated/reviewed-policy";
 import { persistEvent, runtimeIdentity } from "./log-events";
 import { withTimeout } from "./with-timeout";
@@ -41,50 +46,49 @@ function isGenericCreationSuccess({ type, data }: AuditEvent) {
   );
 }
 
-type AuditCallPath = NonNullable<CommandContext["callPath"]> | "peer";
+/**
+ * Who caused an audited change: a Command caller, an authenticated peer, or
+ * nobody known, when a record is replayed after its original caller is gone.
+ */
+type PeerOrigin = { callPath: "peer"; connectionId: string };
+type AuditOrigin = CommandContext | PeerOrigin | typeof replayOrigin;
+type RpcOrigin = { callPath: "web" | "resolver" | "action" } | PeerOrigin;
 
-export const audit: AuditPort = auditFor("web");
+export const peerOrigin = (connectionId: string): PeerOrigin => ({
+  callPath: "peer",
+  connectionId,
+});
 
-const siteAdminCommands = new Set(
-  Object.entries(reviewedPolicy)
-    .filter(
-      ([, policy]) =>
-        "authority" in policy && policy.authority.includes("jira:administer"),
-    )
-    .map(([method]) => method),
-);
+export const replayOrigin = { callPath: "replay" } as const;
 
-function humanRole({ data }: AuditEvent, callPath: AuditCallPath) {
+export const audit: AuditPort = auditFor({ callPath: "web" });
+
+function dispatchRole({ data }: AuditEvent, callPath: RpcOrigin["callPath"]) {
   if (data.reason === "unavailable") return "unavailable";
   // Attempts and outcomes follow reviewed dispatch authorization.
   const admitted = ["allowed", "started", "succeeded", "failed"].includes(
     data.reason,
   );
-  const requiresSiteAdmin =
-    siteAdminCommands.has(data.method ?? "") ||
-    (data.method === "workdown.export" && callPath === "web");
-  return admitted && requiresSiteAdmin ? "site-admin" : "not-established";
+  return admitted && requiresSiteAdmin(data.method ?? "", callPath)
+    ? "site-admin"
+    : "not-established";
 }
 
-function rpcAttribution(
-  event: AuditEvent,
-  callPath: AuditCallPath,
-  connectionId?: string,
-) {
-  if (callPath === "peer" && connectionId)
-    return attribution(callPath, peerActor(connectionId));
+function rpcAttribution(event: AuditEvent, origin: RpcOrigin) {
+  if (origin.callPath === "peer")
+    return attribution(origin.callPath, peerActor(origin.connectionId));
   const { accountId, reason } = event.data;
-  if (callPath !== "peer" && accountId)
+  if (accountId)
     return {
-      ...attribution(callPath, {
+      ...attribution(origin.callPath, {
         kind: "human",
         id: accountId,
-        role: humanRole(event, callPath),
+        role: dispatchRole(event, origin.callPath),
       }),
       accountId,
     };
   return attribution(
-    callPath,
+    origin.callPath,
     ["invalid-credentials", "not-admin"].includes(reason)
       ? { kind: "unauthenticated", role: "not-applicable" }
       : undefined,
@@ -94,15 +98,12 @@ function rpcAttribution(
 const peerActor = (id: string) =>
   ({ kind: "peer-connection", id, role: "peer" }) as const;
 
-export function auditFor(
-  callPath: AuditCallPath,
-  connectionId?: string,
-): AuditPort {
+export function auditFor(origin: RpcOrigin): AuditPort {
   return {
     source: "urn:workdown:audit",
     identity: runtimeIdentity,
     // Human adapters call this only after verifying the Jira identity.
-    accountId: ({ accountId }) => (callPath === "peer" ? "" : accountId),
+    accountId: ({ accountId }) => (origin.callPath === "peer" ? "" : accountId),
     timeoutMs: 1000,
     onFailure: () => {},
     async publish(event) {
@@ -124,7 +125,7 @@ export function auditFor(
           environment: event.data.environment,
           correlationId: event.data.correlationId,
           reason: event.data.reason,
-          ...rpcAttribution(event, callPath, connectionId),
+          ...rpcAttribution(event, origin),
           changeSummary: commandChange(event.data.method),
           ...(event.data.method ? { method: event.data.method } : {}),
           target: {
@@ -174,15 +175,10 @@ type ResourceAudit = Extract<
 
 type Actor = NonNullable<ResourceAudit["actor"]>;
 
-export const humanActor = (
-  { principal }: CommandContext,
-  role: "site-admin" | "project-admin" | "not-established" = "not-established",
-): Actor | undefined =>
-  principal.accountId
-    ? { kind: "human", id: principal.accountId, role }
-    : undefined;
-
-function authenticationMechanism(callPath?: AuditCallPath, actor?: Actor) {
+function authenticationMechanism(
+  callPath: AuditOrigin["callPath"],
+  actor?: Actor,
+) {
   if (actor?.kind === "system") return "not-applicable";
   if (callPath === "peer" && actor?.kind === "peer-connection")
     return "peer-connection";
@@ -194,34 +190,41 @@ function authenticationMechanism(callPath?: AuditCallPath, actor?: Actor) {
   return "unavailable";
 }
 
-const readOnlyCommands = new Set([
-  ...resourceFreeCommands,
-  "workdown.export",
-  "document.get",
-  "exchange.status",
-  "publication.status",
-  "webhooks.get",
-  "bugSharing.get",
-]);
+const commandChange = (method?: string) =>
+  isReadOnly(method) ? "not-applicable" : "unavailable";
 
-function commandChange(method?: string) {
-  return readOnlyCommands.has(method ?? "") ? "not-applicable" : "unavailable";
-}
-
-function attribution(callPath?: AuditCallPath, actor?: Actor) {
+function attribution(callPath: AuditOrigin["callPath"], actor?: Actor) {
   return {
-    ...(callPath ? { callPath } : {}),
+    // Event-driven and replayed work has no caller entry point to record.
+    ...(callPath !== "event" && callPath !== "replay" && { callPath }),
     actor: actor ?? { kind: "unavailable", role: "unavailable" },
     networkOrigin: actor?.kind === "system" ? "not-applicable" : "unavailable",
     authenticationMechanism: authenticationMechanism(callPath, actor),
   };
 }
 
+/** Attribute a change that `method` made, with the role its path verified. */
+function originAttribution(origin: AuditOrigin, method: string) {
+  if (origin.callPath === "replay") return attribution(origin.callPath);
+  if (origin.callPath === "peer")
+    return attribution(origin.callPath, peerActor(origin.connectionId));
+  const { accountId } = origin.principal;
+  return attribution(
+    origin.callPath,
+    accountId
+      ? {
+          kind: "human",
+          id: accountId,
+          role: verifiedRole(method, origin.callPath),
+        }
+      : undefined,
+  );
+}
+
 export function publishResourceAudit(
+  origin: AuditOrigin,
   method: ResourceAudit["method"],
   target: ResourceAudit["target"],
-  callPath?: AuditCallPath,
-  actor?: Actor,
 ) {
   return publishDomainAudit(
     "com.workdown.resource.resolved",
@@ -230,13 +233,14 @@ export function publishResourceAudit(
     {
       method,
       target,
-      ...attribution(callPath, actor),
+      ...originAttribution(origin, method),
       changeSummary: commandChange(method),
     },
   );
 }
 
 export function publishPeerTarget(
+  origin: AuditOrigin,
   method:
     | "connections.import"
     | "connections.revoke"
@@ -246,30 +250,32 @@ export function publishPeerTarget(
     connectionId,
     direction,
   }: { connectionId: string; direction: "incoming" | "outgoing" },
-  callPath?: AuditCallPath,
-  actor?: Actor,
 ) {
-  return publishResourceAudit(
-    method,
-    {
-      kind: "peer-connection",
-      location: direction === "incoming" ? "peer-source" : "peer-destination",
-      connectionId,
-    },
-    callPath,
-    callPath === "peer" ? peerActor(connectionId) : actor,
-  );
+  return publishResourceAudit(origin, method, {
+    kind: "peer-connection",
+    location: direction === "incoming" ? "peer-source" : "peer-destination",
+    connectionId,
+  });
 }
 
+const connectionChange = {
+  "invitation-created": {
+    method: "connections.invite",
+    changeSummary: "pending-invitation-created",
+  },
+  completed: {
+    method: "connections.accept",
+    changeSummary: "readiness-confirmed",
+  },
+} as const;
+
 export function publishConnectionAudit(
-  outcome: "invitation-created" | "completed",
+  origin: AuditOrigin,
+  outcome: keyof typeof connectionChange,
   connection: { connectionId: string; direction: "incoming" | "outgoing" },
   committedAt: number,
-  callPath?: AuditCallPath,
-  actor?: Actor,
 ) {
-  const verifiedActor =
-    callPath === "peer" ? peerActor(connection.connectionId) : actor;
+  const { method, changeSummary } = connectionChange[outcome];
   return publishDomainAudit(
     `com.workdown.connection.${outcome}`,
     `connection-${outcome}-${connection.connectionId}`,
@@ -277,11 +283,8 @@ export function publishConnectionAudit(
     {
       connectionId: connection.connectionId,
       direction: connection.direction,
-      ...attribution(callPath, verifiedActor),
-      changeSummary:
-        outcome === "completed"
-          ? "readiness-confirmed"
-          : "pending-invitation-created",
+      ...originAttribution(origin, method),
+      changeSummary,
     },
   );
 }

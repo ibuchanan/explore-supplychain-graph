@@ -5,7 +5,7 @@ import {
 } from "../adapters/jira/jira";
 import { checkJiraDeadline } from "../adapters/jira/jira-budget";
 import { commandErrors } from "../errors/command-errors";
-import { humanActor, publishResourceAudit } from "../logging/audit";
+import { publishResourceAudit } from "../logging/audit";
 import type { HandlerMap } from "../rpc/generated/contract";
 import { exportRemediation } from "./export-remediation";
 import { resolveStartDate } from "./start-date";
@@ -396,15 +396,10 @@ async function exportLocalIssue(reference: string, context: CommandContext) {
     context,
     undefined,
     (subjectId) =>
-      publishResourceAudit(
-        "workdown.export",
-        { kind: "subject", subjectId },
-        context.callPath,
-        humanActor(
-          context,
-          context.callPath === "web" ? "site-admin" : "not-established",
-        ),
-      ),
+      publishResourceAudit(context, "workdown.export", {
+        kind: "subject",
+        subjectId,
+      }),
   );
 }
 

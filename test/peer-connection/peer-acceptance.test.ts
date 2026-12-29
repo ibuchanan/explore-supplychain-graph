@@ -40,6 +40,14 @@ const progress = {
   sends: 1,
   digest: digest('{"operation":"ready"}'),
 };
+const adminContext = {
+  installation: {
+    cloudId: destination.cloudId,
+    apiBase: "https://api.atlassian.com",
+  },
+  principal: { accountId: "accepting-admin", authorization: "Basic fake" },
+  callPath: "resolver",
+} as const;
 const bootstrapKey = `peer-connection:v1:${connectionId}:bootstrap`;
 
 function fixture(phase: "accept" | "ready" = "accept") {
@@ -78,6 +86,7 @@ function fixture(phase: "accept" | "ready" = "accept") {
       (await import("../../src/peer-connection/handshake-outbound")).acceptPeer(
         lifecycle,
         target,
+        adminContext,
       ),
   };
 }

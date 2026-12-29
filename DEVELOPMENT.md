@@ -251,10 +251,12 @@ read. Only Site Admin Commands add a Jira global `ADMINISTER` permission read
 at Command authorization. `logs.list`, `connections.*`, and `webhooks.*`
 declare the library's `jira:administer` Authority in `src/rpc/openrpc.json`,
 so it applies to every entry point, including UI Kit resolvers and Scout.
-`workdown.export` is Site Admin only over HTTP, through `authorizeWebCommand`,
-because Scout lets any verified Jira user export. Commands may still perform
-their own business checks, such as a source Project Admin check or an
-in-handler Site Admin check shared with native entry points.
+`workdown.export` is Site Admin only over HTTP, through `appRequiresSiteAdmin`
+in `src/rpc/command-policy.ts`, because Scout lets any verified Jira user
+export. Audit records take their verified role from the same module.
+Commands may still perform their own business checks, such as a source
+Project Admin check or an in-handler Site Admin check shared with native
+entry points.
 
 | Operation                                                     | Authorization and execution boundary                                                                          |
 | ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- |

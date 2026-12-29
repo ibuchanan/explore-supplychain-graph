@@ -91,7 +91,7 @@ defineResolvers(
       principal: { accountId, authorization: userJiraReader() },
       callPath,
     }),
-    audit: auditFor("resolver"),
+    audit: auditFor({ callPath: "resolver" }),
     observe: commandObservation,
   },
 );

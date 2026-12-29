@@ -28,6 +28,7 @@ import { environmentType } from "../runtime-environment";
 import { exportRemediation } from "../workdown/export-remediation";
 import { exportWorkdown, generateSharedWorkdown } from "../workdown/workdown";
 import { validateWorkdown } from "../workdown/workdown-validation";
+import { appRequiresSiteAdmin } from "./command-policy";
 import { reviewedPolicy } from "./generated/reviewed-policy";
 import { inputValidators, outputValidators } from "./generated/validators.js";
 import document from "./openrpc.json";
@@ -161,17 +162,15 @@ export function loggedReader(reader: UserReader): UserReader {
 }
 
 /**
- * The HTTP RPC webtrigger admits `workdown.export` only for a Site Admin (Jira
- * global `ADMINISTER`), while Scout lets any verified Jira user export.
- * Commands that require Site Admin on every entry point declare the
- * `jira:administer` Authority in the contract instead.
+ * Applies the Site Admin rule the contract cannot express; the dispatcher
+ * already enforces each Command's declared `jira:administer` Authority.
  */
 async function authorize(
   method: string,
   _mode: "asApp" | "asUser",
   { installation, principal, callPath }: CommandContext,
 ) {
-  if (method !== "workdown.export" || callPath === "action") return true;
+  if (!appRequiresSiteAdmin(method, callPath)) return true;
   const allowed = await readSiteAdmin(
     principal.authorization,
     installation,

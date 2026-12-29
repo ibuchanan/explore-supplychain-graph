@@ -70,6 +70,7 @@ describe("workdown.export", () => {
       {
         installation: { cloudId, apiBase: "https://api.atlassian.com" },
         principal: { accountId: "reader", authorization: jiraAuthorization },
+        callPath: "web",
       },
       undefined,
       { reader },
@@ -97,6 +98,7 @@ describe("workdown.export", () => {
               ? jiraAuthorization()
               : new Response(null, { status: 503 }),
         },
+        callPath: "web",
       },
       undefined,
       { reader },
@@ -188,6 +190,7 @@ describe("workdown.export", () => {
       {
         installation: { cloudId, apiBase: "https://api.atlassian.com" },
         principal: { accountId: "reader", authorization: jiraAuthorization },
+        callPath: "web",
       },
       undefined,
       { reader },

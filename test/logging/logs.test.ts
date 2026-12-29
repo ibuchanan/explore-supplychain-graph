@@ -138,6 +138,7 @@ const nonAdminAuth = "Basic dXNlcjpmYWtl";
 const context = (authorization: Principal["authorization"] = adminAuth) => ({
   installation: admittedInstallation,
   principal: { accountId: "admin", authorization },
+  callPath: "web" as const,
 });
 const jsonResponse = (data: unknown) => ({
   ok: true,
@@ -270,17 +271,18 @@ describe("logs.list reader", () => {
       documentId:
         "ari:cloud:jira:22222222-2222-4222-8222-222222222222:issue/42",
     } as const;
-    await publishResourceAudit("document.get", target, "action", {
-      kind: "human",
-      id: "reader",
-      role: "not-established",
-    });
-    await publishResourceAudit("document.get", {
+    const reader = {
+      ...context(),
+      principal: { accountId: "reader", authorization: adminAuth },
+      callPath: "action" as const,
+    };
+    await publishResourceAudit(reader, "document.get", target);
+    await publishResourceAudit(reader, "document.get", {
       ...target,
       documentId: "https://example.com/PRIVATE-PATH",
     });
     const withBody = { ...target, workdown: "PRIVATE-CONTENT" };
-    await publishResourceAudit("document.get", withBody);
+    await publishResourceAudit(reader, "document.get", withBody);
     vi.setSystemTime(new Date("2026-11-22T10:00:01.000Z"));
     const params = {
       kind: "audit",
@@ -319,14 +321,13 @@ describe("logs.list reader", () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date("2026-11-22T10:00:00.000Z"));
     await publishConnectionAudit(
+      { ...context(), callPath: "resolver" },
       "invitation-created",
       {
         connectionId: "11111111-1111-4111-8111-111111111111",
         direction: "outgoing",
       },
       Date.now(),
-      "resolver",
-      { kind: "human", id: "admin", role: "site-admin" },
     );
     vi.setSystemTime(new Date("2026-11-22T10:00:01.000Z"));
     const params = {
@@ -351,6 +352,69 @@ describe("logs.list reader", () => {
     ).resolves.toMatchObject({
       error: "forbidden",
     });
+  });
+
+  it("derives the verified role and leaves a replayed completion unattributed", async () => {
+    const { publishConnectionAudit, replayOrigin } = await import(
+      "../../src/logging/audit"
+    );
+    const { listLogs } = await import("../../src/logging/logs");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-22T10:00:00.000Z"));
+    const connection = {
+      connectionId: "11111111-1111-4111-8111-111111111111",
+      direction: "outgoing",
+    } as const;
+    await publishConnectionAudit(
+      context(),
+      "invitation-created",
+      connection,
+      Date.now(),
+    );
+    await publishConnectionAudit(
+      replayOrigin,
+      "completed",
+      connection,
+      Date.now(),
+    );
+    vi.setSystemTime(new Date("2026-11-22T10:00:01.000Z"));
+    const read = async (
+      type:
+        | "com.workdown.connection.invitation-created"
+        | "com.workdown.connection.completed",
+    ) => listLogs({ kind: "audit", type }, context());
+    expect(
+      await read("com.workdown.connection.invitation-created"),
+    ).toMatchObject({
+      value: {
+        events: [
+          {
+            data: {
+              callPath: "web",
+              authenticationMechanism: "jira-basic",
+              actor: { kind: "human", id: "admin", role: "site-admin" },
+            },
+          },
+        ],
+      },
+    });
+    const replayed = await read("com.workdown.connection.completed");
+    expect(replayed).toMatchObject({
+      value: {
+        events: [
+          {
+            data: {
+              actor: { kind: "unavailable", role: "unavailable" },
+              authenticationMechanism: "unavailable",
+              changeSummary: "readiness-confirmed",
+            },
+          },
+        ],
+      },
+    });
+    expect(
+      replayed.isOk() && replayed.value.events[0]?.data,
+    ).not.toHaveProperty("callPath");
   });
 
   it.each(["invitation-created", "completed"])(
