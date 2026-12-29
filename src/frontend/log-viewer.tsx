@@ -183,14 +183,9 @@ function LogEventDetails({
 }
 
 export function LogViewer() {
-  const [view, dispatch] = useReducer(logViewReducer, undefined, () => {
-    const query = newQuery("operational");
-    return logViewReducer(initialLogView(query), {
-      type: "start",
-      request: 1,
-      query,
-    });
-  });
+  const [view, dispatch] = useReducer(logViewReducer, undefined, () =>
+    initialLogView(newQuery("operational"), 1),
+  );
   const [selectedId, setSelectedId] = useState<string | undefined>();
   const requestId = useRef(1);
   const fetched = useRef(0);

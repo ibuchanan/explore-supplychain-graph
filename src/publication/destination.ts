@@ -57,7 +57,6 @@ export type PublicationDependencies = {
   schedule?: ((body: RetryBody, delay: number) => Promise<void>) | undefined;
   now?: () => number;
   random?: () => number;
-  notificationEnabled?: boolean;
   ingest?: (
     record: DestinationDocument,
     binding: Binding,
@@ -101,7 +100,7 @@ function notifyPublication(
   document: string,
   sequence: number,
 ): Promise<StageOutcome> {
-  return deps.notificationEnabled === false || !deps.notify
+  return !deps.notify
     ? Promise.resolve(ok("disabled" as const))
     : deps.notify({
         connection: binding.connection,
@@ -309,19 +308,6 @@ export async function advanceDestination(
   }
 }
 
-const earlyRetryPolicy = {
-  peer: (status: StageStatus, now: () => number) =>
-    isDue(status, now())
-      ? undefined
-      : { directive: retryDirective(status, now()) },
-  loopback: (status: StageStatus, now: () => number) => {
-    const checkedAt = now();
-    return isDue(status, checkedAt)
-      ? undefined
-      : { directive: retryDirective(status, checkedAt) };
-  },
-};
-
 async function stopUnauthorizedRetry(
   store: ExchangeStore,
   storageKey: ExchangeKey<"destination">,
@@ -373,8 +359,9 @@ export async function retryDestination(
   const now = () => deps.now?.() ?? Date.now();
   // Loopback reuses its clock sample; peer retries compute the remaining delay afresh.
   const peer = "fence" in access ? access : undefined;
-  const early = earlyRetryPolicy[peer ? "peer" : "loopback"](status, now);
-  if (early) return early.directive;
+  const checkedAt = now();
+  if (!isDue(status, checkedAt))
+    return retryDirective(status, peer ? now() : checkedAt);
 
   let failure: { error: unknown } | undefined;
   try {

@@ -19,7 +19,6 @@ type Rows = { events: LogEvent[]; nextCursor?: string };
 
 /** Everything the log viewer shows about its current query. */
 type LogView =
-  | { phase: "idle"; query: LogQuery }
   | { phase: "loading"; query: LogQuery; request: number }
   | ({ phase: "loaded"; query: LogQuery; emptyBatch: boolean } & Rows)
   | ({ phase: "loading-more"; query: LogQuery; request: number } & Rows)
@@ -33,9 +32,10 @@ type LogViewAction =
 
 type Awaiting = Extract<LogView, { phase: "loading" | "loading-more" }>;
 
-export const initialLogView = (query: LogQuery): LogView => ({
-  phase: "idle",
+export const initialLogView = (query: LogQuery, request: number): LogView => ({
+  phase: "loading",
   query,
+  request,
 });
 
 const rows = (events: LogEvent[], nextCursor?: string): Rows => ({

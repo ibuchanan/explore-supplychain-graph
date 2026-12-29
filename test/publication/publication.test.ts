@@ -256,14 +256,12 @@ it("matches runtime and documented acknowledgment identities without accepting u
   expect(JSON.stringify(reports)).not.toContain(record.document);
   expect(JSON.stringify(reports)).not.toContain("private");
 });
-it("dispatches only valid identity-only JSON-RPC notifications to local handlers and propagates delivery failure", async () => {
+it("dispatches only valid identity-only JSON-RPC notifications to the local handler and propagates delivery failure", async () => {
   const seen: unknown[] = [];
-  const dispatch = createPublicationDispatcher([
-    async (event) => {
-      seen.push(event);
-      return ok("delivered");
-    },
-  ]);
+  const dispatch = createPublicationDispatcher(async (event) => {
+    seen.push(event);
+    return ok("delivered");
+  });
   const notification = {
     jsonrpc: "2.0",
     method: "publication.published",
@@ -277,13 +275,13 @@ it("dispatches only valid identity-only JSON-RPC notifications to local handlers
   await expect(dispatch(notification.params)).resolves.toEqual(ok("delivered"));
   expect(seen).toEqual([notification]);
   await expect(
-    createPublicationDispatcher([async () => ok("disabled")])(
+    createPublicationDispatcher(async () => ok("disabled"))(
       notification.params,
     ),
   ).resolves.toEqual(ok("disabled"));
   const failure = err({ kind: "rate-limited" as const, retryAfter: "60" });
   await expect(
-    createPublicationDispatcher([async () => failure])(notification.params),
+    createPublicationDispatcher(async () => failure)(notification.params),
   ).resolves.toEqual(failure);
   const invalid = { ...notification.params, workdown };
   await expect(dispatch(invalid)).resolves.toEqual(err({ kind: "validation" }));

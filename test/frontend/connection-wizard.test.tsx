@@ -180,7 +180,7 @@ it("configures the Automation webhook from an active Receive connection", async 
       },
     };
   });
-  render(<ConnectionWizard />);
+  render(<ConnectionWizard onOpenOperationalLogs={() => {}} />);
   await screen.findByText("Ready");
   click("View details");
   await screen.findByText("Not configured");
@@ -303,7 +303,7 @@ it("can replace a saved webhook without revealing its credentials and removes it
       },
     };
   });
-  render(<ConnectionWizard />);
+  render(<ConnectionWizard onOpenOperationalLogs={() => {}} />);
   await screen.findByText("Ready");
   click("View details");
   await screen.findByText("Configured");
@@ -352,7 +352,7 @@ it("suggests trying later when an invitation cannot run yet", async () => {
       ? { error: { code: -32002, message: "Internal detail" } }
       : { result: { connections: [] } },
   );
-  render(<ConnectionWizard />);
+  render(<ConnectionWizard onOpenOperationalLogs={() => {}} />);
   await screen.findByText("No Peer Connections yet.");
   click("Create connection");
   click("Invite to send");
@@ -379,7 +379,7 @@ it("suggests trying later when a webhook save cannot run yet", async () => {
 
 it("preserves a refusal from the legacy Connection overview", async () => {
   invoke.mockResolvedValueOnce({ ok: false, code: -32001 });
-  render(<ConnectionWizard />);
+  render(<ConnectionWizard onOpenOperationalLogs={() => {}} />);
   expect(
     await screen.findByText(/current Jira Site Admin permission/),
   ).toBeTruthy();
@@ -388,7 +388,7 @@ it("preserves a refusal from the legacy Connection overview", async () => {
 
 it("guides first-time setup and shows site IDs as selectable fields on request", async () => {
   mockConnections(async () => ({ result: { connections: [] } }));
-  render(<ConnectionWizard />);
+  render(<ConnectionWizard onOpenOperationalLogs={() => {}} />);
 
   expect(screen.getByRole("status")).toBeTruthy();
   expect(screen.queryByText("No Peer Connections yet.")).toBeNull();
@@ -438,7 +438,7 @@ it("authorizes an outgoing invitation, keeps it pending, and offers the bundle o
       },
     };
   });
-  render(<ConnectionWizard />);
+  render(<ConnectionWizard onOpenOperationalLogs={() => {}} />);
   await screen.findByText("No Peer Connections yet.");
   click("Create connection");
   click("Invite to send");
@@ -637,7 +637,7 @@ it.each([false, true])(
       },
     }));
 
-    render(<ConnectionWizard />);
+    render(<ConnectionWizard onOpenOperationalLogs={() => {}} />);
     expect(await screen.findByText("Refused")).toBeTruthy();
     expect(
       screen.getByText("Ask the Source Site Admin for a new invitation."),
@@ -701,7 +701,7 @@ it("offers revoke instead of retry for an exhausted handshake", async () => {
       ],
     },
   }));
-  render(<ConnectionWizard />);
+  render(<ConnectionWizard onOpenOperationalLogs={() => {}} />);
   expect(await screen.findByText("Readiness exhausted")).toBeTruthy();
   expect(screen.getByText("Revoke and request a new invitation.")).toBeTruthy();
   expect(screen.queryByRole("button", { name: /retry/i })).toBeNull();
@@ -737,7 +737,7 @@ it("requires confirmation before revoking and reports cleanup separately", async
       },
     };
   });
-  render(<ConnectionWizard />);
+  render(<ConnectionWizard onOpenOperationalLogs={() => {}} />);
   await screen.findByText("Ready");
   const table = screen.getByRole("table", { name: "Peer Connections" });
   expect(

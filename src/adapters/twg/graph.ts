@@ -513,8 +513,5 @@ export async function removeWorkdownObject(
     : err(classifyFailure(result.originalError));
 }
 
-// Destination-local application handlers attach here; no HTTP receiver or
-// Forge App Event is implied. External notification belongs to its own adapter.
-export const dispatchPublication = createPublicationDispatcher([
-  notifyAutomation,
-]);
+export const dispatchPublication =
+  createPublicationDispatcher(notifyAutomation);

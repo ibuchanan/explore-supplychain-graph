@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { types } from "@forge/teamwork-graph";
-import { err, ok, type Result } from "@forge-ahead/errors";
+import { err, type Result } from "@forge-ahead/errors";
 import { createNotifier } from "@forge-ahead/rpc";
 import { parse } from "yaml";
 import type { Binding, RetainedDocument } from "../exchange/retained-state";
@@ -23,22 +23,12 @@ export type PublicationEnvelope = {
 };
 
 export function createPublicationDispatcher(
-  handlers: Array<
-    (notification: PublicationEnvelope) => Promise<NotificationResult>
-  >,
+  send: (notification: PublicationEnvelope) => Promise<NotificationResult>,
 ) {
   const notify = createNotifier({
     catalog,
     validators: notificationValidators,
-    async send(notification): Promise<NotificationResult> {
-      let delivered = false;
-      for (const handler of handlers) {
-        const outcome = await handler(notification);
-        if ("error" in outcome) return outcome;
-        if (outcome.value === "delivered") delivered = true;
-      }
-      return ok(delivered ? "delivered" : "disabled");
-    },
+    send,
   });
   return async (params: PublicationParams): Promise<NotificationResult> => {
     const result = await notify("publication.published", params);
@@ -64,17 +54,12 @@ const reportableTraceId = /^[0-9a-f]{32}$/i;
 
 function sdkDiagnostics(error: unknown) {
   if (!error || typeof error !== "object") return {};
-  const { status, traceId } = error as { status?: unknown; traceId?: unknown };
+  const { status, traceId } = error as { status: number; traceId?: unknown };
   return {
-    ...(typeof traceId === "string" &&
-    traceId.length === 32 &&
-    reportableTraceId.test(traceId)
+    ...(typeof traceId === "string" && reportableTraceId.test(traceId)
       ? { traceId }
       : {}),
-    ...(typeof status === "number" &&
-    Number.isInteger(status) &&
-    status >= 100 &&
-    status <= 599
+    ...(Number.isInteger(status) && status >= 100 && status <= 599
       ? { httpStatus: status }
       : {}),
   };

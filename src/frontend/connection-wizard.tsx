@@ -51,8 +51,8 @@ function InvitationScoutHelp() {
 export function ConnectionWizard({
   onOpenOperationalLogs,
 }: {
-  onOpenOperationalLogs?: () => void;
-} = {}) {
+  onOpenOperationalLogs: () => void;
+}) {
   const [workflow] = useState(() =>
     createConnectionWorkflow({ call: callPeer }),
   );
@@ -80,7 +80,7 @@ export function ConnectionWizard({
       Create connection
     </Button>
   ) : undefined;
-  const diagnostics = onOpenOperationalLogs && (
+  const diagnostics = (
     <Stack space="space.050">
       <Text>Operational logs are not filtered by Connection.</Text>
       <Button onClick={onOpenOperationalLogs}>Open Operational logs</Button>
@@ -245,7 +245,7 @@ function InvitationSetup({
 }: {
   snapshot: Snapshot;
   workflow: Workflow;
-  onOpenOperationalLogs: (() => void) | undefined;
+  onOpenOperationalLogs: () => void;
 }) {
   const { step, busy, actionError, bundle, canImport } = snapshot;
   if (!step) return null;
@@ -336,7 +336,7 @@ function OutgoingInvitation({
   step: "send" | "share";
   snapshot: Snapshot;
   workflow: Workflow;
-  onOpenOperationalLogs: (() => void) | undefined;
+  onOpenOperationalLogs: () => void;
 }) {
   return (
     <Stack space="space.100">
@@ -354,11 +354,9 @@ function OutgoingInvitation({
                   in Operational logs or ask SCG Scout for help.
                 </Text>
                 <Inline space="space.100" shouldWrap>
-                  {onOpenOperationalLogs && (
-                    <Button onClick={onOpenOperationalLogs}>
-                      Open Operational logs
-                    </Button>
-                  )}
+                  <Button onClick={onOpenOperationalLogs}>
+                    Open Operational logs
+                  </Button>
                   <InvitationScoutHelp />
                 </Inline>
               </>

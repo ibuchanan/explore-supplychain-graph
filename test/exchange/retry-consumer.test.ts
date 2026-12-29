@@ -625,6 +625,7 @@ it.each([
       { connection, cloudId },
       document,
     );
+    let checkedAt = deliveryTime - 2000;
     const commands = createExchangeCommands({
       store: roleTyped({
         readProgress: async () => undefined,
@@ -652,7 +653,7 @@ it.each([
       generate: async () => ok(workdown),
       isProjectAdmin: async () => true,
       incomingRevision: async () => "original",
-      now: () => deliveryTime,
+      now: () => (checkedAt += 2000),
       ingest: async () => {
         throw new Error("Unexpected ingestion");
       },
@@ -666,7 +667,7 @@ it.each([
     if (state === "pending") expect(result).toBeUndefined();
     else
       expect(result).toMatchObject({
-        retryOptions: { retryAfter: 5 },
+        retryOptions: { retryAfter: mode === "peer" ? 3 : 5 },
       });
   },
 );

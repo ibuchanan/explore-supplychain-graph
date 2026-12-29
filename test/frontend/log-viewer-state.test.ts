@@ -38,10 +38,8 @@ const page = (ids: string[], nextCursor?: string) => ({
 });
 
 describe("log view reducer", () => {
-  it("starts idle and shows a fresh query's page once it loads", () => {
-    const idle = initialLogView(query);
-    expect(idle).toEqual({ phase: "idle", query });
-    const loading = logViewReducer(idle, { type: "start", request: 1, query });
+  it("starts loading and shows the initial query's page once it loads", () => {
+    const loading = initialLogView(query, 1);
     expect(loading).toEqual({ phase: "loading", query, request: 1 });
     expect(
       logViewReducer(loading, {
@@ -59,14 +57,11 @@ describe("log view reducer", () => {
   });
 
   it("loads more from the cursor, keeps rows, and drops repeated ids", () => {
-    const loaded = logViewReducer(
-      logViewReducer(initialLogView(query), {
-        type: "start",
-        request: 1,
-        query,
-      }),
-      { type: "response", request: 1, response: page(["a", "b"], "c1") },
-    );
+    const loaded = logViewReducer(initialLogView(query, 1), {
+      type: "response",
+      request: 1,
+      response: page(["a", "b"], "c1"),
+    });
     const more = logViewReducer(loaded, { type: "more", request: 2 });
     expect(more).toEqual({
       phase: "loading-more",
@@ -103,14 +98,11 @@ describe("log view reducer", () => {
 
   describe("errors", () => {
     const continuing = logViewReducer(
-      logViewReducer(
-        logViewReducer(initialLogView(query), {
-          type: "start",
-          request: 1,
-          query,
-        }),
-        { type: "response", request: 1, response: page(["a"], "c1") },
-      ),
+      logViewReducer(initialLogView(query, 1), {
+        type: "response",
+        request: 1,
+        response: page(["a"], "c1"),
+      }),
       { type: "more", request: 2 },
     );
     const fail = (error: "forbidden" | "invalid-params" | "logs-unavailable") =>
@@ -157,18 +149,11 @@ describe("log view reducer", () => {
     });
 
     it("retries a failed fresh query from the start", () => {
-      const failed = logViewReducer(
-        logViewReducer(initialLogView(query), {
-          type: "start",
-          request: 1,
-          query,
-        }),
-        {
-          type: "response",
-          request: 1,
-          response: { ok: false, error: "logs-unavailable" },
-        },
-      );
+      const failed = logViewReducer(initialLogView(query, 1), {
+        type: "response",
+        request: 1,
+        response: { ok: false, error: "logs-unavailable" },
+      });
       expect(failed).toEqual({
         phase: "error",
         error: "logs-unavailable",
@@ -185,11 +170,7 @@ describe("log view reducer", () => {
 
   it("ignores a response to an older query or page", () => {
     const audit = { ...query, kind: "audit" as const };
-    const first = logViewReducer(initialLogView(query), {
-      type: "start",
-      request: 1,
-      query,
-    });
+    const first = initialLogView(query, 1);
     const newer = logViewReducer(first, {
       type: "start",
       request: 2,

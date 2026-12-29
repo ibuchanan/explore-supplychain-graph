@@ -70,12 +70,10 @@ describe("Exchange publication", () => {
     const commands = createExchangeCommands({
       ...defaults(),
       ingest: async () => ok(undefined),
-      notify: createPublicationDispatcher([
-        async (notification) => {
-          send(notification);
-          return ok("delivered");
-        },
-      ]),
+      notify: createPublicationDispatcher(async (notification) => {
+        send(notification);
+        return ok("delivered");
+      }),
     });
     await commands.start(params, context);
     expect(await commands.status(read, context)).toMatchObject({
@@ -103,7 +101,6 @@ describe("Exchange publication", () => {
     const commands = createExchangeCommands({
       ...defaults(),
       ingest: async () => ok(undefined),
-      notificationEnabled: false,
       reportPublicationSummary: (stage, outcome) =>
         summaries.push({ stage, outcome }),
     });
@@ -189,11 +186,9 @@ describe("Exchange publication", () => {
       const commands = createExchangeCommands({
         ...defaults(),
         ingest: async () => ok(undefined),
-        notify: createPublicationDispatcher([
-          async () => {
-            throw { status };
-          },
-        ]),
+        notify: createPublicationDispatcher(async () => {
+          throw { status };
+        }),
         schedule,
       });
       const log = vi.spyOn(logger, state === "retrying" ? "warn" : "error");
@@ -222,12 +217,10 @@ describe("Exchange publication", () => {
 
   it("stops the notification stage without queueing an invalid Publication payload", async () => {
     const { envelopes, send } = createRecordingSend();
-    const dispatch = createPublicationDispatcher([
-      async (notification) => {
-        send(notification);
-        return ok("delivered");
-      },
-    ]);
+    const dispatch = createPublicationDispatcher(async (notification) => {
+      send(notification);
+      return ok("delivered");
+    });
     const schedule = vi.fn(async () => {});
     const commands = createExchangeCommands({
       ...defaults(),
@@ -274,12 +267,10 @@ describe("Exchange publication", () => {
         }
         return ok(undefined);
       },
-      notify: createPublicationDispatcher([
-        async (event) => {
-          notifications.push(event);
-          return ok("delivered");
-        },
-      ]),
+      notify: createPublicationDispatcher(async (event) => {
+        notifications.push(event);
+        return ok("delivered");
+      }),
     });
     const first = commands.start(params, context);
     await started;
