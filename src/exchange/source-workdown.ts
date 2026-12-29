@@ -4,10 +4,10 @@ import { backgroundLog } from "../logging/logging";
 import { sourceDeliveryDecision } from "./delivery-decisions";
 import {
   type Binding,
+  type ExchangeKey,
   type ExchangeStore,
   exchangeDocumentKey as key,
-  type SourceDocument as RetainedDocument,
-  type SourceProgress,
+  type SourceDocument,
   validRetainedDocument as valid,
 } from "./retained-state";
 import {
@@ -29,7 +29,7 @@ import {
 import { saveStage } from "./stage-storage";
 
 export type SourceReceipt = (
-  candidate: RetainedDocument,
+  candidate: SourceDocument,
   binding: Binding,
 ) => Promise<Result<number, string>>;
 export type SourceFence = { connection: string; revision: string };
@@ -115,9 +115,9 @@ async function peerFence(
 async function deliverCandidate(
   deps: SourceDependencies,
   receive: SourceReceipt,
-  record: RetainedDocument,
+  record: SourceDocument,
   binding: Binding,
-  storageKey: string,
+  storageKey: ExchangeKey<"source">,
   retryCount?: number,
 ): Promise<Result<number, string>> {
   const {
@@ -176,10 +176,7 @@ async function deliverCandidate(
   return outcome.receipt;
 }
 
-function deliveryStatus(
-  record: RetainedDocument | undefined,
-  sequence: number,
-) {
+function deliveryStatus(record: SourceDocument | undefined, sequence: number) {
   const status = record?.delivery;
   return status?.sequence === sequence ? { ...status, sequence } : undefined;
 }
@@ -188,8 +185,7 @@ export function createSourceWorkdown(
   deps: SourceDependencies,
   receive: SourceReceipt,
 ) {
-  // All reads here use Source keys; storage itself is shared across roles.
-  const store = deps.store as ExchangeStore<SourceProgress>;
+  const { store } = deps;
 
   const deliveryAttempt = (peer: { fence: SourceFence } | undefined) =>
     peer
@@ -202,8 +198,8 @@ export function createSourceWorkdown(
       : {};
 
   async function reuseCandidate(
-    storageKey: string,
-    current: RetainedDocument,
+    storageKey: ExchangeKey<"source">,
+    current: SourceDocument,
     peer?: { fence: SourceFence },
   ) {
     if (
@@ -219,22 +215,20 @@ export function createSourceWorkdown(
         current.delivery.lastSuccessfulSequence,
       ),
     };
-    if (
-      await saveStage(deps.store, storageKey, current, restarted, peer?.fence)
-    )
+    if (await saveStage(store, storageKey, current, restarted, peer?.fence))
       return ok(restarted);
     return undefined;
   }
 
   async function prepareNewCandidate(
-    storageKey: string,
+    storageKey: ExchangeKey<"source">,
     draft: { document: string; workdown: string },
-    current: RetainedDocument | undefined,
+    current: SourceDocument | undefined,
     peer?: { fence: SourceFence },
   ) {
     const sequence = current?.updateSequenceNumber ?? 0;
     if (sequence >= Number.MAX_SAFE_INTEGER) return err("storage-unavailable");
-    const next: RetainedDocument = {
+    const next: SourceDocument = {
       ...draft,
       updateSequenceNumber: sequence + 1,
       ...deliveryAttempt(peer),
@@ -243,7 +237,7 @@ export function createSourceWorkdown(
         current?.delivery?.lastSuccessfulSequence ?? null,
       ),
     };
-    return (await deps.store.compareAndSet(
+    return (await store.compareAndSet(
       storageKey,
       sequence,
       next,
@@ -255,10 +249,10 @@ export function createSourceWorkdown(
   }
 
   async function retainCandidate(
-    storageKey: string,
+    storageKey: ExchangeKey<"source">,
     draft: { document: string; workdown: string },
     peer?: { fence: SourceFence },
-  ): Promise<Result<RetainedDocument, string>> {
+  ): Promise<Result<SourceDocument, string>> {
     try {
       for (let attempt = 0; attempt < 3; attempt++) {
         const current = await store.read(storageKey);
@@ -302,12 +296,12 @@ export function createSourceWorkdown(
   }
 
   async function stopUnauthorizedDelivery(
-    storageKey: string,
-    record: RetainedDocument,
+    storageKey: ExchangeKey<"source">,
+    record: SourceDocument,
     status: Parameters<typeof stop>[0],
   ) {
     const stopped = await saveStage(
-      deps.store,
+      store,
       storageKey,
       record,
       {
@@ -323,8 +317,8 @@ export function createSourceWorkdown(
   }
 
   async function retryDelivery(
-    storageKey: string,
-    record: RetainedDocument,
+    storageKey: ExchangeKey<"source">,
+    record: SourceDocument,
     binding: Binding,
     sequence: number,
     retryCount: number,
@@ -343,8 +337,8 @@ export function createSourceWorkdown(
 
   async function deliverPrepared(
     binding: Binding,
-    storageKey: string,
-    retained: RetainedDocument,
+    storageKey: ExchangeKey<"source">,
+    retained: SourceDocument,
     workdown: string,
     route?: BugDeliveryRoute,
   ): Promise<Result<number, string>> {

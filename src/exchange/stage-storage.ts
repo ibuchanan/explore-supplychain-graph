@@ -1,15 +1,17 @@
 import { backgroundLog } from "../logging/logging";
 import {
   commitRetainedSnapshot,
+  type ExchangeKey,
+  type ExchangeRole,
   type ExchangeStore,
-  type RetainedProgress,
+  type ProgressFor,
 } from "./retained-state";
 
-export async function saveStage(
+export async function saveStage<Role extends ExchangeRole>(
   store: ExchangeStore,
-  storageKey: string,
-  record: RetainedProgress,
-  next: RetainedProgress,
+  storageKey: ExchangeKey<Role>,
+  record: ProgressFor<Role>,
+  next: ProgressFor<Role>,
   fence?: { connection: string; revision: string },
   diagnostic?: {
     stage: "delivery" | "notification" | "ingestion";

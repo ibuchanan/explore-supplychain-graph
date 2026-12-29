@@ -60,25 +60,28 @@ type RetainedVersion = Pick<
   "document" | "workdown" | "updateSequenceNumber"
 >;
 
-/** Retains newer content, without carrying forward the old storage revision. */
+/**
+ * Retains newer content with the Destination's own publication progress. Only
+ * named fields carry forward, never the old storage revision.
+ */
 export function retainNewerVersion(
   current: DestinationDocument | undefined,
   { document, workdown, updateSequenceNumber }: RetainedVersion,
 ): DestinationDocument {
   const {
-    delivery: _delivery,
-    peerDelivery: _peerDelivery,
-    revision: _revision,
-    ...progress
+    publishedSequence,
+    graphProjection,
+    notificationPending,
+    notification,
   } = current ?? {};
   return {
-    ...progress,
     document,
     workdown,
     updateSequenceNumber,
-    ingestion: pending(
-      updateSequenceNumber,
-      current?.publishedSequence ?? null,
-    ),
+    ...(publishedSequence === undefined ? {} : { publishedSequence }),
+    ...(graphProjection ? { graphProjection } : {}),
+    ...(notificationPending === undefined ? {} : { notificationPending }),
+    ingestion: pending(updateSequenceNumber, publishedSequence ?? null),
+    ...(notification ? { notification } : {}),
   };
 }

@@ -1,12 +1,16 @@
 import { ok } from "@forge-ahead/errors";
 import { expect, it } from "vitest";
-import type { DestinationDocument } from "../../src/exchange/retained-state";
 import { advanceDestination } from "../../src/publication/destination";
-import { document, memory, workdown } from "../exchange/exchange-fixtures";
+import {
+  document,
+  memory,
+  testKey,
+  workdown,
+} from "../exchange/exchange-fixtures";
 
 it("stores the same Publication progress as it ingests and disables notification", async () => {
   const store = memory();
-  const key = "destination";
+  const key = testKey("destination");
   const content = { document, workdown, updateSequenceNumber: 2 };
   await store.compareAndSet(key, 0, {
     ...content,
@@ -52,7 +56,7 @@ it("stores the same Publication progress as it ingests and disables notification
         return ok("disabled" as const);
       },
     },
-    before as DestinationDocument,
+    before,
     { cloudId: "destination", connection: "development-loopback" },
     key,
   );

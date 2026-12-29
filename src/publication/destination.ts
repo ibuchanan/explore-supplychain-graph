@@ -2,10 +2,11 @@ import { err, ok, type Result } from "@forge-ahead/errors";
 import type { StageStatus } from "../exchange/exchange-commands";
 import {
   type Binding,
+  type DestinationDocument,
+  type DestinationProgress,
+  type ExchangeKey,
   type ExchangeStore,
   publicationProgress,
-  type DestinationDocument as RetainedDocument,
-  type DestinationProgress as RetainedProgress,
 } from "../exchange/retained-state";
 import {
   classifyFailure,
@@ -58,7 +59,7 @@ export type PublicationDependencies = {
   random?: () => number;
   notificationEnabled?: boolean;
   ingest?: (
-    record: RetainedDocument,
+    record: DestinationDocument,
     binding: Binding,
     fence?: { connection: string; revision: string },
   ) => Promise<Result<undefined | GraphAcknowledgment, IngestionFailure>>;
@@ -79,11 +80,11 @@ type StageOutcome =
   | Result<"delivered" | "disabled", IngestionFailure>;
 
 function progressAfterAttempt(
-  record: RetainedProgress,
+  record: DestinationProgress,
   stage: DestinationStage,
   status: ReturnType<typeof fail> | ReturnType<typeof succeed>,
   outcome: StageOutcome,
-): RetainedProgress {
+): DestinationProgress {
   if (status.state !== "succeeded") return { ...record, [stage]: status };
   if (stage === "notification") return acknowledgeNotification(record, status);
   const value = "value" in outcome ? outcome.value : undefined;
@@ -113,20 +114,20 @@ function notifyPublication(
 // Queue retry N of a Destination stage is at least attempt N + 1.
 const queueAttempt = (retryCount: number | undefined) => (retryCount ?? 0) + 1;
 
-async function runDestination(
-  store: ExchangeStore<RetainedProgress>,
+export async function advanceDestination(
+  store: ExchangeStore,
   deps: PublicationDependencies,
-  original: RetainedProgress & { workdown?: string },
+  original: DestinationProgress & { workdown?: string },
   binding: Binding,
-  storageKey: string,
+  storageKey: ExchangeKey<"destination">,
   only?: DestinationStage,
   retryCount?: number,
   peerFence?: PeerFence,
 ) {
-  let record: RetainedProgress = original;
+  let record: DestinationProgress = original;
   const now = () => deps.now?.() ?? Date.now();
   async function claim(
-    record: RetainedProgress,
+    record: DestinationProgress,
     stage: DestinationStage,
     status: StageStatus,
   ) {
@@ -148,7 +149,7 @@ async function runDestination(
   }
 
   async function ingest(
-    record: RetainedProgress,
+    record: DestinationProgress,
   ): Promise<Result<undefined | GraphAcknowledgment, IngestionFailure>> {
     if (!deps.ingest) return err({ kind: "unknown" });
     // Chunks are immutable within a version, even as the revision changes.
@@ -174,10 +175,10 @@ async function runDestination(
   async function execute(
     stage: DestinationStage,
     sequence: number,
-    record: RetainedProgress,
+    record: DestinationProgress,
     prior: StageStatus | undefined,
   ): Promise<
-    { outcome: StageOutcome } | { disabled: RetainedProgress | undefined }
+    { outcome: StageOutcome } | { disabled: DestinationProgress | undefined }
   > {
     try {
       const outcome = await (stage === "ingestion"
@@ -308,22 +309,6 @@ async function runDestination(
   }
 }
 
-export function advanceDestination(
-  store: ExchangeStore,
-  deps: PublicationDependencies,
-  record: RetainedDocument,
-  binding: Binding,
-  storageKey: string,
-) {
-  return runDestination(
-    store as ExchangeStore<RetainedProgress>,
-    deps,
-    record,
-    binding,
-    storageKey,
-  );
-}
-
 const earlyRetryPolicy = {
   peer: (status: StageStatus, now: () => number) =>
     isDue(status, now())
@@ -339,8 +324,8 @@ const earlyRetryPolicy = {
 
 async function stopUnauthorizedRetry(
   store: ExchangeStore,
-  storageKey: string,
-  record: RetainedProgress,
+  storageKey: ExchangeKey<"destination">,
+  record: DestinationProgress,
   stage: DestinationStage,
   status: Parameters<typeof stop>[0],
 ) {
@@ -359,11 +344,11 @@ async function stopUnauthorizedRetry(
 
 // Entry points have already validated the record and resolved their own authority.
 export async function retryDestination(
-  sharedStore: ExchangeStore,
+  store: ExchangeStore,
   deps: PublicationDependencies,
-  record: RetainedProgress & { workdown?: string },
+  record: DestinationProgress & { workdown?: string },
   binding: Binding,
-  storageKey: string,
+  storageKey: ExchangeKey<"destination">,
   retry: {
     stage: DestinationStage;
     sequence: number;
@@ -371,9 +356,8 @@ export async function retryDestination(
     access: RetryAccess;
   },
 ) {
-  const store = sharedStore as ExchangeStore<RetainedProgress>;
   const { stage, sequence, retryCount, access } = retry;
-  const currentStage = (item: RetainedProgress | undefined) => {
+  const currentStage = (item: DestinationProgress | undefined) => {
     const status = item?.[stage];
     return status?.sequence === sequence ? { ...status, sequence } : undefined;
   };
@@ -394,7 +378,7 @@ export async function retryDestination(
 
   let failure: { error: unknown } | undefined;
   try {
-    await runDestination(
+    await advanceDestination(
       store,
       deps,
       record,

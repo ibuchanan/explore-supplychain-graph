@@ -10,10 +10,13 @@ vi.mock("@forge/kvs", async (original) =>
 );
 
 import { readDeliveryReceipt } from "../../src/exchange/delivery-receipts";
-import { exchangeStore } from "../../src/exchange/exchange-storage";
-import type { DestinationDocument } from "../../src/exchange/retained-state";
-import { resetMockStorage, state } from "./exchange-kvs-fake";
+import { exchangeStore as roleStore } from "../../src/exchange/exchange-storage";
 import { sha256 } from "../support/exchange-keys";
+import { type OpaqueStore, testKey } from "./exchange-fixtures";
+import { resetMockStorage, state } from "./exchange-kvs-fake";
+
+// Storage mechanics are role-blind, so most cases use plain string keys.
+const exchangeStore: OpaqueStore = roleStore;
 
 beforeEach(resetMockStorage);
 
@@ -142,7 +145,8 @@ it("advances fenced notification progress without loading retained Workdown", as
   };
   await exchangeStore.compareAndSet("notify", 0, snapshot);
   state.expectedWrites = 1;
-  const current = await exchangeStore.read("notify");
+  const notifyKey = testKey("notify");
+  const current = await roleStore.read(notifyKey);
   if (!current) throw new Error("Missing retained document");
   const reads: string[] = [];
   state.onRead = (key, value) => {
@@ -151,11 +155,11 @@ it("advances fenced notification progress without loading retained Workdown", as
   };
   const notify = vi.fn(async () => ok("delivered" as const));
   await retryDestination(
-    exchangeStore,
+    roleStore,
     { notify },
-    current as DestinationDocument,
+    current,
     { cloudId: "destination", connection: fence.connection },
-    "notify",
+    notifyKey,
     {
       stage: "notification",
       sequence: 1,

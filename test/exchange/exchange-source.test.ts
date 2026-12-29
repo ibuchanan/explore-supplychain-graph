@@ -3,9 +3,9 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createExchangeCommands,
   createLoopbackReceiver,
-  exchangeDocumentKey,
   type RetainedDocument,
 } from "../../src/exchange/exchange-commands";
+import { exchangeDocumentKey } from "../../src/exchange/retained-state";
 import {
   context,
   defaults,
@@ -13,6 +13,7 @@ import {
   memory,
   params,
   read,
+  roleTyped,
   workdown,
 } from "./exchange-fixtures";
 
@@ -587,7 +588,7 @@ describe("Exchange source preparation and delivery", () => {
       await store.compareAndSet(storageKey, 0, retained);
       const commands = createExchangeCommands({
         ...defaults(),
-        store: { ...store, compareAndSet },
+        store: roleTyped({ ...store, compareAndSet }),
         deliver: async () => ok(2),
       });
       expect(await commands.start(params, context)).toMatchObject({

@@ -8,7 +8,13 @@ import {
   retainedMetadata,
   storedPublication,
 } from "./retained-metadata";
-import type { ExchangeStore, RetainedDocument } from "./retained-state";
+import type {
+  ExchangeKey,
+  ExchangeRole,
+  ExchangeStore,
+  ProgressFor,
+  RetainedDocument,
+} from "./retained-state";
 import { addToWithdrawalInventory } from "./withdrawal-inventory";
 
 const snapshotFields = ["version", "publication", "revision"] as const;
@@ -52,6 +58,12 @@ function writeWasSuperseded(
   );
 }
 
+// The storage boundary: only writes typed by this key's role produced the row.
+const progressFor = <Role extends ExchangeRole>(
+  row: Stored,
+  _key: ExchangeKey<Role>,
+) => retainedMetadata(row) as ProgressFor<Role>;
+
 // One conditional transaction commits the version and all four bounded chunks.
 // Re-read the version to fence chunk reads against a concurrent replacement.
 export const exchangeStore: ExchangeStore = {
@@ -68,7 +80,7 @@ export const exchangeStore: ExchangeStore = {
         continue;
       const bytes = decodeChunks(chunks, before.version);
       return {
-        ...retainedMetadata(before),
+        ...progressFor(before, key),
         workdown: Buffer.concat(bytes).toString("utf8"),
       };
     }
@@ -76,7 +88,7 @@ export const exchangeStore: ExchangeStore = {
   },
   async readProgress(key) {
     const row = await entity().get(baseKey(key));
-    return row && retainedMetadata(row);
+    return row && progressFor(row, key);
   },
   async compareAndSet(key, previous, value, publication, peer) {
     const base = baseKey(key);

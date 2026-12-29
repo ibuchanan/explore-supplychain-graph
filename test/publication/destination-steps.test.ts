@@ -12,7 +12,12 @@ import {
   type PublicationDependencies,
   retryDestination,
 } from "../../src/publication/destination";
-import { document, memory, workdown } from "../exchange/exchange-fixtures";
+import {
+  document,
+  memory,
+  testKey,
+  workdown,
+} from "../exchange/exchange-fixtures";
 
 type Stage = "ingestion" | "notification";
 type Seed = { published?: number; pending?: boolean; requested?: Stage };
@@ -23,7 +28,7 @@ const binding = {
   cloudId: "00000000-0000-4000-8000-000000000001",
   connection: "development-loopback",
 };
-const key = "destination";
+const key = testKey("destination");
 const dueRetry = (sequence: number) => ({
   state: "retrying" as const,
   sequence,
@@ -74,11 +79,11 @@ async function run(
       trace.push(`schedule ${body.stage} ${body.sequence}`);
     },
   };
-  const record = (await store.read(key)) as DestinationDocument;
+  // The memory store holds an exact copy of the seeded record.
   if (requested === undefined)
-    await advanceDestination(store, deps, record, binding, key);
+    await advanceDestination(store, deps, seeded, binding, key);
   else
-    await retryDestination(store, deps, record, binding, key, {
+    await retryDestination(store, deps, seeded, binding, key, {
       stage: requested,
       sequence: requested === "ingestion" ? latest : (published ?? latest),
       retryCount: 0,

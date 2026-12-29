@@ -3,10 +3,8 @@ import { createWebDispatcher, type UserReader } from "@forge-ahead/rpc";
 import { createRecordingSend } from "@forge-ahead/rpc/testing";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
-import {
-  createExchangeCommands,
-  exchangeDocumentKey,
-} from "../../src/exchange/exchange-commands";
+import { createExchangeCommands } from "../../src/exchange/exchange-commands";
+import { exchangeDocumentKey } from "../../src/exchange/retained-state";
 import { logger } from "../../src/logging/logging";
 import { createPublicationDispatcher } from "../../src/publication/publication";
 import { options } from "../../src/rpc";
@@ -17,6 +15,7 @@ import {
   memory,
   params,
   read,
+  roleTyped,
   workdown,
 } from "./exchange-fixtures";
 
@@ -432,14 +431,14 @@ describe("Exchange publication", () => {
   it("reports inconsistent retained progress through the existing status errors", async () => {
     const commands = createExchangeCommands({
       ...defaults(),
-      store: {
+      store: roleTyped({
         ...memory(),
         readProgress: async () => ({
           document,
           updateSequenceNumber: 2,
           notificationPending: true,
         }),
-      },
+      }),
     });
     await expect(commands.sourceStatus(read, context)).resolves.toEqual({
       error: "internal-error",
@@ -459,7 +458,7 @@ describe("Exchange publication", () => {
     };
     const commands = createExchangeCommands({
       ...defaults(),
-      store: {
+      store: roleTyped({
         ...memory(),
         readProgress: async (key) => ({
           document,
@@ -476,7 +475,7 @@ describe("Exchange publication", () => {
             ? { delivery: running }
             : { ingestion: running }),
         }),
-      },
+      }),
     });
     await expect(commands.sourceStatus(read, context)).resolves.toEqual({
       error: "internal-error",

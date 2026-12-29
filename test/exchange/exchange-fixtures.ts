@@ -1,9 +1,12 @@
 import { readFileSync } from "node:fs";
 import { ok } from "@forge-ahead/errors";
 import type {
+  ExchangeKey,
+  ExchangeRole,
   ExchangeStore,
   RetainedDocument,
-} from "../../src/exchange/exchange-commands";
+  RetainedProgress,
+} from "../../src/exchange/retained-state";
 
 export const workdown = readFileSync(
   new URL(
@@ -16,8 +19,33 @@ const cloudId = "00000000-0000-4000-8000-000000000001";
 export const document =
   "ari:cloud:jira:00000000-0000-4000-8000-000000000001:issue/10042";
 
+/**
+ * The role-blind view of a store. Storage mechanics do not depend on the key's
+ * role, so their tests and in-memory doubles use plain string keys.
+ */
+type Write = Parameters<ExchangeStore["compareAndSet"]>;
+export type OpaqueStore = {
+  read(key: string): Promise<RetainedDocument | undefined>;
+  readProgress(key: string): Promise<RetainedProgress | undefined>;
+  compareAndSet(
+    key: string,
+    previous: number,
+    value: RetainedProgress & { workdown?: string },
+    publication?: Write[3],
+    peer?: Write[4],
+  ): Promise<boolean>;
+};
+
+/** A double plays the storage boundary: it returns what each role wrote. */
+export const roleTyped = (store: OpaqueStore) => store as ExchangeStore;
+
+/** Name a test key by role; production derives keys with `exchangeDocumentKey`. */
+export const testKey = <Role extends ExchangeRole = "destination">(
+  name: string,
+) => name as ExchangeKey<Role>;
+
 export function withWorkdown(
-  next: Parameters<ExchangeStore["compareAndSet"]>[2],
+  next: RetainedProgress & { workdown?: string },
   current?: RetainedDocument,
 ): RetainedDocument {
   const workdown =
@@ -45,7 +73,7 @@ export function memory({
   guardPublication = true,
 }: MemoryStoreOptions = {}): ExchangeStore {
   const records = new Map<string, RetainedDocument>();
-  return {
+  return roleTyped({
     async read(key) {
       const record = records.get(key);
       return cloneOnRead ? structuredClone(record) : record;
@@ -66,7 +94,7 @@ export function memory({
       records.set(key, structuredClone(withWorkdown(value, current)));
       return true;
     },
-  };
+  });
 }
 
 export const params = {

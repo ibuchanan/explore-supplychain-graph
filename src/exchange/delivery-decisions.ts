@@ -1,5 +1,6 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
 import {
+  type DestinationDocument,
   type RetainedDocument,
   type RetainedProgress,
   validRetainedDocument,
@@ -81,7 +82,7 @@ export type RetentionInputs = {
   receipt?: DeliveryReceipt | null;
   /** The fence still matches after reading this operation's receipt. */
   replayFenced?: boolean;
-  retained?: RetainedDocument | null;
+  retained?: DestinationDocument | null;
 };
 
 export type RetentionDecision =

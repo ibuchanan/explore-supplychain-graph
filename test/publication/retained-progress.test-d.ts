@@ -1,4 +1,7 @@
 import {
+  type Binding,
+  type ExchangeStore,
+  exchangeDocumentKey,
   type RetainedProgress,
   validSourceProgress,
 } from "../../src/exchange/retained-state";
@@ -17,4 +20,16 @@ export function sourceReader(record: RetainedProgress) {
   if (!validSourceProgress(record, false)) return;
   // @ts-expect-error Source progress cannot carry a published sequence.
   record.publishedSequence = 1;
+}
+
+export function roleKeys(store: ExchangeStore, binding: Binding) {
+  const source = exchangeDocumentKey("source", binding, "document");
+  void store.compareAndSet(source, 0, {
+    document: "document",
+    updateSequenceNumber: 1,
+    // @ts-expect-error A Source key cannot store Destination progress.
+    publishedSequence: 1,
+  });
+  // @ts-expect-error A plain string is not a role-typed storage key.
+  void store.read("document");
 }

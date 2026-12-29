@@ -9,7 +9,7 @@ import { exchangeStore } from "../../exchange/exchange-storage";
 import { recordGraphWrite } from "../../exchange/graph-write-journal";
 import {
   type Binding,
-  type DestinationProgress,
+  type ExchangeKey,
   exchangeDocumentKey,
   validRetainedDocument,
 } from "../../exchange/retained-state";
@@ -219,7 +219,7 @@ const publisherDependencies: Parameters<typeof createGraphPublisher>[0] = {
 };
 async function checkReplayDispatch(
   binding: Binding,
-  key: string,
+  key: ExchangeKey<"destination">,
   record: { updateSequenceNumber: number; revision?: string },
   connector: string,
   requested: string,
@@ -409,7 +409,7 @@ async function replayPeerFence(connection: string) {
 }
 
 async function readReplayDocument(
-  key: string,
+  key: ExchangeKey<"destination">,
   document: string,
   connector: string,
 ) {
@@ -486,7 +486,7 @@ async function replayDocument(
       exchangeStore,
       key,
       record,
-      acknowledgeGraphReplay(current as DestinationProgress, outcome.value),
+      acknowledgeGraphReplay(current, outcome.value),
       fence,
     );
     backgroundLog("graph-replay", saved ? "succeeded" : "storage-conflict");

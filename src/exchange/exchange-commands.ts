@@ -13,7 +13,7 @@ import {
   type Binding,
   commitRetainedSnapshot,
   type DestinationDocument,
-  type DestinationProgress,
+  type ExchangeKey,
   type ExchangeStore,
   exportableWorkdown,
   workdownIdentity as identity,
@@ -22,8 +22,8 @@ import {
   type RetainedProgress,
   readRetainedDocument,
   readRetainedProgress,
-  validDestinationProgress,
   validRetainedDocument as valid,
+  validDestinationProgress,
   validSourceProgress,
 } from "./retained-state";
 import {
@@ -74,8 +74,6 @@ type Dependencies = PublicationDependencies & {
 const active = (environment: string, connection: string) =>
   environment === "DEVELOPMENT" && connection === "development-loopback";
 
-export { key as exchangeDocumentKey };
-
 const targetLocation = <T extends "peer-source" | "peer-destination">(
   loopback: boolean,
   peer: T,
@@ -123,16 +121,14 @@ function loopbackDecision(
 // Internal receipt seam: binding is trusted adapter context, never a public RPC
 // parameter. Only the authenticated source Command can invoke loopback receipt.
 export function createLoopbackReceiver(
-  sharedStore: ExchangeStore,
+  store: ExchangeStore,
   environment: () => string,
   publication: PublicationDependencies = {},
 ): SourceReceipt {
-  const store = sharedStore as ExchangeStore<DestinationProgress>;
-
   async function publish(
     record: DestinationDocument,
     binding: Binding,
-    storageKey: string,
+    storageKey: ExchangeKey<"destination">,
   ) {
     try {
       await advanceDestination(store, publication, record, binding, storageKey);
@@ -222,20 +218,19 @@ export function createExchangeCommands(deps: Dependencies) {
   }
 
   async function readRetryRecord(
-    storageKey: string,
+    storageKey: ExchangeKey<"destination">,
     document: string,
     stage: "ingestion" | "notification",
   ) {
-    const store = deps.store as ExchangeStore<DestinationProgress>;
     return stage === "notification"
-      ? readRetainedProgress(store, storageKey, document)
-      : readRetainedDocument(store, storageKey, document);
+      ? readRetainedProgress(deps.store, storageKey, document)
+      : readRetainedDocument(deps.store, storageKey, document);
   }
 
   async function readDestination<T extends RetainedProgress>(
     params: Commands["document.get"]["params"],
     context: CommandContext,
-    read: (key: string) => Promise<T | undefined>,
+    read: (key: ExchangeKey<"destination">) => Promise<T | undefined>,
     validate: (record: T, loopback: boolean) => boolean,
     method: "document.get" | "publication.status",
   ) {

@@ -4,11 +4,16 @@ import { err, ok } from "@forge-ahead/errors";
 import { describe, expect, it } from "vitest";
 import {
   createExchangeCommands,
-  exchangeDocumentKey,
   type RetainedDocument,
 } from "../../src/exchange/exchange-commands";
+import { exchangeDocumentKey } from "../../src/exchange/retained-state";
 import { type IngestionFailure, stageStatus } from "../../src/exchange/retry";
-import { memory, progressOf, withWorkdown } from "./exchange-fixtures";
+import {
+  memory,
+  progressOf,
+  roleTyped,
+  withWorkdown,
+} from "./exchange-fixtures";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const document = `ari:cloud:jira:${cloudId}:issue/10042`;
@@ -221,7 +226,7 @@ function destinationFixture(mode: "peer" | "loopback") {
   };
   let clock = now;
   const commands = createExchangeCommands({
-    store: {
+    store: roleTyped({
       readProgress: async (id) => (id === key ? progressOf(record) : undefined),
       read: async (id) => (id === key ? structuredClone(record) : undefined),
       compareAndSet: async (id, previous, value) => {
@@ -230,7 +235,7 @@ function destinationFixture(mode: "peer" | "loopback") {
         record = structuredClone(withWorkdown(value, record));
         return true;
       },
-    },
+    }),
     environment: () => "DEVELOPMENT",
     generate: async () => ok(workdown),
     isProjectAdmin: async () => true,
@@ -356,7 +361,7 @@ function deliveryFixture({
   const writes: RetainedDocument[] = [];
   let sends = 0;
   const commands = createExchangeCommands({
-    store: {
+    store: roleTyped({
       readProgress: async () => undefined,
       async read(key) {
         reads.push(key);
@@ -369,7 +374,7 @@ function deliveryFixture({
         writes.push(record);
         return true;
       },
-    },
+    }),
     environment: () => "DEVELOPMENT",
     generate: async () => ok(workdown),
     isProjectAdmin: async () => authorized,
@@ -501,7 +506,7 @@ it.each(["claim rejected", "claim superseded"] as const)(
     const fences: unknown[] = [];
     const ingested: unknown[] = [];
     const commands = createExchangeCommands({
-      store: {
+      store: roleTyped({
         readProgress: async (key) =>
           key === storageKey ? progressOf(record) : undefined,
         read: async (key) =>
@@ -519,7 +524,7 @@ it.each(["claim rejected", "claim superseded"] as const)(
           };
           return true;
         },
-      },
+      }),
       environment: () => "PRODUCTION",
       generate: async () => ok(workdown),
       isProjectAdmin: async () => true,
@@ -564,7 +569,7 @@ it.each([
     };
     const failure = new Error("local storage simulation");
     const commands = createExchangeCommands({
-      store: {
+      store: roleTyped({
         async readProgress(key) {
           expect(key).toBe(storageKey);
           return progressOf(record);
@@ -578,7 +583,7 @@ it.each([
           record = withWorkdown(next, record);
           return true;
         },
-      },
+      }),
       environment: () => "PRODUCTION",
       generate: async () => ok(workdown),
       isProjectAdmin: async () => true,
@@ -621,7 +626,7 @@ it.each([
       document,
     );
     const commands = createExchangeCommands({
-      store: {
+      store: roleTyped({
         readProgress: async () => undefined,
         async read(key) {
           expect(key).toBe(expectedKey);
@@ -642,7 +647,7 @@ it.each([
         async compareAndSet() {
           throw new Error("Unexpected write");
         },
-      },
+      }),
       environment: () => "DEVELOPMENT",
       generate: async () => ok(workdown),
       isProjectAdmin: async () => true,

@@ -3,16 +3,18 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createExchangeCommands,
   createLoopbackReceiver,
-  type ExchangeStore,
-  exchangeDocumentKey,
 } from "../../src/exchange/exchange-commands";
+import { exchangeDocumentKey } from "../../src/exchange/retained-state";
 import {
   context,
   defaults,
   document,
   memory,
+  type OpaqueStore,
   params,
   read,
+  roleTyped,
+  testKey,
   workdown,
 } from "./exchange-fixtures";
 
@@ -147,18 +149,16 @@ describe("Exchange loopback", () => {
 
     it("rechecks the destination after contention and acknowledges the newer winner without publishing", async () => {
       const destination = memory();
-      const compareAndSet = vi.fn<ExchangeStore["compareAndSet"]>(
-        async (key) => {
-          await destination.compareAndSet(key, 0, {
-            ...candidate,
-            updateSequenceNumber: 3,
-          });
-          return false;
-        },
-      );
+      const compareAndSet = vi.fn<OpaqueStore["compareAndSet"]>(async (key) => {
+        await destination.compareAndSet(testKey(key), 0, {
+          ...candidate,
+          updateSequenceNumber: 3,
+        });
+        return false;
+      });
       const ingest = vi.fn(async () => ok(undefined));
       const receive = createLoopbackReceiver(
-        { ...destination, compareAndSet },
+        roleTyped({ ...destination, compareAndSet }),
         () => "DEVELOPMENT",
         { ingest },
       );

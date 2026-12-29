@@ -7,11 +7,23 @@ import {
 import { validateWorkdown } from "../workdown/workdown-validation";
 
 export type Binding = { cloudId: string; connection: string };
-export const exchangeDocumentKey = (
-  role: string,
+export type ExchangeRole = "source" | "destination";
+declare const keyRole: unique symbol;
+/** A retained document's storage key; its role decides the progress it holds. */
+export type ExchangeKey<Role extends ExchangeRole = ExchangeRole> = string & {
+  readonly [keyRole]: Role;
+};
+export const exchangeDocumentKey = <Role extends ExchangeRole>(
+  role: Role,
   binding: Binding,
   document: string,
-) => JSON.stringify([binding.cloudId, binding.connection, role, document]);
+) =>
+  JSON.stringify([
+    binding.cloudId,
+    binding.connection,
+    role,
+    document,
+  ]) as ExchangeKey<Role>;
 
 export type RetainedProgress = {
   delivery?: RetryStageStatus;
@@ -41,33 +53,40 @@ type DestinationFields =
   | "graphProjection"
   | "notificationPending";
 
-export type SourceProgress = Omit<RetainedProgress, DestinationFields> & {
+type SourceProgress = Omit<RetainedProgress, DestinationFields> & {
   [Field in DestinationFields]?: never;
 };
 export type DestinationProgress = Omit<RetainedProgress, SourceFields> & {
   [Field in SourceFields]?: never;
 };
 export type RetainedDocument = RetainedProgress & { workdown: string };
-export type SourceDocument = SourceProgress &
-  Pick<RetainedDocument, "workdown">;
-export type DestinationDocument = DestinationProgress &
+export type SourceDocument = DocumentFor<"source">;
+export type DestinationDocument = DocumentFor<"destination">;
+type RoleProgress = {
+  source: SourceProgress;
+  destination: DestinationProgress;
+};
+export type ProgressFor<Role extends ExchangeRole> = RoleProgress[Role];
+type DocumentFor<Role extends ExchangeRole> = ProgressFor<Role> &
   Pick<RetainedDocument, "workdown">;
 type PeerWrite = {
   fence: { connection: string; revision: string };
   operationId?: string;
   receipt?: { digest: string; sequence: number; expiresAt: number };
 };
-// Readers that already know the role from the storage key can narrow its view.
-export type ExchangeStore<
-  Progress extends RetainedProgress = RetainedProgress,
-> = {
-  read(key: string): Promise<(Progress & { workdown: string }) | undefined>;
-  readProgress(key: string): Promise<Progress | undefined>;
+// Every write is typed by its key's role, so a read returns that role's view.
+export type ExchangeStore = {
+  read<Role extends ExchangeRole>(
+    key: ExchangeKey<Role>,
+  ): Promise<DocumentFor<Role> | undefined>;
+  readProgress<Role extends ExchangeRole>(
+    key: ExchangeKey<Role>,
+  ): Promise<ProgressFor<Role> | undefined>;
   // Workdown is required for a version change; same-version writes leave it intact.
-  compareAndSet(
-    key: string,
+  compareAndSet<Role extends ExchangeRole>(
+    key: ExchangeKey<Role>,
     previous: number,
-    value: RetainedProgress & { workdown?: string },
+    value: ProgressFor<Role> & { workdown?: string },
     publication?: {
       sequence?: number | undefined;
       pending?: boolean | undefined;
@@ -230,9 +249,9 @@ export function validRetainedDocument(record: RetainedDocument): boolean {
   );
 }
 
-export async function readRetainedProgress<Progress extends RetainedProgress>(
-  store: ExchangeStore<Progress>,
-  key: string,
+export async function readRetainedProgress<Role extends ExchangeRole>(
+  store: ExchangeStore,
+  key: ExchangeKey<Role>,
   document: string,
 ) {
   const record = await store.readProgress(key);
@@ -241,9 +260,9 @@ export async function readRetainedProgress<Progress extends RetainedProgress>(
     : undefined;
 }
 
-export async function readRetainedDocument<Progress extends RetainedProgress>(
-  store: ExchangeStore<Progress>,
-  key: string,
+export async function readRetainedDocument<Role extends ExchangeRole>(
+  store: ExchangeStore,
+  key: ExchangeKey<Role>,
   document: string,
 ) {
   const record = await store.read(key);
@@ -252,11 +271,11 @@ export async function readRetainedDocument<Progress extends RetainedProgress>(
     : undefined;
 }
 
-export function commitRetainedSnapshot(
+export function commitRetainedSnapshot<Role extends ExchangeRole>(
   store: ExchangeStore,
-  key: string,
-  before: RetainedProgress | undefined,
-  next: RetainedProgress & { workdown?: string },
+  key: ExchangeKey<Role>,
+  before: ProgressFor<Role> | undefined,
+  next: ProgressFor<Role> & { workdown?: string },
   peer?: PeerWrite,
 ) {
   return store.compareAndSet(

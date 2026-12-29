@@ -33,7 +33,7 @@ import {
 import { exchangeStore } from "./exchange-storage";
 import {
   commitRetainedSnapshot,
-  type DestinationDocument,
+  type ExchangeKey,
   exchangeDocumentKey,
   type RetainedDocument,
   validRetainedDocument,
@@ -219,7 +219,7 @@ type DeliveryRetention = {
   candidate: RetainedDocument;
   fence: DeliveryFence;
   operationId: string;
-  storageKey: string;
+  storageKey: ExchangeKey<"destination">;
   bodyDigest: string;
 };
 type RetentionOutcome = { sequence: number } | "rejected" | "unconfirmed";
@@ -290,10 +290,7 @@ async function carryOutRetention(
         exchangeStore,
         storageKey,
         current,
-        retainNewerVersion(
-          current as DestinationDocument | undefined,
-          candidate,
-        ),
+        retainNewerVersion(current, candidate),
         { fence, operationId, receipt: decision.receipt },
       );
       if (!committed) return "retry";
@@ -313,7 +310,7 @@ async function carryOutRetention(
 async function enqueueRetainedDelivery(
   connection: string,
   document: string,
-  storageKey: string,
+  storageKey: ExchangeKey<"destination">,
   newlyRetainedSequence: number | undefined,
 ) {
   try {
