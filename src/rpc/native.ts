@@ -1,0 +1,64 @@
+import { randomUUID } from "node:crypto";
+import { withLogContext } from "@forge-ahead/logging";
+import type { CommandContext, Installation } from "../adapters/jira/jira";
+import { countJiraRequest, withJiraBudget } from "../adapters/jira/jira-budget";
+import { userJiraReader } from "../adapters/jira/jira-user-reader";
+import { auditFor } from "../logging/audit";
+import { commandObservation } from "../logging/command-observation";
+import { withOperationalLogs } from "../logging/logging";
+import { loggedReader, options } from "./index";
+
+const jiraPlatformPath = "/rest/api/3/";
+
+/** Read Jira as the current Forge caller, inside the invocation's budget. */
+function forgeUserJira() {
+  const read = userJiraReader();
+  return {
+    async requestJira(path: string, init: RequestInit) {
+      if (!path.startsWith(jiraPlatformPath))
+        throw new TypeError("Unsupported Jira path");
+      countJiraRequest();
+      const response = await read(
+        path.slice(jiraPlatformPath.length),
+        init.signal ?? AbortSignal.timeout(10_000),
+      );
+      return response as unknown as Response;
+    },
+  };
+}
+
+/**
+ * Options shared by the Forge-native entry points. Forge has already verified
+ * the caller, so Commands read Jira with the caller's own session.
+ */
+export function nativeOptions<Path extends "resolver" | "action">(
+  callPath: Path,
+) {
+  return {
+    ...options,
+    asUser: forgeUserJira,
+    wrap: loggedReader,
+    context: (
+      installation: Installation,
+      { accountId }: { accountId: string },
+      path: Path,
+    ): CommandContext => ({
+      installation,
+      principal: { accountId, authorization: userJiraReader() },
+      callPath: path,
+    }),
+    audit: auditFor({ callPath }),
+    observe: commandObservation,
+  };
+}
+
+/** Give one native invocation its request ID, stored logs, and Jira budget. */
+export const withCommandInvocation = <T>(
+  operation: "resolver" | "scout" | "automation",
+  run: () => T,
+) =>
+  withOperationalLogs(() =>
+    withLogContext({ operation, requestId: randomUUID() }, () =>
+      withJiraBudget(run),
+    ),
+  );

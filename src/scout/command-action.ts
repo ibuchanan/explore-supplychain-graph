@@ -1,11 +1,9 @@
 import { getAppContext } from "@forge/api";
 import { installation } from "../adapters/jira/jira";
-import {
-  logCommandRefusal,
-  withCommandLogs,
-} from "../logging/command-observation";
-import { bindAction } from "../rpc/action-adapter";
+import { createAction } from "@forge-ahead/rpc/forge";
+import { logCommandRefusal } from "../logging/command-observation";
 import type { Commands } from "../rpc/generated/contract";
+import { nativeOptions, withCommandInvocation } from "../rpc/native";
 import { exportRemediation } from "../workdown/export-remediation";
 
 type ActionContext = {
@@ -88,13 +86,13 @@ function hasCaller(context: ActionContext) {
 }
 
 export function createReadAction(method: ReadMethod) {
-  const invoke = bindAction(
-    method,
-    (context) =>
+  const invoke = createAction(method, {
+    ...nativeOptions("action"),
+    installation: (context) =>
       context && typeof context === "object"
         ? installation(context)
         : undefined,
-    (response) => {
+    present: (response) => {
       if ("error" in response) {
         const { code, data } = response.error;
         const remediation =
@@ -107,9 +105,9 @@ export function createReadAction(method: ReadMethod) {
       }
       return presentResult(method, response.result);
     },
-  );
+  });
   return (payload: unknown, context: ActionContext) =>
-    withCommandLogs("scout", async () => {
+    withCommandInvocation("scout", async () => {
       const startedAt = performance.now();
       const site = context && installation(context);
       const gate = !site

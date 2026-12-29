@@ -1,24 +1,10 @@
-import { randomUUID } from "node:crypto";
-import api, { assumeTrustedRoute } from "@forge/api";
 import Resolver from "@forge/resolver";
-import { withLogContext } from "@forge-ahead/logging";
 import { defineResolvers } from "@forge-ahead/rpc/forge";
-import {
-  assertJiraRelativePath,
-  type CommandContext,
-  installation,
-} from "../adapters/jira/jira";
-import { countJiraRequest, withJiraBudget } from "../adapters/jira/jira-budget";
-import { userJiraReader } from "../adapters/jira/jira-user-reader";
+import { installation } from "../adapters/jira/jira";
 import { presentReceivedBug } from "../exchange/received-workdown-resolver";
-import { auditFor } from "../logging/audit";
-import {
-  commandObservation,
-  logCommandRefusal,
-} from "../logging/command-observation";
+import { logCommandRefusal } from "../logging/command-observation";
 import { defineDiagnostics } from "../logging/log-resolver";
-import { withOperationalLogs } from "../logging/logging";
-import { loggedReader, options } from "./index";
+import { nativeOptions, withCommandInvocation } from "./native";
 
 const forbidden = { error: { code: -32001, message: "Forbidden" } };
 const resolver = new Resolver();
@@ -58,7 +44,7 @@ defineResolvers(
     },
   },
   {
-    ...options,
+    ...nativeOptions("resolver"),
     installation(context) {
       if (!context || typeof context !== "object") return undefined;
       const site = installation(context);
@@ -66,42 +52,10 @@ defineResolvers(
         ? site
         : undefined;
     },
-    asUser() {
-      const client = api.asUser();
-      return {
-        async requestJira(path, init) {
-          const prefix = "/rest/api/3/";
-          if (!path.startsWith(prefix))
-            throw new TypeError("Unsupported Jira path");
-          assertJiraRelativePath(path.slice(prefix.length));
-          countJiraRequest();
-          const response = await client.requestJira(assumeTrustedRoute(path), {
-            method: "GET",
-            redirect: "error",
-            headers: { Accept: "application/json" },
-            signal: init.signal ?? AbortSignal.timeout(10_000),
-          });
-          return response as unknown as Response;
-        },
-      };
-    },
-    wrap: loggedReader,
-    context: (installation, { accountId }, callPath): CommandContext => ({
-      installation,
-      principal: { accountId, authorization: userJiraReader() },
-      callPath,
-    }),
-    audit: auditFor({ callPath: "resolver" }),
-    observe: commandObservation,
   },
 );
 
 defineDiagnostics(resolver);
 const definitions = resolver.getDefinitions();
 export const handler: typeof definitions = (...args) =>
-  withOperationalLogs(() =>
-    withLogContext(
-      { operation: "connection-resolver", requestId: randomUUID() },
-      () => withJiraBudget(() => definitions(...args)),
-    ),
-  );
+  withCommandInvocation("resolver", () => definitions(...args));

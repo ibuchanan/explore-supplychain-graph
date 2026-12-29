@@ -1,11 +1,9 @@
 import { getAppContext } from "@forge/api";
 import { installation } from "../adapters/jira/jira";
-import {
-  logCommandRefusal,
-  withCommandLogs,
-} from "../logging/command-observation";
-import { bindAction } from "../rpc/action-adapter";
+import { createAction } from "@forge-ahead/rpc/forge";
+import { logCommandRefusal } from "../logging/command-observation";
 import { inputValidators } from "../rpc/generated/validators.js";
+import { nativeOptions, withCommandInvocation } from "../rpc/native";
 
 const method = "document.get";
 const fail = (message: string) => ({ errors: [{ message }] });
@@ -25,11 +23,11 @@ function automationSite(runtime: ReturnType<typeof getAppContext>) {
   return sites.length === 1 ? sites[0] : undefined;
 }
 
-const invoke = bindAction(
-  method,
-  (context) =>
+const invoke = createAction(method, {
+  ...nativeOptions("action"),
+  installation: (context) =>
     context && typeof context === "object" ? installation(context) : undefined,
-  (response) => {
+  present: (response) => {
     if ("result" in response) return response.result;
     switch (response.error.code) {
       case -32002:
@@ -47,10 +45,10 @@ const invoke = bindAction(
         return fail("Could not read the received Workdown.");
     }
   },
-);
+});
 
 export function readWorkdown(payload: unknown, context: unknown) {
-  return withCommandLogs("automation", async () => {
+  return withCommandInvocation("automation", async () => {
     const startedAt = performance.now();
     if (
       !inputValidators[method](payload) ||

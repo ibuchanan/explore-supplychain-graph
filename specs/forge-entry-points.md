@@ -28,7 +28,7 @@ The manifest exposes **Read received Workdown** through
 `document` to the fixed, audited `document.get` Command and returns its validated
 result as smart values. The Automation connection's Forge user is verified
 through Jira `myself`; the site comes from the Forge installation, not the rule's
-inputs. Scout and Automation use the same [Forge Action adapter](../src/rpc/action-adapter.ts).
+inputs. Scout, Automation, and UI Kit resolvers share the [Forge-native options](../src/rpc/native.ts).
 It reports temporary identity verification failure as `-32002` with
 `retry_later`; Automation maps that to a retry-later step error. Automation
 returns `{ errors: [{ message }] }` on failure to stop the step, not a Scout

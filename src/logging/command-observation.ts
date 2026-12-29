@@ -1,16 +1,10 @@
 import { randomUUID } from "node:crypto";
-import { withLogContext } from "@forge-ahead/logging";
 import type {
   CommandObserver,
   ObservationGate,
   ObservationOptions,
 } from "@forge-ahead/rpc/webtrigger";
-import { logger, withOperationalLogs } from "./logging";
-
-export const withCommandLogs = <T>(operation: string, run: () => T) =>
-  withOperationalLogs(() =>
-    withLogContext({ operation, requestId: randomUUID() }, run),
-  );
+import { logger } from "./logging";
 
 export function logCommandRefusal(
   callPath: "action" | "resolver",
