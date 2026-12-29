@@ -1,10 +1,14 @@
 import { randomUUID } from "node:crypto";
 import { withLogContext } from "@forge-ahead/logging";
+import type { ObservationGate } from "@forge-ahead/rpc/webtrigger";
 import type { CommandContext, Installation } from "../adapters/jira/jira";
 import { countJiraRequest, withJiraBudget } from "../adapters/jira/jira-budget";
 import { userJiraReader } from "../adapters/jira/jira-user-reader";
 import { auditFor } from "../logging/audit";
-import { commandObservation } from "../logging/command-observation";
+import {
+  commandObservation,
+  logCommandRefusal,
+} from "../logging/command-observation";
 import { withOperationalLogs } from "../logging/logging";
 import { loggedReader, options } from "./index";
 
@@ -62,3 +66,34 @@ export const withCommandInvocation = <T>(
       withJiraBudget(run),
     ),
   );
+
+/** A native entry point's own reason to refuse a call before dispatch. */
+type Refusal = { gate: ObservationGate; code: number };
+
+export const refusal = (gate: ObservationGate, code = -32001): Refusal => ({
+  gate,
+  code,
+});
+
+/**
+ * Run an entry point's checks before dispatch, before any Jira read, and
+ * observe a refusal the way the library observes its own.
+ */
+export function refuseBeforeDispatch(
+  callPath: "resolver" | "action",
+  method: string,
+  check: () => Refusal | undefined,
+) {
+  const startedAt = performance.now();
+  const refused = check();
+  if (refused)
+    logCommandRefusal(callPath, method, refused.gate, startedAt, refused.code);
+  return refused;
+}
+
+/** Native entry points serve only real Peer Connections. */
+export const requestsLoopback = (payload: unknown) =>
+  !!payload &&
+  typeof payload === "object" &&
+  "connection" in payload &&
+  payload.connection === "development-loopback";

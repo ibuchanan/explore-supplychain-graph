@@ -1,9 +1,13 @@
 import { getAppContext } from "@forge/api";
 import { installation } from "../adapters/jira/jira";
 import { createAction } from "@forge-ahead/rpc/forge";
-import { logCommandRefusal } from "../logging/command-observation";
 import type { Commands } from "../rpc/generated/contract";
-import { nativeOptions, withCommandInvocation } from "../rpc/native";
+import {
+  nativeOptions,
+  refusal,
+  refuseBeforeDispatch,
+  withCommandInvocation,
+} from "../rpc/native";
 import { exportRemediation } from "../workdown/export-remediation";
 
 type ActionContext = {
@@ -85,6 +89,16 @@ function hasCaller(context: ActionContext) {
   return typeof accountId === "string" && Boolean(accountId.trim());
 }
 
+function scoutRefusal(payload: unknown, context: ActionContext) {
+  const site = context && installation(context);
+  if (!site) return refusal("installation");
+  if (!hasCaller(context)) return refusal("identity");
+  if (!installationMatches(context, site.cloudId))
+    return refusal("installation");
+  if (!pageMatches(payload, site.cloudId)) return refusal("input");
+  return undefined;
+}
+
 export function createReadAction(method: ReadMethod) {
   const invoke = createAction(method, {
     ...nativeOptions("action"),
@@ -108,21 +122,12 @@ export function createReadAction(method: ReadMethod) {
   });
   return (payload: unknown, context: ActionContext) =>
     withCommandInvocation("scout", async () => {
-      const startedAt = performance.now();
-      const site = context && installation(context);
-      const gate = !site
-        ? "installation"
-        : !hasCaller(context)
-          ? "identity"
-          : !installationMatches(context, site.cloudId)
-            ? "installation"
-            : !pageMatches(payload, site.cloudId)
-              ? "input"
-              : undefined;
-      if (gate) {
-        logCommandRefusal("action", method, gate, startedAt);
+      if (
+        refuseBeforeDispatch("action", method, () =>
+          scoutRefusal(payload, context),
+        )
+      )
         return { ok: false, code: -32001 } as const;
-      }
       const inputs =
         method === "document.get" ? documentParams(payload) : payload;
       return invoke(inputs ?? {}, context);

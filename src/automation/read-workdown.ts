@@ -1,13 +1,19 @@
 import { getAppContext } from "@forge/api";
-import { installation } from "../adapters/jira/jira";
+import { type Installation, installation } from "../adapters/jira/jira";
 import { createAction } from "@forge-ahead/rpc/forge";
-import { logCommandRefusal } from "../logging/command-observation";
 import { inputValidators } from "../rpc/generated/validators.js";
-import { nativeOptions, withCommandInvocation } from "../rpc/native";
+import {
+  nativeOptions,
+  refusal,
+  refuseBeforeDispatch,
+  requestsLoopback,
+  withCommandInvocation,
+} from "../rpc/native";
 
 const method = "document.get";
 const fail = (message: string) => ({ errors: [{ message }] });
 
+/** Automation runs for exactly one registered site, never the rule's input. */
 function automationSite(runtime: ReturnType<typeof getAppContext>) {
   const registered = runtime.installation;
   if (
@@ -16,17 +22,34 @@ function automationSite(runtime: ReturnType<typeof getAppContext>) {
   )
     return undefined;
   const sites = registered.contexts.flatMap((context) => {
-    const installContext = context.toString();
-    const site = installation({ installContext });
-    return site ? [{ site, installContext }] : [];
+    const site = installation({ installContext: context.toString() });
+    return site ? [site] : [];
   });
   return sites.length === 1 ? sites[0] : undefined;
 }
 
+/** A rule context that names a site must name the registered one. */
+function contextMatches(context: unknown, site: Installation) {
+  if (!context || typeof context !== "object" || !("installContext" in context))
+    return true;
+  return (
+    typeof context.installContext === "string" &&
+    installation({ installContext: context.installContext })?.cloudId ===
+      site.cloudId
+  );
+}
+
+function automationRefusal(payload: unknown, context: unknown) {
+  if (!inputValidators[method](payload) || requestsLoopback(payload))
+    return refusal("input", -32602);
+  const site = automationSite(getAppContext());
+  if (!site || !contextMatches(context, site)) return refusal("installation");
+  return undefined;
+}
+
 const invoke = createAction(method, {
   ...nativeOptions("action"),
-  installation: (context) =>
-    context && typeof context === "object" ? installation(context) : undefined,
+  installation: () => automationSite(getAppContext()),
   present: (response) => {
     if ("result" in response) return response.result;
     switch (response.error.code) {
@@ -49,39 +72,19 @@ const invoke = createAction(method, {
 
 export function readWorkdown(payload: unknown, context: unknown) {
   return withCommandInvocation("automation", async () => {
-    const startedAt = performance.now();
-    if (
-      !inputValidators[method](payload) ||
-      payload.connection === "development-loopback"
-    ) {
-      logCommandRefusal("action", method, "input", startedAt, -32602);
-      return fail("Provide an incoming Peer Connection ID and a document ID.");
-    }
-
     try {
-      const local = automationSite(getAppContext());
-      if (
-        !local ||
-        (context &&
-          typeof context === "object" &&
-          "installContext" in context &&
-          (typeof context.installContext !== "string" ||
-            installation({ installContext: context.installContext })
-              ?.cloudId !== local.site.cloudId))
-      ) {
-        logCommandRefusal("action", method, "installation", startedAt);
+      const refused = refuseBeforeDispatch("action", method, () =>
+        automationRefusal(payload, context),
+      );
+      if (refused?.gate === "input")
+        return fail(
+          "Provide an incoming Peer Connection ID and a document ID.",
+        );
+      if (refused)
         return fail(
           "The Jira installation for this Automation connection could not be verified.",
         );
-      }
-      const principal =
-        context && typeof context === "object" && "principal" in context
-          ? context.principal
-          : undefined;
-      return await invoke(payload, {
-        installContext: local.installContext,
-        principal,
-      });
+      return await invoke(payload, context);
     } catch {
       return fail("Could not read the received Workdown.");
     }
