@@ -39,6 +39,121 @@
       }
     }
   },
+  "overrides": [
+    {
+      "includes": ["src/**"],
+      "linter": { "rules": { "style": { "noCommonJs": "error" } } }
+    },
+    {
+      "includes": ["src/**", "!src/frontend/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "@forge/bridge",
+                      "@forge/bridge/**",
+                      "react",
+                      "react/**",
+                      "react-dom",
+                      "react-dom/**",
+                      "@forge/react",
+                      "@forge/react/**"
+                    ],
+                    "message": "Backend modules must not import frontend packages."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/frontend/**/*.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**",
+                      "!./**",
+                      "!../**",
+                      "!react",
+                      "!react/**",
+                      "!react-dom",
+                      "!react-dom/**",
+                      "!@forge/react",
+                      "!@forge/react/**"
+                    ],
+                    "message": "Frontend views may only import UI packages and local modules. Use the local bridge for Forge Bridge."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": [
+        "src/frontend/**",
+        "!src/frontend/**/*.tsx",
+        "!src/frontend/bridge.ts"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!./**", "!../**"],
+                    "message": "Frontend state and workflows may only import local modules."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/frontend/bridge.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**",
+                      "!./**",
+                      "!../**",
+                      "!@forge/bridge",
+                      "!@forge/bridge/**"
+                    ],
+                    "message": "The frontend bridge may only import Forge Bridge and local modules."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  ],
   "javascript": {
     "formatter": {
       "quoteStyle": "double"

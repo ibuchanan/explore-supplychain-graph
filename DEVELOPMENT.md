@@ -120,16 +120,15 @@ requires the CLI and may consult platform state. Local tests do not require
 deployed-test credentials and cannot establish cloud authorization, ingestion,
 or Search visibility.
 
-| Command                       | Use when you need to…                                                                                                             |
-| ----------------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run lint`                | Run all `lint:check:*` tasks (including Biome, formatting, types, OpenRPC, Forge, contract drift, and frontend import isolation). |
-| `npm run lint:check:frontend` | Verify that UI Kit code does not import server-only implementation.                                                               |
-| `npm run typecheck`           | Check TypeScript without emitting files.                                                                                          |
-| `npm run format:check`        | Check Biome formatting without rewriting files.                                                                                   |
-| `npm run format`              | Apply Biome formatting; review the resulting diff.                                                                                |
-| `npm run test:coverage`       | Run local tests with V8 coverage.                                                                                                 |
-| `npm run size:check`          | Build and check the 256 kB compressed JavaScript budget for `dist/**/*.js`.                                                       |
-| `npm run lint:docs`           | Check Markdown style and project spelling; this is separate from `npm run check`.                                                 |
+| Command                 | Use when you need to…                                                                                                             |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run lint`          | Run all `lint:check:*` tasks (including Biome, formatting, types, OpenRPC, Forge, contract drift, and frontend import isolation). |
+| `npm run typecheck`     | Check TypeScript without emitting files.                                                                                          |
+| `npm run format:check`  | Check Biome formatting without rewriting files.                                                                                   |
+| `npm run format`        | Apply Biome formatting; review the resulting diff.                                                                                |
+| `npm run test:coverage` | Run local tests with V8 coverage.                                                                                                 |
+| `npm run size:check`    | Build and check the 256 kB compressed JavaScript budget for `dist/**/*.js`.                                                       |
+| `npm run lint:docs`     | Check Markdown style and project spelling; this is separate from `npm run check`.                                                 |
 
 ### Check changed documentation
 
@@ -613,9 +612,10 @@ checks. Do not introduce an authentication bypass or test-only public Command.
 
 - `src/workdown/`: Jira export, eligibility, description, children, and validation.
 - `src/frontend/`: UI Kit rendering, the framework-independent Peer Connection
-  wizard workflow, and the Forge Bridge adapter. `npm run lint:check:frontend`
-  enforces import isolation; the generated command contract is shared through
-  type-only imports.
+  wizard workflow, and the Forge Bridge adapter. Fallow checks module
+  boundaries, Biome checks package imports, and ast-grep rejects computed
+  frontend imports. Only type imports can cross from the frontend into the
+  generated Command contract.
 - `src/peer-connection/`: Peer Connection commands, storage, pagination, and
   wire protocol helpers: `handshake-outbound.ts` and `handshake-inbound.ts`
   for setup, `revocation.ts` for teardown, and `peer-channel.ts` for signed

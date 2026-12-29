@@ -1,0 +1,4 @@
+languageGlobs:
+  Tsx: ["*.ts", "**/*.ts"]
+ruleDirs:
+  - lint-rules

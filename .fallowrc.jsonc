@@ -4,7 +4,7 @@
   // Loaded through setupFiles in vitest.deployed.config.ts, which fallow doesn't trace.
   "entry": ["test/deployed/setup.ts"],
   // These devDependencies are used indirectly by package.json scripts.
-  "ignoreDependencies": ["@forge-ahead/prelint", "git-cliff", "skill-wrangler"],
+  "ignoreDependencies": ["git-cliff", "skill-wrangler"],
   // Workstation prerequisites documented in DEVELOPMENT.md.
   "ignoreBinaries": ["forge", "secretspec"],
   // Keep generated modules in the import graph, but don't report their exports.
@@ -13,18 +13,32 @@
     { "file": "src/rpc/generated/remediation.ts", "exports": ["*"] },
     { "file": "src/rpc/generated/validators.js", "exports": ["*"] }
   ],
+  "boundaries": {
+    "zones": [
+      {
+        "name": "workflow",
+        "patterns": ["src/frontend/connection-workflow.ts"]
+      },
+      { "name": "frontend", "patterns": ["src/frontend/**"] },
+      { "name": "contract", "patterns": ["src/rpc/generated/contract.ts"] },
+      { "name": "backend", "patterns": ["src/**"] }
+    ],
+    "rules": [
+      { "from": "workflow", "allowTypeOnly": ["contract"] },
+      {
+        "from": "frontend",
+        "allow": ["workflow"],
+        "allowTypeOnly": ["contract"]
+      },
+      { "from": "backend", "allow": ["contract"] },
+      { "from": "contract", "allow": ["backend"] }
+    ]
+  },
   "duplication": {
     // Preserve the initial focus on clones with at least three occurrences.
     "minOccurrences": 3,
-    // The test globs keep v3's default of not reporting clones in tests.
-    "ignore": [
-      "src/generated/**",
-      "src/rpc/generated/**",
-      "**/*.test.*",
-      "**/*.spec.*",
-      "**/__tests__/**",
-      "**/__mocks__/**"
-    ]
+    // Keep v3's default of not reporting clones in tests.
+    "ignore": ["src/generated/**", "src/rpc/generated/**", "**/*.test.*"]
   },
   "baselines": {
     "health": "fallow-baselines/health.json"

@@ -27,6 +27,17 @@ pre-commit:
           exit 1
         }
         fallow audit --staged --gate new-only --format human --quiet
+    import-rules:
+      priority: 2
+      glob:
+        [
+          "src/**",
+          "biome.jsonc",
+          "sgconfig.yml",
+          "lint-rules/**",
+          "package.json",
+        ]
+      run: npm run lint:check:biome -- src && npm run lint:check:import-specifiers
 
 pre-push:
   commands:

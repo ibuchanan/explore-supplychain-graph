@@ -37,6 +37,7 @@
     "lint:check:format": "npm run format:check",
     "lint:check:openrpc": "openrpc-linter lint src/rpc/openrpc.json --rules .openrpc-linter.yml",
     "lint:check:prelint": "ast-grep scan --globs '!specs/**' --globs '!node_modules/**' --config ./node_modules/@forge-ahead/prelint/sgconfig.ecosol.yml",
+    "lint:check:import-specifiers": "ast-grep scan --config sgconfig.yml src/frontend",
     "lint:check:typecheck": "npm run typecheck",
     "lint:docs": "node scripts/lint-docs.mjs",
     "lint:fix": "biome lint --write",
@@ -53,8 +54,7 @@
     "test:coverage": "vitest run --coverage",
     "test:watch": "vitest watch --passWithNoTests",
     "todo": "git grep -n -I -F TO\"DO\" -- .; status=$?; if [ \"$status\" -eq 1 ]; then echo \"No TO\"\"DO markers found.\"; elif [ \"$status\" -ne 0 ]; then exit \"$status\"; fi",
-    "typecheck": "tsc --project tsconfig.typecheck.json --noEmit",
-    "lint:check:frontend": "node scripts/check-frontend-imports.mjs"
+    "typecheck": "tsc --project tsconfig.typecheck.json --noEmit"
   },
   "dependencies": {
     "@forge-ahead/atlassian-api-types": "github:ibuchanan/forge-ahead-atlassian-api-types",
@@ -69,7 +69,6 @@
     "@forge/resolver": "^2.0",
     "@forge/teamwork-graph": "^5.5",
     "react": "^18.3",
-    "react-dom": "^18.3",
     "yaml": "^2.9"
   },
   "devDependencies": {
@@ -98,6 +97,7 @@
     "markdown-it": "^15.2",
     "markdownlint-cli2": "^0.25",
     "npm-run-all2": "^9.1",
+    "react-dom": "^18.3",
     "size-limit": "^14.3",
     "skill-wrangler": "github:ibuchanan/ranch-hand-skill-wrangler.git",
     "typescript": "^5.9",

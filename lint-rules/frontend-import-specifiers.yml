@@ -1,0 +1,19 @@
+id: literal-frontend-import-specifier
+language: Tsx
+severity: error
+message: Use a literal module specifier so dependency isolation can be checked.
+files:
+  - src/frontend/**
+rule:
+  any:
+    - pattern: import($SPECIFIER)
+    - pattern: import($SPECIFIER, $OPTIONS)
+constraints:
+  SPECIFIER:
+    not:
+      any:
+        - kind: string
+        - kind: template_string
+          not:
+            has:
+              kind: template_substitution

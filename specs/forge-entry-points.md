@@ -167,9 +167,10 @@ UI Kit rendering and browser-side workflows, not tenant authorization.
   admission. Jira events use the retained principal's authorized reads; there
   is no app-level fallback for a denied disclosure. [`src/adapters/twg/`][graph]
   owns the product API behind the [Publication][publication] boundary.
-- Only contract types cross into the frontend. The frontend import check is
-  part of the [development loop][development]. The manifest remains the
-  source of truth for runtime bindings, scopes, egress, and storage entities.
+- Only contract types cross into the frontend. Fallow, Biome, and ast-grep
+  enforce import isolation in the [development loop][development]. The manifest
+  remains the source of truth for runtime bindings, scopes, egress, and
+  storage entities.
 
 ## Reuse question
 
