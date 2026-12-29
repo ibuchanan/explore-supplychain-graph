@@ -2,7 +2,6 @@ import { getAppContext } from "@forge/api";
 import { kvs } from "@forge/kvs";
 import { graph } from "@forge/teamwork-graph";
 import { err, ok, type Result } from "@forge-ahead/errors";
-import { createForgeLogger } from "@forge-ahead/logging";
 import type { DeliveryFence } from "../../exchange/delivery-receipts";
 import { pageLoopbackDocuments } from "../../exchange/exchange-registry";
 import { exchangeStore } from "../../exchange/exchange-storage";
@@ -18,7 +17,11 @@ import { enqueueRetry } from "../../exchange/retry-queue";
 import { fail } from "../../exchange/retry-stage";
 import { saveStage } from "../../exchange/stage-storage";
 import { nextReplayDocument } from "../../exchange/withdrawal-inventory";
-import { backgroundLog, withOperationalLogs } from "../../logging/logging";
+import {
+  backgroundLog,
+  logger,
+  withOperationalLogs,
+} from "../../logging/logging";
 import {
   activePeer,
   inspectConnection,
@@ -42,7 +45,6 @@ import {
   type ReplayJob,
 } from "./graph-replay-job";
 
-const logger = createForgeLogger({ name: "workdown", pretty: false });
 const connectionKey = (cloudId: string) =>
   `workdown-graph:${cloudId}:development-loopback`;
 export function createGraphConnectionHandler(deps: {

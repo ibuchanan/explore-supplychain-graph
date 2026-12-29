@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { createForgeLogger, getLogContext } from "@forge-ahead/logging";
 import type { StoredOperationalEvent } from "../rpc/generated/contract";
 import { persistEvent, readLogEvent, runtimeIdentity } from "./log-events";
+import { withTimeout } from "./with-timeout";
 
 type CapturedEvent = {
   specversion: "1.0";
@@ -32,20 +33,6 @@ const levelByNumber: Record<number, LogLevel> = {
   20: "debug",
   10: "trace",
 };
-const logLevels = new Set<LogLevel>([
-  "fatal",
-  "error",
-  "warn",
-  "info",
-  "debug",
-  "trace",
-]);
-const recordLevel = (value: unknown): LogLevel | undefined =>
-  typeof value === "number"
-    ? levelByNumber[value]
-    : typeof value === "string" && logLevels.has(value as LogLevel)
-      ? (value as LogLevel)
-      : undefined;
 const consoleMethodByLevel = {
   fatal: "error",
   error: "error",
@@ -153,7 +140,7 @@ function captureRecord(line: string) {
   } catch {
     return;
   }
-  const level = recordLevel(record["level"]);
+  const level = record["level"];
   if (
     level !== "info" &&
     level !== "warn" &&
@@ -350,19 +337,12 @@ export async function withOperationalLogs<T>(
     return await capture.run(state, callback);
   } finally {
     if (state.events.length) {
-      let timer: NodeJS.Timeout | undefined;
-      try {
-        await Promise.race([
-          Promise.allSettled(
-            state.events.map((event) => persistEvent("operational", event)),
-          ),
-          new Promise((resolve) => {
-            timer = setTimeout(resolve, 250);
-          }),
-        ]);
-      } finally {
-        clearTimeout(timer);
-      }
+      await withTimeout(
+        Promise.allSettled(
+          state.events.map((event) => persistEvent("operational", event)),
+        ),
+        250,
+      ).catch(() => {});
     }
   }
 }

@@ -8,6 +8,7 @@ import type {
 import type { Commands } from "../rpc/generated/contract";
 import { reviewedPolicy } from "../rpc/generated/reviewed-policy";
 import { persistEvent, runtimeIdentity } from "./log-events";
+import { withTimeout } from "./with-timeout";
 
 type AuditPort = NonNullable<
   WebtriggerOptions<CommandContext, unknown, Installation, Principal>["audit"]
@@ -160,9 +161,8 @@ async function publishDomainAudit(
   occurredAt: number,
   data: object,
 ) {
-  let timer: ReturnType<typeof setTimeout> | undefined;
   try {
-    await Promise.race([
+    await withTimeout(
       persistEvent("audit", {
         specversion: "1.0",
         source: audit.source,
@@ -171,17 +171,10 @@ async function publishDomainAudit(
         time: new Date(occurredAt).toISOString(),
         data: { ...runtimeIdentity(), ...data },
       }),
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(
-          () => reject(Error("Audit write unconfirmed")),
-          audit.timeoutMs,
-        );
-      }),
-    ]);
+      audit.timeoutMs,
+    );
   } catch {
     // This supplementary record does not replace the required attempt gate.
     audit.onFailure("outcome");
-  } finally {
-    clearTimeout(timer);
   }
 }

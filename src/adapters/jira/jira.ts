@@ -1,7 +1,6 @@
 import type { operations } from "@forge-ahead/atlassian-api-types/jira-platform-3";
 import { err, ok } from "@forge-ahead/errors";
 import type { UserReader } from "@forge-ahead/rpc";
-import { jiraSiteInstallation } from "@forge-ahead/rpc/webtrigger";
 import { classifyFailure, type IngestionFailure } from "../../exchange/retry";
 import { checkJiraDeadline, countJiraRequest } from "./jira-budget";
 
@@ -42,11 +41,7 @@ export type CommandContext = {
 };
 
 /** Resolve the Jira site only from Forge's trusted `installContext`. */
-export function installation(context: {
-  installContext?: string;
-}): Installation | undefined {
-  return jiraSiteInstallation(context);
-}
+export { jiraSiteInstallation as installation } from "@forge-ahead/rpc/webtrigger";
 
 export async function jiraGet(
   installation: Installation,

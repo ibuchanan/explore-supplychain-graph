@@ -6,6 +6,7 @@ import type { Commands } from "../rpc/generated/contract";
 import { inputValidators } from "../rpc/generated/validators.js";
 import { readLogEvent, runtimeIdentity } from "./log-events";
 import { logger } from "./logging";
+import { TimeoutError, withTimeout } from "./with-timeout";
 
 const entityName = "log-event";
 const indexName = "by-kind-time";
@@ -233,7 +234,6 @@ function project(
   return event;
 }
 
-const readDeadline = new Error("logs deadline exhausted");
 type ReadStage =
   | "authorization"
   | "runtime-identity"
@@ -241,20 +241,6 @@ type ReadStage =
   | "cursor-open"
   | "storage"
   | "cursor-seal";
-
-async function withReadDeadline<T>(promise: Promise<T>): Promise<T> {
-  let timer: NodeJS.Timeout | undefined;
-  try {
-    return await Promise.race([
-      promise,
-      new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(readDeadline), 1000);
-      }),
-    ]);
-  } finally {
-    if (timer) clearTimeout(timer);
-  }
-}
 
 export async function listLogs(
   params: Params,
@@ -318,10 +304,10 @@ export async function listLogs(
   }
 
   try {
-    const result = await withReadDeadline(readLogs());
+    const result = await withTimeout(readLogs(), 1000);
     if (result.isOk() || result.error !== "logs-unavailable") return result;
   } catch (error) {
-    reason = error === readDeadline ? "deadline" : "exception";
+    reason = error instanceof TimeoutError ? "deadline" : "exception";
   }
   try {
     logger.warn({ stage, reason }, "workdown.logs.read-failed");
