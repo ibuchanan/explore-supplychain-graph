@@ -144,7 +144,6 @@ function mockConnections(
     if (method !== "connections.overview") return respond(method, payload);
     const page = (await respond("connections.list", {})) as { result: unknown };
     return {
-      ok: true,
       result: {
         site: { ok: true, result: { cloudId, environmentId } },
         page: { ok: true, result: page.result },
@@ -377,8 +376,10 @@ it("suggests trying later when a webhook save cannot run yet", async () => {
   expect(await screen.findByText(/try again later/i)).toBeTruthy();
 });
 
-it("preserves a refusal from the legacy Connection overview", async () => {
-  invoke.mockResolvedValueOnce({ ok: false, code: -32001 });
+it("preserves a refusal from the Connection overview", async () => {
+  invoke.mockResolvedValueOnce({
+    error: { code: -32001, message: "Forbidden" },
+  });
   render(<ConnectionWizard onOpenOperationalLogs={() => {}} />);
   expect(
     await screen.findByText(/current Jira Site Admin permission/),

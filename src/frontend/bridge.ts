@@ -55,19 +55,6 @@ function failedCommand(error: unknown): Result<never> {
   return { ok: false, code: typeof code === "number" ? code : -32603 };
 }
 
-function parseOverview<Value>(response: object): Result<Value> {
-  if ("ok" in response) {
-    if (response.ok === false) return failedCommand(response);
-    if (
-      response.ok === true &&
-      "result" in response &&
-      response.result !== undefined
-    )
-      return { ok: true, result: response.result as Value };
-  }
-  return { ok: false, code: -32603 };
-}
-
 export async function callCommand<M extends keyof FrontendCommands>(
   method: M,
   params: FrontendCommands[M]["params"],
@@ -79,8 +66,6 @@ export async function callCommand<M extends keyof FrontendCommands>(
       raw && typeof raw === "object" && "body" in raw ? raw.body : raw;
     if (!response || typeof response !== "object")
       return { ok: false, code: -32603 };
-    if (method === "connections.overview")
-      return parseOverview<Value>(response);
     if ("error" in response) return failedCommand(response.error);
     if ("result" in response && response.result !== undefined)
       return { ok: true, result: response.result as Value };

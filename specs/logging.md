@@ -234,7 +234,7 @@ verify deployment, remote side effects, queue delivery, or Search visibility.
 [audit]: ../src/logging/audit.ts
 [events]: ../src/logging/log-events.ts
 [read]: ../src/logging/logs.ts
-[resolver]: ../src/logging/log-resolver.ts
+[resolver]: ../src/rpc/resolver.ts
 [viewer]: ../src/frontend/log-viewer.tsx
 [peer-security]: adr/0003-directional-peer-connection-security.md
 [history]: design-history/admin-ui-design.md

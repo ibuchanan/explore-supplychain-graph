@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getAppContext, webTrigger } from "@forge/api";
-import Resolver from "@forge/resolver";
+import type Resolver from "@forge/resolver";
 import {
   authenticateAdmin,
   type Installation,
@@ -8,12 +8,10 @@ import {
 } from "../adapters/jira/jira";
 import { userJiraReader } from "../adapters/jira/jira-user-reader";
 import { commandErrors } from "../errors/command-errors";
-import { listConnectionsForVerifiedAdmin } from "../peer-connection/connection-commands";
-import {
-  peerEndpointHostname,
-  peerEndpointIssue,
-} from "../peer-connection/peer-endpoint";
-import { repairPeerEndpoint } from "../peer-connection/peer-endpoint-repair";
+import { resolverError } from "../rpc/native";
+import { listConnectionsForVerifiedAdmin } from "./connection-commands";
+import { peerEndpointHostname, peerEndpointIssue } from "./peer-endpoint";
+import { repairPeerEndpoint } from "./peer-endpoint-repair";
 type DiagnosticMode = "inspection" | "repair";
 type DiagnosticStage =
   | "resolver-context"
@@ -89,7 +87,6 @@ async function connectionOverview(site: Installation) {
   const details = connectionSiteDetails(site.cloudId);
   const page = await listConnectionsForVerifiedAdmin({}, site);
   return {
-    ok: true,
     result: {
       site: details,
       page:
@@ -133,18 +130,19 @@ async function verifyAdmin(site: Installation, accountId: string) {
 }
 
 export function defineDiagnostics(resolver: Resolver) {
+  // Replies in the library's resolver shape; `site` and `page` are Results.
   resolver.define("connections.overview", async ({ context }) => {
     const caller = nativeContext(context);
-    if (!caller) return { ok: false, code: -32001 };
+    if (!caller) return resolverError.forbidden;
     const result = await verifyAdmin(caller.site, caller.accountId).catch(
       () => "unavailable" as const,
     );
-    if (result === "unavailable") return { ok: false, code: -32002 };
-    if (result === "denied") return { ok: false, code: -32001 };
+    if (result === "unavailable") return resolverError.identityUnavailable;
+    if (result === "denied") return resolverError.forbidden;
     try {
       return await connectionOverview(caller.site);
     } catch {
-      return { ok: false, code: -32603 };
+      return resolverError.internal;
     }
   });
   for (const [method, mode] of [

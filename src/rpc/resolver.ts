@@ -4,15 +4,17 @@ import {
   type ForgeResolverResponse,
 } from "@forge-ahead/rpc/forge";
 import { installation } from "../adapters/jira/jira";
-import { presentReceivedBug } from "../exchange/received-workdown-resolver";
-import { defineDiagnostics } from "../logging/log-resolver";
+import { defineDiagnostics } from "../peer-connection/diagnostics-resolver";
+import type { Commands } from "./generated/contract";
 import {
   nativeOptions,
   refusal,
   refuseBeforeDispatch,
   requestsLoopback,
+  resolverError,
   withCommandInvocation,
 } from "./native";
+import { presentReceivedBug } from "./received-bug";
 
 type Request = Parameters<Parameters<Resolver["define"]>[1]>[0];
 type Invoke = (request: Request) => Promise<ForgeResolverResponse>;
@@ -20,8 +22,6 @@ type Binding = (
   method: string,
   invoke: Invoke,
 ) => (request: Request) => unknown;
-
-const forbidden = { error: { code: -32001, message: "Forbidden" } };
 
 /** Bind the Jira project page's own project, never one the browser names. */
 const projectPage = (method: string, invoke: Invoke) => (request: Request) => {
@@ -31,7 +31,7 @@ const projectPage = (method: string, invoke: Invoke) => (request: Request) => {
       typeof projectId === "string" ? undefined : refusal("binding"),
     )
   )
-    return forbidden;
+    return resolverError.forbidden;
   const { payload } = request;
   const params =
     Object.getPrototypeOf(payload) === Object.prototype
@@ -48,10 +48,13 @@ const receivedBugViewer =
         requestsLoopback(request.payload) ? refusal("input") : undefined,
       )
     )
-      return forbidden;
+      return resolverError.forbidden;
     const response = await invoke(request);
+    // The library has already validated the result against the contract.
     return "result" in response
-      ? presentReceivedBug(response.result)
+      ? presentReceivedBug(
+          response.result as Commands["document.get"]["result"],
+        )
       : response;
   };
 

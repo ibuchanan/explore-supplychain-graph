@@ -211,12 +211,13 @@ it.each([401, 403, "mismatch", 429, 503, "throw"] as const)(
           : { code: -32001 },
       });
     }
-    await expect(invoke("connections.overview", {})).resolves.toEqual({
-      ok: false,
-      code:
-        outcome === 429 || outcome === 503 || outcome === "throw"
-          ? -32002
-          : -32001,
+    await expect(invoke("connections.overview", {})).resolves.toMatchObject({
+      error: {
+        code:
+          outcome === 429 || outcome === 503 || outcome === "throw"
+            ? -32002
+            : -32001,
+      },
     });
     expect(readPage).not.toHaveBeenCalled();
     expect(
@@ -292,7 +293,6 @@ it("keeps the connections page when the site-details read fails", async () => {
   });
   mockAdmin(true);
   await expect(invoke("connections.overview", {})).resolves.toEqual({
-    ok: true,
     result: {
       site: { ok: false, code: -32603 },
       page: { ok: true, result: { connections: [] } },
@@ -305,8 +305,7 @@ it("returns no protected data and does not read connections for a non-admin", as
   readPage.mockClear();
   appContext.mockClear();
   await expect(invoke("connections.overview", {})).resolves.toEqual({
-    ok: false,
-    code: -32001,
+    error: { code: -32001, message: "Forbidden" },
   });
   expect(appContext).not.toHaveBeenCalled();
   expect(readPage).not.toHaveBeenCalled();
@@ -316,7 +315,6 @@ it("keeps site details when connection storage is unavailable", async () => {
   mockAdmin(true);
   readPage.mockRejectedValueOnce(new Error("private storage details"));
   await expect(invoke("connections.overview", {})).resolves.toEqual({
-    ok: true,
     result: {
       site: { ok: true, result: { cloudId, environmentId } },
       page: { ok: false, code: -32012 },
@@ -359,7 +357,6 @@ it("loads the admin overview with one permission check and trusted site details"
       cursor: "untrusted",
     }),
   ).resolves.toEqual({
-    ok: true,
     result: {
       site: { ok: true, result: { cloudId, environmentId } },
       page: { ok: true, result: { connections: [] } },

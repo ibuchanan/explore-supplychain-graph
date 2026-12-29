@@ -97,3 +97,12 @@ export const requestsLoopback = (payload: unknown) =>
   typeof payload === "object" &&
   "connection" in payload &&
   payload.connection === "development-loopback";
+
+/** Resolver error replies, in the library's `{ error }` response shape. */
+export const resolverError = {
+  forbidden: { error: { code: -32001, message: "Forbidden" } },
+  identityUnavailable: {
+    error: { code: -32002, message: "Identity verification unavailable" },
+  },
+  internal: { error: { code: -32603, message: "Internal error" } },
+} as const;
