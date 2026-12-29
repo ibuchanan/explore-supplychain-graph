@@ -18,13 +18,19 @@ descriptions, is not redacted. For field formats, see
 | `jira-test-plan`      | `Test Plan`                             | Yes                                     | Not shareable                                     | No                         |
 | `jira-test-execution` | `Test Execution`                        | Yes                                     | Not shareable                                     | No                         |
 
-A preview reads as the caller and returns the document without storing,
-sharing, or publishing it. A supported preview profile does not make the work
-item shareable: `exchange.start` accepts Epics only, and Bugs are shared only
-through a project route. Scout's **Export Workdown** selects the profile from
-the issue's type; callers of `workdown.export` name the profile themselves. To
-try a preview, see [Get started with SCG Scout](../how-to/get-started-with-scg-scout.md);
-to share Bugs, see the [shared Bug tutorial](../tutorials/collaborate-on-a-shared-bug.md).
+A preview reads as the verified caller and returns the document without
+storing, sharing, or publishing it. On both the Development JSON-RPC endpoint
+and Scout's **Export Workdown** Action, `workdown.export` takes only `issue`:
+a local Jira issue key, numeric ID, or canonical `/browse/KEY` URL on the
+same site. It selects the profile from the issue type metadata read as the
+caller. The web endpoint still requires Site Admin authority for export;
+Scout requires the caller to be able to read the work item.
+
+A supported preview profile does not make the work item shareable:
+`exchange.start` still requires an explicit `profile: jira-epic` and accepts
+only Epics. Bugs are shared only through a project route. To try a preview, see
+[Get started with SCG Scout](../how-to/get-started-with-scg-scout.md); to share
+Bugs, see the [shared Bug tutorial](../tutorials/collaborate-on-a-shared-bug.md).
 
 ## Rules for every profile
 

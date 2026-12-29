@@ -17,8 +17,7 @@ vi.mock("@forge/teamwork-graph", async () =>
   (await import("../support/forge-boundary")).forgeTeamworkGraph(boundary),
 );
 
-import { readDocumentation } from "../../src/scout/docs-action";
-import { previewWorkdown } from "../../src/scout/export-action";
+import { previewWorkdown, readDocumentation } from "../../src/scout/actions";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const context = {
@@ -61,6 +60,22 @@ beforeEach(() => {
     throw Error(`Unexpected Jira request: ${path}`);
   });
 });
+
+it.each([429, 503, "throw"] as const)(
+  "reports identity verification unavailable with retry advice (%s)",
+  async (failure) => {
+    boundary.read.mockImplementationOnce(async () => {
+      if (failure === "throw") throw Error("private identity details");
+      return new Response(null, { status: failure });
+    });
+    await expect(previewWorkdown(params, context)).resolves.toEqual({
+      ok: false,
+      code: -32002,
+      remediation: { action: "retry_later", message: "Retry later." },
+    });
+    expect(boundary.read).toHaveBeenCalledTimes(1);
+  },
+);
 
 it("returns bundled documentation text", async () => {
   const path = "docs/how-to/set-up-a-workdown-connection.md";
@@ -244,9 +259,9 @@ it("infers an Epic profile and includes its allowlisted Epic fields", async () =
 it.each([
   [undefined, -32006],
   [{ name: "Bug", hierarchyLevel: 0 }, -32006],
-  [{ name: "Story", hierarchyLevel: 0, subtask: false }, -32002],
-  [{ name: "Story", hierarchyLevel: 1, subtask: false }, -32002],
-  [{ name: "Bug", hierarchyLevel: 1, subtask: false }, -32002],
+  [{ name: "Story", hierarchyLevel: 0, subtask: false }, -32021],
+  [{ name: "Story", hierarchyLevel: 1, subtask: false }, -32021],
+  [{ name: "Bug", hierarchyLevel: 1, subtask: false }, -32021],
 ])(
   "stops when Jira type metadata does not establish a profile: %j",
   async (issuetype, code) => {
@@ -262,11 +277,11 @@ it.each([
       ok: false,
       code,
       remediation:
-        code === -32002
+        code === -32021
           ? {
               action: "review_profile",
               message:
-                "This preview did not match a supported Workdown profile. Choose another eligible local work item.",
+                "The work item did not match a supported Workdown profile. Choose another eligible local work item.",
             }
           : {
               action: "check_reference_and_access",
@@ -295,7 +310,7 @@ it("suggests trying later when Jira cannot transiently verify an issue URL", asy
     ),
   ).resolves.toEqual({
     ok: false,
-    code: -32602,
+    code: -32004,
     remediation: {
       action: "retry_later",
       message: "Jira could not complete the read. Try again later.",

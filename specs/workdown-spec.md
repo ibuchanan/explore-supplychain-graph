@@ -40,6 +40,10 @@ The exporter in [`src/workdown/`](../src/workdown/) implements the six Jira
 profiles through the [Jira adapter](../src/adapters/jira/). It is not a
 source-neutral API.
 
+- `workdown.export` infers the profile from the requested issue's verified,
+  caller-scoped Jira type metadata; neither its web nor Scout binding accepts a
+  profile override. `exchange.start` retains its explicit `jira-epic` profile.
+  The shared Command catalog uses `-32021` for profile mismatch on both paths.
 - Producers emit `source_id` as the source documents it, with no added
   normalization. Numeric Jira issue ID stability on same-site project moves is
   an accepted premise, not a live move experiment.

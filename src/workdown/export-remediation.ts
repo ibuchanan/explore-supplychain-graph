@@ -6,16 +6,8 @@ const possibleTransientReads = new Set<number>([
   commandErrors["children-unreadable"].code,
 ]);
 
-export function exportRemediation(
-  code: number,
-  transient: boolean,
-  surface: "rpc" | "scout" = "rpc",
-) {
-  if (
-    transient &&
-    (possibleTransientReads.has(code) ||
-      (surface === "scout" && code === -32602))
-  )
+export function exportRemediation(code: number, transient: boolean) {
+  if (transient && possibleTransientReads.has(code))
     return {
       action: "retry_later",
       message: "Jira could not complete the read. Try again later.",
@@ -23,18 +15,13 @@ export function exportRemediation(
   if (code === -32602)
     return {
       action: "correct_input",
-      message:
-        surface === "scout"
-          ? "Provide a local Jira issue key, ID, or canonical issue URL."
-          : "Pass a Jira issue key or ID as `issue` and a supported Workdown profile as `profile`.",
+      message: "Provide a local Jira issue key, ID, or canonical issue URL.",
     };
-  if (code === -32002)
+  if (code === commandErrors["profile-mismatch"].code)
     return {
       action: "review_profile",
       message:
-        surface === "scout"
-          ? "This preview did not match a supported Workdown profile. Choose another eligible local work item."
-          : "The work item did not meet the requested profile's rules. Review the supported Workdown profiles before trying again.",
+        "The work item did not match a supported Workdown profile. Choose another eligible local work item.",
     };
   if (
     code === -32001 ||

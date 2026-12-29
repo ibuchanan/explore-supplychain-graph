@@ -6,7 +6,6 @@ import { createReviewedDispatcher, type UserReader } from "@forge-ahead/rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { options } from "../../src/rpc";
 import { descriptionText } from "../../src/workdown/workdown-description";
-import { authorization } from "../support/installation";
 import {
   call,
   callResult,
@@ -27,11 +26,61 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-// asUser Commands need a bound reader; workdown.export never calls it.
 const reader: UserReader = async () => ({ status: 200, body: undefined });
+const jiraAuthorization = async () =>
+  Response.json({ permissions: { ADMINISTER: { havePermission: true } } });
+const correctInput = {
+  remediation: {
+    action: "correct_input",
+    message: "Provide a local Jira issue key, ID, or canonical issue URL.",
+  },
+};
 
 describe("workdown.export", () => {
+  it("exports a same-site browse link without an explicit profile", async () => {
+    const workdown = await call({
+      params: { issue: "https://source.example.com/browse/DEMO-42" },
+    });
+    expect(workdown).toContain("Publish partner availability");
+  });
+
+  it("rejects an off-site browse link before reading its issue", async () => {
+    const issueRead = vi.fn();
+    const refused = await failure(
+      callResult({
+        params: { issue: "https://other.example.com/browse/DEMO-42" },
+        route: (url) => {
+          if (url.pathname.includes("/issue/")) issueRead();
+          return undefined;
+        },
+      }),
+    );
+    expect(refused.code).toBe(-32602);
+    expect(issueRead).not.toHaveBeenCalled();
+  });
+
   it("returns corrective guidance directly from the Command dispatcher", async () => {
+    const response = await createReviewedDispatcher(options).dispatch(
+      {
+        jsonrpc: "2.0",
+        id: 1,
+        method: "workdown.export",
+        params: {},
+      },
+      {
+        installation: { cloudId, apiBase: "https://api.atlassian.com" },
+        principal: { accountId: "reader", authorization: jiraAuthorization },
+      },
+      undefined,
+      { reader },
+    );
+    expect(response).toEqual({
+      jsonrpc: "2.0",
+      id: 1,
+      error: { code: -32602, message: "Invalid params", data: correctInput },
+    });
+  });
+  it("returns retry guidance directly from the Command dispatcher after a transient Jira read", async () => {
     const response = await createReviewedDispatcher(options).dispatch(
       {
         jsonrpc: "2.0",
@@ -41,40 +90,12 @@ describe("workdown.export", () => {
       },
       {
         installation: { cloudId, apiBase: "https://api.atlassian.com" },
-        principal: { accountId: "reader", authorization },
-      },
-      undefined,
-      { reader },
-    );
-    expect(response).toEqual({
-      jsonrpc: "2.0",
-      id: 1,
-      error: {
-        code: -32602,
-        message: "Invalid params",
-        data: {
-          remediation: {
-            action: "correct_input",
-            message:
-              "Pass a Jira issue key or ID as `issue` and a supported Workdown profile as `profile`.",
-          },
-        },
-      },
-    });
-  });
-  it("returns retry guidance directly from the Command dispatcher after a transient Jira read", async () => {
-    const response = await createReviewedDispatcher(options).dispatch(
-      {
-        jsonrpc: "2.0",
-        id: 1,
-        method: "workdown.export",
-        params: { issue: "DEMO-42", profile: "jira-epic" },
-      },
-      {
-        installation: { cloudId, apiBase: "https://api.atlassian.com" },
         principal: {
           accountId: "reader",
-          authorization: async () => new Response(null, { status: 503 }),
+          authorization: async (path) =>
+            path.startsWith("mypermissions?")
+              ? jiraAuthorization()
+              : new Response(null, { status: 503 }),
         },
       },
       undefined,
@@ -96,37 +117,14 @@ describe("workdown.export", () => {
     });
   });
   it("returns corrective guidance without changing the invalid params envelope", async () => {
-    const refused = await failure(callResult({ params: { issue: "DEMO-42" } }));
+    const refused = await failure(
+      callResult({ params: { issue: "/browse/DEMO-42" } }),
+    );
     expect(refused.kind).toBe("rpc");
     expect(refused.error).toEqual({
       code: -32602,
       message: "Invalid params",
-      data: {
-        remediation: {
-          action: "correct_input",
-          message:
-            "Pass a Jira issue key or ID as `issue` and a supported Workdown profile as `profile`.",
-        },
-      },
-    });
-  });
-  it("distinguishes profile mismatch from invalid params without asserting a cause", async () => {
-    const refused = await failure(
-      callResult({
-        params: { issue: "DEMO-42", profile: "jira-bug" },
-      }),
-    );
-    expect(refused.kind).toBe("rpc");
-    expect(refused.error).toEqual({
-      code: -32002,
-      message: "Profile mismatch",
-      data: {
-        remediation: {
-          action: "review_profile",
-          message:
-            "The work item did not meet the requested profile's rules. Review the supported Workdown profiles before trying again.",
-        },
-      },
+      data: correctInput,
     });
   });
   it.each([
@@ -185,11 +183,11 @@ describe("workdown.export", () => {
         jsonrpc: "2.0",
         id: 1,
         method: "workdown.export",
-        params: { profile: "jira-epic", issue: "DEMO-42" },
+        params: { issue: "DEMO-42" },
       },
       {
         installation: { cloudId, apiBase: "https://api.atlassian.com" },
-        principal: { accountId: "reader", authorization },
+        principal: { accountId: "reader", authorization: jiraAuthorization },
       },
       undefined,
       { reader },
@@ -201,19 +199,15 @@ describe("workdown.export", () => {
     });
   });
   it.each(["", "   "])("rejects a blank issue %j", async (issue) => {
-    expect(
-      (await failure(callResult({ params: { profile: "jira-epic", issue } })))
-        .code,
-    ).toBe(-32602);
+    expect((await failure(callResult({ params: { issue } }))).code).toBe(
+      -32602,
+    );
   });
-  it("rejects an unknown profile", async () => {
-    expect(
-      (
-        await failure(
-          callResult({ params: { profile: "unknown", issue: "DEMO-42" } }),
-        )
-      ).code,
-    ).toBe(-32602);
+  it("rejects a caller-supplied profile", async () => {
+    const refused = await failure(
+      callResult({ params: { profile: "jira-epic", issue: "DEMO-42" } }),
+    );
+    expect(refused.code).toBe(-32602);
   });
   it.each([403, 404])(
     "does not reveal an unreadable or missing issue (%s)",
@@ -285,20 +279,21 @@ describe("workdown.export", () => {
     },
   );
   it("requests security explicitly and fails fast as the caller", async () => {
-    let checked = false;
+    const fieldsRead: string[][] = [];
     await call({
       route: (url) => {
-        if (url.pathname.includes("/issue/")) {
-          expect(url.searchParams.get("fields")?.split(",")).toContain(
-            "security",
-          );
+        if (url.pathname.endsWith("/issue/DEMO-42")) {
+          const fields = url.searchParams.get("fields")?.split(",") ?? [];
           expect(url.searchParams.get("failFast")).toBe("true");
-          checked = true;
+          fieldsRead.push(fields);
         }
         return undefined;
       },
     });
-    expect(checked).toBe(true);
+    expect(fieldsRead).toEqual([
+      ["issuetype"],
+      expect.arrayContaining(["issuetype", "security"]),
+    ]);
   });
   it.each([{}, { simplified: true }, { simplified: "false" }])(
     "does not authorize an unverified project type (case %#)",
@@ -373,21 +368,28 @@ describe("workdown.export", () => {
       });
     },
   );
-  it("rejects a readable non-Epic", async () => {
-    expect(
-      (
-        await failure(
-          callResult({
-            issue: {
-              ...epic,
-              fields: {
-                ...epic.fields,
-                issuetype: { name: "Task", hierarchyLevel: 0 },
-              },
-            },
-          }),
-        )
-      ).code,
-    ).toBe(-32002);
+  it("returns profile guidance for a readable but unsupported issue type", async () => {
+    const refused = await failure(
+      callResult({
+        issue: {
+          ...epic,
+          fields: {
+            ...epic.fields,
+            issuetype: { name: "Task", hierarchyLevel: 0, subtask: false },
+          },
+        },
+      }),
+    );
+    expect(refused.error).toEqual({
+      code: -32021,
+      message: "Profile mismatch",
+      data: {
+        remediation: {
+          action: "review_profile",
+          message:
+            "The work item did not match a supported Workdown profile. Choose another eligible local work item.",
+        },
+      },
+    });
   });
 });

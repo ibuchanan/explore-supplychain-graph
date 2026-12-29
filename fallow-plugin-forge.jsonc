@@ -15,13 +15,9 @@
     "src/frontend/received-workdown.tsx",
     "src/index.ts",
     "src/retry-trigger.ts",
+    "src/scout/actions.ts",
     "src/scout/connections-action.ts",
-    "src/scout/docs-action.ts",
-    "src/scout/exchange-status-action.ts",
-    "src/scout/export-action.ts",
-    "src/scout/logs-action.ts",
-    "src/scout/publication-status-action.ts",
-    "src/scout/received-workdown-action.ts"
+    "src/scout/logs-action.ts"
   ],
   "usedExports": [
     {
@@ -43,23 +39,19 @@
       "pattern": "src/scout/connections-action.ts",
       "exports": ["listConnections"]
     },
-    { "pattern": "src/scout/docs-action.ts", "exports": ["readDocumentation"] },
     {
-      "pattern": "src/scout/exchange-status-action.ts",
-      "exports": ["checkExchangeStatus"]
+      "pattern": "src/scout/actions.ts",
+      "exports": [
+        "checkExchangeStatus",
+        "checkPublicationStatus",
+        "previewWorkdown",
+        "readDocumentation",
+        "readReceivedWorkdown"
+      ]
     },
-    { "pattern": "src/scout/export-action.ts", "exports": ["previewWorkdown"] },
     {
       "pattern": "src/scout/logs-action.ts",
       "exports": ["listOperationalLogs"]
-    },
-    {
-      "pattern": "src/scout/publication-status-action.ts",
-      "exports": ["checkPublicationStatus"]
-    },
-    {
-      "pattern": "src/scout/received-workdown-action.ts",
-      "exports": ["readReceivedWorkdown"]
     }
   ]
 }

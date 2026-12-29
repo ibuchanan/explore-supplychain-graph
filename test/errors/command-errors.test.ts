@@ -5,7 +5,7 @@ import { commandErrors } from "../../src/errors/command-errors";
 
 describe("application error catalog", () => {
   it.each([
-    ["profile-mismatch", -32002, "Profile mismatch"],
+    ["profile-mismatch", -32021, "Profile mismatch"],
     ["field-unresolved", -32003, "Field unresolved"],
     ["field-unreadable", -32004, "Field unreadable"],
   ] as const)(

@@ -142,11 +142,13 @@ the Project Admin to the authorized workflow outside Chat. See the
   Admin (`ADMINISTER`) check with the caller's session; Scout Actions never
   create, import, accept, or revoke an invitation. OpenRPC remains the binding
   business contract; Action metadata describes the chat-facing inputs rather
-  than redefining validation. For a fresh Workdown preview, Scout sends only
-  the issue reference. The Action checks a canonical `/browse/KEY` URL against
-  the caller's Jira site before any issue read, then selects the profile using
-  verified caller-scoped Jira type metadata. Explicit `workdown.export`
-  callers still supply their own profile.
+  than redefining validation. Both Scout and Development web callers send only
+  `issue` to the same `workdown.export` Command: a local Jira key, numeric ID, or
+  same-site canonical `/browse/KEY` URL. The Command checks the URL against the
+  verified Jira site before any issue read and infers the profile from
+  caller-scoped Jira issue type metadata. Development web export remains
+  Site Admin-only. `exchange.start` still takes an explicit profile and is not
+  available in Scout.
 - Reuse the server-side Command dispatcher, validation, business authorization,
   Jira request budgeting, and governed audit/error behavior. Do not call the
   development-only HTTP endpoint or require credentials in the conversation.

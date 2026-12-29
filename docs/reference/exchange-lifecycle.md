@@ -22,9 +22,11 @@ Both routes need a **Ready** outgoing Peer Connection. Neither needs approval,
 a project, or an Epic on the Destination. Content generation uses the same
 caller-scoped reads and [profile rules](workdown-profiles.md) as a preview.
 
-- **Epic Exchange.** The Connection and the Epic's identity name one Exchange
-  and one document. Repeating `exchange.start` never creates a second
-  Exchange; it regenerates the Workdown and tries delivery again. Success
+- **Epic Exchange.** `exchange.start` takes `connection`, `issue`, and an
+  explicit `profile: jira-epic`, unlike the issue-only preview. The Connection
+  and the Epic's identity name one Exchange and one document. Repeating
+  `exchange.start` never creates a second Exchange; it regenerates the
+  Workdown and tries delivery again. Success
   means the Destination durably holds that version or a newer one. It does
   not mean ingestion, Search visibility, or a notification.
 - **Project Bug sharing.** Saving a Connector shares all eligible Bugs in the

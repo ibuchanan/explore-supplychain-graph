@@ -82,8 +82,8 @@ describe("workdown.export", () => {
       }),
     );
     expect(refused).toMatchObject({ kind: "rpc", code: -32007 });
-    // 2 admission + 1 Subject + 20 catalog + 1 server + 36 child requests.
-    expect(pages).toBe(36);
+    // 2 admission + 1 inference + 1 Subject + 20 catalog + 1 server + 35 children.
+    expect(pages).toBe(35);
     expect(typeof (await call())).toBe("string");
   });
 
@@ -133,7 +133,8 @@ describe("workdown.export", () => {
           });
           return new Response(body);
         }
-        vi.advanceTimersByTime(6_600);
+        if (url.searchParams.get("fields") !== "issuetype")
+          vi.advanceTimersByTime(6_600);
         return undefined;
       },
     });
@@ -223,11 +224,7 @@ describe("workdown.export", () => {
       message: "Document too large",
     });
   });
-  it.each([
-    { summary: "   " },
-    { issuetype: { name: "", hierarchyLevel: 1 } },
-    { updated: "2026-11-15" },
-  ])(
+  it.each([{ summary: "   " }, { updated: "2026-11-15" }])(
     "never returns a successful invalid candidate for required values %j",
     async (fields) => {
       const refused = await failure(

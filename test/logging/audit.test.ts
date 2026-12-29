@@ -97,7 +97,6 @@ it("stores only the Jira-established Subject reference for an authorized export"
   expect(
     await success(
       harness().call("workdown.export", {
-        profile: "jira-bug",
         issue: "DEMO-42",
       }),
     ),
@@ -153,7 +152,6 @@ it.each(["unauthenticated", "not-admin", "not-visible"])(
     });
     await failure(
       harness().call("workdown.export", {
-        profile: "jira-bug",
         issue: "PRIVATE-42",
       }),
     );

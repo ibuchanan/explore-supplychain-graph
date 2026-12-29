@@ -9,7 +9,7 @@ import type { CatalogProblemDefinition } from "@forge-ahead/errors";
  */
 export const commandErrors = {
   /** The issue does not satisfy the requested export profile's assumptions. */
-  "profile-mismatch": { title: "Profile mismatch", code: -32002 },
+  "profile-mismatch": { title: "Profile mismatch", code: -32021 },
   /** A field maps ambiguously or has an incompatible schema. Known absence is omitted. Not retryable. */
   "field-unresolved": { title: "Field unresolved", code: -32003 },
   /** A field or its value could not be read (authorization, request or incomplete response). May be transient. */

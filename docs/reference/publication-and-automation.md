@@ -103,8 +103,10 @@ retained copy into a rule. It works with any trigger.
 The rule's Automation connection must be backed by an active Destination Jira
 user who has granted app consent. No Jira API token or Source access is
 needed; the site comes from the installation, not the rule. Only real incoming
-Peer Connections work. An unavailable Connection or document fails the action
-and stops later rule steps; see [Command errors](command-errors.md).
+Peer Connections work. A failure stops the action step and later rule steps;
+it produces no Workdown smart values. If identity verification is temporarily
+unavailable, the action reports that it should be tried again later. See
+[Command errors](command-errors.md).
 
 ## Received Workdown viewer
 

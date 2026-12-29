@@ -3,7 +3,7 @@ import { err, ok } from "@forge-ahead/errors";
 import { beforeEach, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import * as action from "../../src/automation/read-workdown";
-import type { invokeCommand } from "../../src/rpc";
+import type { options } from "../../src/rpc";
 
 const boundary = vi.hoisted(() => ({
   context: vi.fn(),
@@ -14,11 +14,31 @@ vi.mock("@forge/api", () => ({
   assumeTrustedRoute: (path: string) => path,
   getAppContext: boundary.context,
 }));
-vi.mock("../../src/rpc", () => ({ invokeCommand: vi.fn() }));
+vi.mock("@forge/kvs", () => ({ kvs: {} }));
+vi.mock("@forge/events", () => ({ Queue: class {} }));
+vi.mock("@forge/teamwork-graph", () => ({ default: {} }));
+vi.mock("../../src/rpc", async (load) => {
+  const actual = (await load()) as typeof import("../../src/rpc");
+  return {
+    ...actual,
+    options: {
+      ...actual.options,
+      handlers: {
+        ...actual.options.handlers,
+        "document.get": (
+          ...args: Parameters<(typeof options.handlers)[string]>
+        ) => invoke(...args),
+      },
+    },
+  };
+});
 
-const invoke = vi.fn<typeof invokeCommand>();
+const invoke = vi.fn<(typeof options.handlers)[string]>();
 const readWorkdown = (payload: unknown) =>
-  action.createReadWorkdown(invoke)(payload);
+  action.readWorkdown(payload, {
+    installContext: `ari:cloud:jira::site/${cloudId}`,
+    principal: { accountId: "reader" },
+  });
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const inputs = {
@@ -85,14 +105,12 @@ it("reads with the verified Automation user's destination identity outside Devel
     expect.anything(),
   );
   expect(invoke).toHaveBeenCalledWith(
-    "document.get",
     inputs,
     expect.objectContaining({
       installation: expect.objectContaining({ cloudId }),
       principal: expect.objectContaining({ accountId: "reader" }),
+      callPath: "action",
     }),
-    { emit: expect.any(Function) },
-    { callPath: "action" },
   );
 });
 
@@ -122,14 +140,45 @@ it("denies mismatched installation context and unverified users", async () => {
   expect(invoke).not.toHaveBeenCalled();
 });
 
+it.each([401, 403, "mismatch"] as const)(
+  "refuses an unverified Automation user (%s)",
+  async (failure) => {
+    boundary.read.mockImplementationOnce(() =>
+      failure === "mismatch"
+        ? Response.json({
+            accountId: "another-user",
+            active: true,
+            accountType: "atlassian",
+          })
+        : new Response(null, { status: failure }),
+    );
+    await expect(readWorkdown(inputs)).resolves.toEqual({
+      errors: [
+        {
+          message:
+            "Could not verify the Jira user for this Automation connection. Check the connection and app consent.",
+        },
+      ],
+    });
+    expect(invoke).not.toHaveBeenCalled();
+  },
+);
+
+it.each([429, 503, "throw"] as const)(
+  "fails the rule with retry advice when identity verification is unavailable (%s)",
+  async (failure) => {
+    boundary.read.mockImplementationOnce(async () => {
+      if (failure === "throw") throw Error("private identity details");
+      return new Response(null, { status: failure });
+    });
+    await expect(readWorkdown(inputs)).resolves.toEqual({
+      errors: [{ message: "Identity verification unavailable. Retry later." }],
+    });
+  },
+);
+
 it("fails the rule without exposing command diagnostics", async () => {
-  invoke.mockResolvedValue(
-    err({
-      kind: "connection-unavailable",
-      code: -32010,
-      message: "private detail",
-    }),
-  );
+  invoke.mockResolvedValue(err("connection-unavailable"));
   await expect(readWorkdown(inputs)).resolves.toEqual({
     errors: [
       {

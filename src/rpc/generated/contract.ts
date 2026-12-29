@@ -4,7 +4,7 @@ import type { RpcClientFailure } from "forge-ahead-rpc/client";
 import type { UserHandlerContext } from "forge-ahead-rpc/webtrigger";
 
 export interface Commands {
-  "workdown.export": { params: { "profile": "jira-epic" | "jira-bug" | "jira-test" | "jira-test-set" | "jira-test-plan" | "jira-test-execution"; "issue": string }; result: string };
+  "workdown.export": { params: { "issue": string }; result: string };
   "docs.read": { params: { "path": string }; result: string };
   "exchange.start": { params: { "connection": string; "profile": "jira-epic"; "issue": string }; result: { "connection": string; "loopback": boolean; "document": string; "updateSequenceNumber": number } };
   "document.get": { params: { "connection": string; "document": string }; result: { "connection": string; "loopback": boolean; "document": string; "updateSequenceNumber": number; "workdown": string } };

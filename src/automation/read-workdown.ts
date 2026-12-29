@@ -1,14 +1,9 @@
 import { getAppContext } from "@forge/api";
-import { authenticate, installation } from "../adapters/jira/jira";
-import { withJiraBudget } from "../adapters/jira/jira-budget";
-import { userJiraReader } from "../adapters/jira/jira-user-reader";
-import { resolverAudit } from "../logging/audit";
-import { invokeCommand } from "../rpc";
-import type { Commands } from "../rpc/generated/contract";
+import { installation } from "../adapters/jira/jira";
+import { bindAction } from "../rpc/action-adapter";
 import { inputValidators } from "../rpc/generated/validators.js";
 
 const method = "document.get";
-
 const fail = (message: string) => ({ errors: [{ message }] });
 
 function automationSite(runtime: ReturnType<typeof getAppContext>) {
@@ -19,55 +14,68 @@ function automationSite(runtime: ReturnType<typeof getAppContext>) {
   )
     return undefined;
   const sites = registered.contexts.flatMap((context) => {
-    const site = installation({ installContext: context.toString() });
-    return site ? [site] : [];
+    const installContext = context.toString();
+    const site = installation({ installContext });
+    return site ? [{ site, installContext }] : [];
   });
   return sites.length === 1 ? sites[0] : undefined;
 }
 
-export const createReadWorkdown =
-  (invoke: typeof invokeCommand) => (payload: unknown) =>
-    withJiraBudget(async () => {
-      if (
-        !inputValidators[method](payload) ||
-        payload.connection === "development-loopback"
-      )
+const invoke = bindAction(
+  method,
+  "automation",
+  (context) =>
+    context && typeof context === "object" ? installation(context) : undefined,
+  (response) => {
+    if ("result" in response) return response.result;
+    switch (response.error.code) {
+      case -32002:
+        return fail("Identity verification unavailable. Retry later.");
+      case -32001:
         return fail(
-          "Provide an incoming Peer Connection ID and a document ID.",
+          "Could not verify the Jira user for this Automation connection. Check the connection and app consent.",
         );
-
-      try {
-        const runtime = getAppContext();
-        const site = automationSite(runtime);
-        if (!site)
-          return fail(
-            "The Jira installation for this Automation connection could not be verified.",
-          );
-
-        const verified = await authenticate(userJiraReader(), site);
-        if (verified.kind !== "authenticated")
-          return fail(
-            "Could not verify the Jira user for this Automation connection. Check the connection and app consent.",
-          );
-
-        const result = await invoke(
-          method,
-          payload,
-          { installation: site, principal: verified.principal },
-          resolverAudit(site, verified.principal),
-          { callPath: "action" },
+      case -32010:
+      case -32013:
+        return fail(
+          "The received Workdown or its incoming Peer Connection is unavailable.",
         );
-        if (!result.isOk()) {
-          if (result.error.code === -32010 || result.error.code === -32013)
-            return fail(
-              "The received Workdown or its incoming Peer Connection is unavailable.",
-            );
-          return fail("Could not read the received Workdown.");
-        }
-        return result.value as Commands[typeof method]["result"];
-      } catch {
+      default:
         return fail("Could not read the received Workdown.");
-      }
-    });
+    }
+  },
+);
 
-export const readWorkdown = createReadWorkdown(invokeCommand);
+export async function readWorkdown(payload: unknown, context: unknown) {
+  if (
+    !inputValidators[method](payload) ||
+    payload.connection === "development-loopback"
+  )
+    return fail("Provide an incoming Peer Connection ID and a document ID.");
+
+  try {
+    const local = automationSite(getAppContext());
+    if (
+      !local ||
+      (context &&
+        typeof context === "object" &&
+        "installContext" in context &&
+        (typeof context.installContext !== "string" ||
+          installation({ installContext: context.installContext })?.cloudId !==
+            local.site.cloudId))
+    )
+      return fail(
+        "The Jira installation for this Automation connection could not be verified.",
+      );
+    const principal =
+      context && typeof context === "object" && "principal" in context
+        ? context.principal
+        : undefined;
+    return await invoke(payload, {
+      installContext: local.installContext,
+      principal,
+    });
+  } catch {
+    return fail("Could not read the received Workdown.");
+  }
+}

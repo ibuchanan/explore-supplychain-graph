@@ -17,7 +17,7 @@ vi.mock("@forge/teamwork-graph", async () =>
   (await import("../support/forge-boundary")).forgeTeamworkGraph(boundary),
 );
 
-import { checkExchangeStatus } from "../../src/scout/exchange-status-action";
+import { checkExchangeStatus } from "../../src/scout/actions";
 import { exchangeDocumentKey } from "../support/exchange-keys";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";

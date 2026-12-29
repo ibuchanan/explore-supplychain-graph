@@ -2,13 +2,17 @@
 
 <!-- cspell:words Supplychain Workdown -->
 
-Every Supplychain Graph surface uses the same Commands, so the same error codes
-appear in Scout Action results (`{ "ok": false, "code": ... }`), the admin UI,
-the **Received Workdown** viewer, Automation, and the Development JSON-RPC
-endpoint. Errors never include source data, partial Workdown, credentials, or
-private diagnostics. For `workdown.export`, JSON-RPC `error.data` can include a
-validated `remediation` object with an `action` and `message`. Scout's
-**Export Workdown** presents guidance appropriate to the Scout action.
+Supplychain Graph surfaces share a Command error catalog and present errors
+in their own formats. Scout returns `{ "ok": false, "code": ... }` with
+optional remediation; Automation reports a step error instead of returning
+Command data. Errors never include source data, partial Workdown, credentials,
+or private diagnostics. For `workdown.export`, JSON-RPC `error.data` can include
+a validated `remediation` object with an `action` and `message`.
+
+The Forge Action adapter uses `-32002` for **Identity verification unavailable**
+with `retry_later` guidance when Jira temporarily cannot verify the caller.
+A refused identity or untrusted site binding is **Forbidden** (`-32001`), not
+an outage. Automation presents retry guidance as a step error.
 
 A refusal never confirms that a restricted issue, Connection, or document
 exists.
@@ -27,16 +31,16 @@ exists.
 Returned by `workdown.export`, Scout's **Export Workdown**, `exchange.start`,
 and Bug sharing. No failure returns a partial document.
 
-| Code     | Message                  | Meaning                                                                                                                  | Retry?                                             |
-| -------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| `-32002` | Profile mismatch         | The work item's type does not fit the profile, for example the wrong type name, the wrong hierarchy level, or a subtask. | No; choose an eligible work item.                  |
-| `-32003` | Field unresolved         | A field, such as Start date, has no single compatible match in the project.                                              | No, not without a Jira field configuration change. |
-| `-32004` | Field unreadable         | A field or value could not be read.                                                                                      | Maybe later.                                       |
-| `-32005` | Issue ineligible         | The caller can read the issue, but the profile forbids sharing it, for example issue-level security.                     | No.                                                |
-| `-32006` | Eligibility undetermined | Eligibility could not be confirmed, so the export fails closed. A team-managed project always returns this.              | Maybe later, except for a team-managed project.    |
-| `-32007` | Children unreadable      | The direct-child listing was interrupted or incomplete.                                                                  | Maybe later.                                       |
-| `-32008` | Document too large       | Over the [size limit](limits.md#workdown-content).                                                                       | Only after the content changes.                    |
-| `-32009` | Too many children        | Over the [child limit](limits.md#workdown-content).                                                                      | Only after the children change.                    |
+| Code     | Message                  | Meaning                                                                                                         | Retry?                                             |
+| -------- | ------------------------ | --------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- |
+| `-32021` | Profile mismatch         | The work item matches no supported export profile, or is not eligible for the Epic profile on `exchange.start`. | No; choose an eligible work item.                  |
+| `-32003` | Field unresolved         | A field, such as Start date, has no single compatible match in the project.                                     | No, not without a Jira field configuration change. |
+| `-32004` | Field unreadable         | A field or value could not be read.                                                                             | Maybe later.                                       |
+| `-32005` | Issue ineligible         | The caller can read the issue, but the profile forbids sharing it, for example issue-level security.            | No.                                                |
+| `-32006` | Eligibility undetermined | Eligibility could not be confirmed, so the export fails closed. A team-managed project always returns this.     | Maybe later, except for a team-managed project.    |
+| `-32007` | Children unreadable      | The direct-child listing was interrupted or incomplete.                                                         | Maybe later.                                       |
+| `-32008` | Document too large       | Over the [size limit](limits.md#workdown-content).                                                              | Only after the content changes.                    |
+| `-32009` | Too many children        | Over the [child limit](limits.md#workdown-content).                                                             | Only after the children change.                    |
 
 See [Workdown profiles](workdown-profiles.md) for eligibility rules.
 

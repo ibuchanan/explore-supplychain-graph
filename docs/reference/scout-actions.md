@@ -43,11 +43,14 @@ Stage status fields are described in
 
 - **Read Documentation** returns guidance bundled with the installed release.
   It is not evidence of site state. Unknown paths return `-32020`.
-- **Export Workdown** checks that a `/browse/KEY` URL belongs to this site
-  before reading anything, then picks the profile from the issue's type. A
-  preview is not stored, shared, or published, and it is not the copy a
-  Destination received. A failure can include a `remediation` message;
-  a denial never confirms that the issue exists.
+- **Export Workdown** takes only `issue`, just like the Development JSON-RPC
+  Command. The Command checks that a canonical `/browse/KEY` URL belongs to this
+  site before reading the issue, then selects the profile from issue type
+  metadata read as the verified caller. A preview is not stored, shared, or
+  published, and it is not the copy a Destination received. An error can include
+  a `remediation` object; if caller identity verification is temporarily
+  unavailable, Scout returns `-32002` with `retry_later`. A denial never confirms
+  that the issue exists.
 - **Check Exchange status** accepts only an active outgoing Connection. It
   reports what the Source prepared and its recorded delivery, not Publication
   or Search.

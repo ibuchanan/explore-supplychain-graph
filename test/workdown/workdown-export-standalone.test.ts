@@ -43,9 +43,9 @@ function standaloneIssue(name: string) {
 
 afterEach(() => vi.unstubAllGlobals());
 
-describe.each(profiles)("$profile", ({ profile, workType }) => {
+describe.each(profiles)("$profile", ({ workType }) => {
   const issue = standaloneIssue(workType);
-  const params = { profile, issue: issue.id };
+  const params = { issue: issue.id };
 
   it("exports only approved fields without related reads or Start date", async () => {
     const reads: string[] = [];
@@ -55,9 +55,12 @@ describe.each(profiles)("$profile", ({ profile, workType }) => {
       route(url): undefined {
         const path = url.pathname.split("/rest/api/3/").at(-1);
         if (!path || path === "myself" || path === "mypermissions") return;
-        reads.push(path);
+        const fields = url.searchParams.get("fields");
+        reads.push(fields === "issuetype" ? `${path}?fields=issuetype` : path);
         if (path === "issue/10042") {
-          expect(url.searchParams.get("fields")?.split(",").sort()).toEqual([
+          expect(url.searchParams.get("failFast")).toBe("true");
+          if (fields === "issuetype") return;
+          expect(fields?.split(",").sort()).toEqual([
             "description",
             "issuetype",
             "priority",
@@ -67,7 +70,6 @@ describe.each(profiles)("$profile", ({ profile, workType }) => {
             "summary",
             "updated",
           ]);
-          expect(url.searchParams.get("failFast")).toBe("true");
         }
       },
     });
@@ -100,7 +102,11 @@ sources:
 
 Check guest checkout.
 `);
-    expect(reads.sort()).toEqual(["issue/10042", "serverInfo"]);
+    expect(reads.sort()).toEqual([
+      "issue/10042",
+      "issue/10042?fields=issuetype",
+      "serverInfo",
+    ]);
   });
 
   it.each([
@@ -110,7 +116,7 @@ Check guest checkout.
     [
       "a subtask",
       { issuetype: { ...issue.fields.issuetype, subtask: true } },
-      -32002,
+      -32021,
     ],
     ["a missing description", { description: undefined }, -32004],
   ] as const)(
@@ -132,15 +138,15 @@ Check guest checkout.
       await failure(
         callResult({ issue: standaloneIssue(workType.toLowerCase()), params }),
       ),
-    ).toMatchObject({ kind: "rpc", code: -32002 });
+    ).toMatchObject({ kind: "rpc", code: -32021 });
   });
 });
 
 const testIssue = standaloneIssue("Test");
-const testParams = { profile: "jira-test", issue: testIssue.key };
+const testParams = { issue: testIssue.key };
 
 it.each([
-  [1, -32002],
+  [1, -32021],
   [0.5, -32006],
 ] as const)(
   "refuses a Test at hierarchy level %s",
@@ -185,13 +191,27 @@ it("refuses an indeterminate source identity without a partial document", async 
 });
 
 const bug = standaloneIssue("Bug");
-const bugParams = { profile: "jira-bug", issue: bug.id };
+const bugParams = { issue: bug.id };
 
 it.each([
   ["uncertain security evidence", { security: {} }, -32006],
   ["an absent project", { project: undefined }, -32006],
   ["an absent work type", { issuetype: undefined }, -32006],
-  ["an absent hierarchy level", { issuetype: { name: "Bug" } }, -32006],
+  [
+    "a blank type name",
+    { issuetype: { ...bug.fields.issuetype, name: "" } },
+    -32006,
+  ],
+  [
+    "an absent hierarchy level",
+    { issuetype: { name: "Bug", subtask: false } },
+    -32006,
+  ],
+  [
+    "an absent subtask flag",
+    { issuetype: { name: "Bug", hierarchyLevel: 0 } },
+    -32006,
+  ],
   ["a missing priority", { priority: undefined }, -32004],
   ["an incomplete status", { status: { name: "Open" } }, -32004],
 ] as const)("refuses a Bug with %s", async (_scenario, fields, code) => {
@@ -203,13 +223,6 @@ it.each([
       }),
     ),
   ).toMatchObject({ kind: "rpc", code });
-});
-
-it("rejects Bug even when the caller uses the Epic export profile", async () => {
-  expect(await failure(callResult({ issue: bug }))).toMatchObject({
-    kind: "rpc",
-    error: { code: -32002, message: "Profile mismatch" },
-  });
 });
 
 it("refuses a Bug when Exchange is started with the Epic profile", async () => {
@@ -232,7 +245,7 @@ it("refuses a Bug when Exchange is started with the Epic profile", async () => {
       },
     }),
   );
-  expect(refused).toMatchObject({ kind: "rpc", code: -32002 });
+  expect(refused).toMatchObject({ kind: "rpc", code: -32021 });
 });
 
 it("does not extend Exchange eligibility to standalone profiles", async () => {
@@ -240,7 +253,11 @@ it("does not extend Exchange eligibility to standalone profiles", async () => {
     callResult({
       method: "exchange.start",
       issue: testIssue,
-      params: { ...testParams, connection: "development-loopback" },
+      params: {
+        ...testParams,
+        profile: "jira-test",
+        connection: "development-loopback",
+      },
     }),
   );
   expect(refused).toMatchObject({ kind: "rpc", code: -32602 });

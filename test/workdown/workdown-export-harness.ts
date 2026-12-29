@@ -15,7 +15,7 @@ export const epic = {
   key: "DEMO-42",
   fields: {
     summary: "Publish partner availability",
-    issuetype: { name: "Epic", hierarchyLevel: 1 },
+    issuetype: { name: "Epic", hierarchyLevel: 1, subtask: false },
     updated: "2026-11-15T10:30:00.000Z",
     description: null as unknown,
     security: null as unknown,
@@ -75,7 +75,7 @@ export const call = async (options?: ExportCallOptions): Promise<string> => {
 /** Preserve the RPC Result for scenarios that expect an export to fail. */
 export function callResult({
   issue = epic,
-  params = { profile: "jira-epic", issue: "DEMO-42" },
+  params = { issue: "DEMO-42" },
   method = "workdown.export",
   status = 200,
   catalog = [],
@@ -118,7 +118,14 @@ export function callResult({
     }
     if (url.includes("/search/jql?"))
       return Response.json({ isLast: true, issues: [] });
-    if (url.includes("/issue/")) return Response.json(issue, { status });
+    if (url.includes("/issue/")) {
+      const fields = new URL(url).searchParams.get("fields");
+      const body =
+        fields === "issuetype"
+          ? { fields: { issuetype: issue.fields.issuetype } }
+          : issue;
+      return Response.json(body, { status });
+    }
     if (url.endsWith("/serverInfo"))
       return Response.json({ baseUrl: "https://source.example.com" });
     throw new Error("Unexpected Jira request");

@@ -288,10 +288,7 @@ function decodeIssue(body: unknown): Result<Epic, ReadFailure> {
     : err("eligibility-undetermined");
 }
 
-export async function inferWorkdownProfile(
-  issue: string,
-  context: CommandContext,
-) {
+async function inferWorkdownProfile(issue: string, context: CommandContext) {
   const subject = await readJiraJson(
     context,
     `issue/${encodeURIComponent(issue)}?fields=issuetype&failFast=true`,
@@ -306,17 +303,18 @@ export async function inferWorkdownProfile(
     typeof type.subtask !== "boolean"
   )
     return err("eligibility-undetermined" as const);
-  if (!type.subtask) {
-    if (type.name === "Epic" && type.hierarchyLevel === 1)
-      return ok("jira-epic" as const);
-    if (type.hierarchyLevel === 0) {
-      const profile = (
-        Object.keys(standaloneTypes) as (keyof typeof standaloneTypes)[]
-      ).find((key) => standaloneTypes[key] === type.name);
-      if (profile) return ok(profile);
-    }
-  }
-  return err("profile-mismatch" as const);
+  const profile = type.subtask
+    ? undefined
+    : profileForType(type.name, type.hierarchyLevel);
+  return profile ? ok(profile) : err("profile-mismatch" as const);
+}
+
+function profileForType(name: string, level: number): Profile | undefined {
+  if (level === 1 && name === "Epic") return "jira-epic";
+  if (level !== 0) return undefined;
+  return (
+    Object.keys(standaloneTypes) as (keyof typeof standaloneTypes)[]
+  ).find((key) => standaloneTypes[key] === name);
 }
 
 function decodeStartDate(
@@ -381,13 +379,46 @@ type ExportFailure = {
   data: { remediation: NonNullable<ReturnType<typeof exportRemediation>> };
 };
 
+type Profile = keyof typeof standaloneTypes | "jira-epic";
+type ProfiledIssue = { issue: string; profile: Profile };
+
+const issueReference = /^(?:[A-Z][A-Z0-9_]*-\d+|\d+)$/i;
+const issueLink = /^https:\/\/[^/\\?#\s@]+\/browse\/([A-Z][A-Z0-9_]*-\d+)$/i;
+
+async function resolveIssue(reference: string, context: CommandContext) {
+  const value = reference.trim();
+  if (issueReference.test(value)) return ok(value);
+  const key = issueLink.exec(value)?.[1];
+  if (!key) return err("invalid-params" as const);
+  const site = await readJiraJson(context, "serverInfo", fieldRead, decodeSite);
+  if (site.isErr()) return err(site.error);
+  try {
+    if (new URL(site.value).origin === new URL(value).origin) return ok(key);
+  } catch {
+    // Reject malformed origins without disclosing Jira's response.
+  }
+  return err("invalid-params" as const);
+}
+
+async function exportLocalIssue(reference: string, context: CommandContext) {
+  const issue = await resolveIssue(reference, context);
+  if (issue.isErr()) return err(issue.error);
+  const profile = await inferWorkdownProfile(issue.value, context);
+  if (profile.isErr()) return err(profile.error);
+  return buildWorkdown(
+    { issue: issue.value, profile: profile.value },
+    context,
+    undefined,
+    (subjectId) =>
+      publishResourceAudit("workdown.export", { kind: "subject", subjectId }),
+  );
+}
+
 export const exportWorkdown: HandlerMap<
   CommandContext,
   string | ExportFailure
 >["workdown.export"] = async (params, context) => {
-  const result = await buildWorkdown(params, context, undefined, (subjectId) =>
-    publishResourceAudit("workdown.export", { kind: "subject", subjectId }),
-  );
+  const result = await exportLocalIssue(params.issue, context);
   if (result.isOk()) return result;
   const { error } = result;
   const name = typeof error === "string" ? error : error.name;
@@ -424,7 +455,7 @@ async function readExportSubject(
 }
 
 export async function generateSharedWorkdown(
-  params: Parameters<typeof exportWorkdown>[0],
+  params: ProfiledIssue,
   context: CommandContext,
   requiredProjectId?: string,
 ) {
@@ -435,7 +466,7 @@ export async function generateSharedWorkdown(
 }
 
 async function readEligibleSubject(
-  params: Parameters<typeof exportWorkdown>[0],
+  params: ProfiledIssue,
   context: CommandContext,
   requiredProjectId?: string,
   onSubject?: (subjectId: string) => Promise<void>,
@@ -482,7 +513,7 @@ async function readSourceMetadata(context: CommandContext, issue: Epic) {
 }
 
 async function buildWorkdown(
-  params: Parameters<typeof exportWorkdown>[0],
+  params: ProfiledIssue,
   context: CommandContext,
   requiredProjectId?: string,
   onSubject?: (subjectId: string) => Promise<void>,

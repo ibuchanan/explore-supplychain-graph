@@ -1,14 +1,13 @@
 import { randomUUID } from "node:crypto";
 import api, { assumeTrustedRoute } from "@forge/api";
 import Resolver from "@forge/resolver";
-import { defineResolvers } from "@forge-ahead/rpc/forge";
 import { withLogContext } from "@forge-ahead/logging";
+import { defineResolvers } from "@forge-ahead/rpc/forge";
 import {
   assertJiraRelativePath,
   type CommandContext,
   installation,
 } from "../adapters/jira/jira";
-import { commandErrors } from "../errors/command-errors";
 import { countJiraRequest, withJiraBudget } from "../adapters/jira/jira-budget";
 import { userJiraReader } from "../adapters/jira/jira-user-reader";
 import { presentReceivedBug } from "../exchange/received-workdown-resolver";
@@ -18,9 +17,6 @@ import { defineDiagnostics } from "../logging/log-resolver";
 import { withOperationalLogs } from "../logging/logging";
 import { loggedReader, options } from "./index";
 
-// Profile mismatch belongs to export, not any resolver Command. Forge reserves
-// its code for identity outages; the existing web and Scout code is unchanged.
-const { "profile-mismatch": _exportOnly, ...resolverErrors } = commandErrors;
 const forbidden = { error: { code: -32001, message: "Forbidden" } };
 const resolver = new Resolver();
 
@@ -53,7 +49,6 @@ defineResolvers(
   },
   {
     ...options,
-    errorCatalog: resolverErrors,
     installation(context) {
       if (!context || typeof context !== "object") return undefined;
       const site = installation(context);
@@ -81,9 +76,10 @@ defineResolvers(
       };
     },
     wrap: loggedReader,
-    context: (installation, { accountId }): CommandContext => ({
+    context: (installation, { accountId }, callPath): CommandContext => ({
       installation,
       principal: { accountId, authorization: userJiraReader() },
+      callPath,
     }),
     audit: {
       ...audit,

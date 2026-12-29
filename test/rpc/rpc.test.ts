@@ -1,13 +1,23 @@
 import { readFileSync } from "node:fs";
-import { publishedDocument, type UserReader } from "@forge-ahead/rpc";
-import { describe, expect, expectTypeOf, it, vi } from "vitest";
+import {
+  createReviewedDispatcher,
+  publishedDocument,
+  type UserReader,
+} from "@forge-ahead/rpc";
+import { describe, expect, it, vi } from "vitest";
 import { authorityReader } from "../../src/adapters/jira/jira";
 import { logger } from "../../src/logging/logging";
-import { dispatch as dispatchCommand, invokeCommand } from "../../src/rpc";
+import {
+  dispatch as dispatchCommand,
+  loggedReader,
+  options,
+} from "../../src/rpc";
+
 import contract from "../../src/rpc/openrpc.json";
 import { admittedInstallation, authorization } from "../support/installation";
 import { validateOpenRpc } from "./openrpc";
 
+const { invoke: invokeCommand } = createReviewedDispatcher(options);
 const document = publishedDocument(contract);
 
 const dispatch = (request: unknown) =>
@@ -162,13 +172,6 @@ describe("discovery dispatcher", () => {
     });
   });
 
-  it("requires an explicit in-process call path", () => {
-    expectTypeOf<Parameters<typeof invokeCommand>[4]>().toEqualTypeOf<{
-      reader?: UserReader;
-      callPath: "resolver" | "action";
-    }>();
-  });
-
   it("reaches each Command only through the routes its contract declares", async () => {
     const mismatched = [];
     for (const { name, "x-forge-ahead": reviewed } of contract.methods)
@@ -278,7 +281,7 @@ describe("Site Admin Authority on in-process invocation", () => {
   const list = (options?: { reader: UserReader }) =>
     invokeCommand("connections.list", {}, context, undefined, {
       callPath: "resolver",
-      ...options,
+      ...(options?.reader ? { reader: loggedReader(options.reader) } : {}),
     });
   const permission = (havePermission: unknown) => async () => ({
     status: 200,

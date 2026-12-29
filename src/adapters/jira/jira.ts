@@ -34,6 +34,7 @@ type JiraReadFailure = {
 export type CommandContext = {
   installation: Installation;
   principal: Principal;
+  callPath?: "web" | "resolver" | "action";
   onJiraReadFailure?: (
     evidence: JiraReadFailure | undefined,
     retry?: IngestionFailure,

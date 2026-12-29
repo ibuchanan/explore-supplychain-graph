@@ -1,5 +1,4 @@
 import { randomUUID } from "node:crypto";
-import { createAuditSession } from "@forge-ahead/rpc";
 import type { WebtriggerOptions } from "@forge-ahead/rpc/webtrigger";
 import type {
   CommandContext,
@@ -185,13 +184,4 @@ async function publishDomainAudit(
   } finally {
     clearTimeout(timer);
   }
-}
-
-// Native resolvers verify the caller against Jira before opening this session.
-export function resolverAudit(site: Installation, principal: Principal) {
-  return createAuditSession(
-    { ...audit, accountId: (actor) => actor.accountId },
-    site,
-    principal,
-  );
 }

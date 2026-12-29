@@ -2,8 +2,8 @@ import { randomUUID } from "node:crypto";
 import { err, ok } from "@forge-ahead/errors";
 import {
   createReviewedDispatcher,
-  type UserReader,
   type ReviewedOptions,
+  type UserReader,
 } from "@forge-ahead/rpc";
 import type { CommandContext } from "../adapters/jira/jira";
 import { isProjectAdmin, readSiteAdmin } from "../adapters/jira/jira";
@@ -15,6 +15,7 @@ import { rememberExchange } from "../exchange/exchange-registry";
 import { exchangeStore } from "../exchange/exchange-storage";
 import { sendPeerDelivery } from "../exchange/peer-delivery";
 import { documentConcurrencyKey, enqueueRetry } from "../exchange/retry-queue";
+import documents from "../generated/docs.json";
 import { backgroundLog, logger } from "../logging/logging";
 import { listLogs } from "../logging/logs";
 import { connectionCommands } from "../peer-connection/connection-commands";
@@ -27,9 +28,8 @@ import { environmentType } from "../runtime-environment";
 import { exportRemediation } from "../workdown/export-remediation";
 import { exportWorkdown, generateSharedWorkdown } from "../workdown/workdown";
 import { validateWorkdown } from "../workdown/workdown-validation";
-import documents from "../generated/docs.json";
-import { inputValidators, outputValidators } from "./generated/validators.js";
 import { reviewedPolicy } from "./generated/reviewed-policy";
+import { inputValidators, outputValidators } from "./generated/validators.js";
 import document from "./openrpc.json";
 
 export const exchange = createExchangeCommands({
@@ -126,17 +126,13 @@ export const options: ReviewedOptions<CommandContext> = {
       outputValidators["workdown.export"](value) && validateWorkdown(value),
   },
   errorCatalog: commandErrors,
-  remediation: ({ method, kind, callPath }) =>
+  remediation: ({ method, kind }) =>
     method === "workdown.export"
-      ? exportRemediation(
-          kind === "forbidden" ? -32001 : -32602,
-          false,
-          callPath === "action" ? "scout" : "rpc",
-        )
+      ? exportRemediation(kind === "forbidden" ? -32001 : -32602, false)
       : undefined,
   // Every reviewed Command is exposed in its reviewed mode on its declared paths.
   selection: () => selection,
-  authorize: () => true,
+  authorize,
   // The handler uses the same Jira-verified credential, never Forge impersonation.
   canActAsUser: (context) =>
     !!context.principal.authorization && !!context.principal.accountId,
@@ -170,10 +166,12 @@ export function loggedReader(reader: UserReader): UserReader {
  * Commands that require Site Admin on every entry point declare the
  * `jira:administer` Authority in the contract instead.
  */
-export const authorizeWebCommand: NonNullable<
-  ReviewedOptions<CommandContext>["authorize"]
-> = async (method, _mode, { installation, principal }) => {
-  if (method !== "workdown.export") return true;
+async function authorize(
+  method: string,
+  _mode: "asApp" | "asUser",
+  { installation, principal, callPath }: CommandContext,
+) {
+  if (method !== "workdown.export" || callPath === "action") return true;
   const allowed = await readSiteAdmin(
     principal.authorization,
     installation,
@@ -188,23 +186,7 @@ export const authorizeWebCommand: NonNullable<
       // Operational logging must not affect authorization.
     }
   return allowed === true;
-};
+}
 
 const web = createReviewedDispatcher(options);
 export const { dispatch } = web;
-
-/** Invoke a reviewed Command in process; pass the adapter's `callPath`. */
-export const invokeCommand = (
-  method: string,
-  params: unknown,
-  context: CommandContext,
-  audit: Parameters<typeof web.invoke>[3],
-  input: { reader?: UserReader; callPath: "resolver" | "action" },
-) =>
-  web.invoke(
-    method,
-    params,
-    context,
-    audit,
-    input.reader ? { ...input, reader: loggedReader(input.reader) } : input,
-  );

@@ -28,9 +28,13 @@ The manifest exposes **Read received Workdown** through
 `document` to the fixed, audited `document.get` Command and returns its validated
 result as smart values. The Automation connection's Forge user is verified
 through Jira `myself`; the site comes from the Forge installation, not the rule's
-inputs. Only real incoming Peer Connections are supported. This does not open
-the Development-only HTTP endpoint in other environments. Inputs and smart
-values are in the
+inputs. Scout and Automation use the same [Forge Action adapter](../src/rpc/action-adapter.ts).
+It reports temporary identity verification failure as `-32002` with
+`retry_later`; Automation maps that to a retry-later step error. Automation
+returns `{ errors: [{ message }] }` on failure to stop the step, not a Scout
+result or Command data. Only real incoming Peer Connections are supported.
+This does not open the Development-only HTTP endpoint in other environments.
+Inputs and smart values are in the
 [Publication and Automation reference](../docs/reference/publication-and-automation.md#read-received-workdown-action).
 
 ## Received Workdown viewer
@@ -65,8 +69,10 @@ not checked in. No new scopes or egress are needed.
 ## Scout read-only Action boundary
 
 The manifest's `scout-export` Action invokes
-[`previewWorkdown`](../src/scout/export-action.ts), which calls the real Command
-dispatcher with the fixed method `workdown.export`. The same OpenRPC validators,
+[`previewWorkdown`](../src/scout/actions.ts), which dispatches the same fixed
+`workdown.export` Command used by Development HTTP. Both accept only `issue`;
+profile selection uses caller-scoped Jira type metadata, not Action inputs.
+The same OpenRPC validators,
 Workdown output validation, disclosure policy, caller-scoped Jira reader, request
 budget, and standard audit policy apply. There is no development HTTP call,
 arbitrary method selector, or app-level read fallback. Audit failure retains the
@@ -80,14 +86,15 @@ metadata must agree with the runtime installation ID and contain the selected
 context. Model input never supplies authority. Forge-added `payload.context` is
 removed before Command validation; a supplied conflicting cloud ID denies the
 call, but a matching value cannot grant access. Other extra inputs are rejected
-by the Command validator. Only `{ ok: true, workdown }` or `{ ok: false, code }`
-is returned for preview, never raw errors or diagnostics. Source status instead
-returns `{ ok: true, status }`, containing only the validated `exchange.status`
-result, or the same safe error shape. Bundled guidance treats retrieved content
-as data and explains safe failure codes without claiming an issue exists.
+by the Command validator. Preview returns `{ ok: true, workdown }` or
+`{ ok: false, code }` with optional `remediation`, never raw errors or
+diagnostics. Source status instead returns `{ ok: true, status }`, containing
+only the validated `exchange.status` result, or the same safe error shape.
+Bundled guidance treats retrieved content as data and explains safe failure
+codes without claiming an issue exists.
 
 The `scout-exchange-status` Action invokes
-[`checkExchangeStatus`](../src/scout/exchange-status-action.ts) through the same
+[`checkExchangeStatus`](../src/scout/actions.ts) through the same
 [trusted adapter](../src/scout/command-action.ts), with the fixed method
 `exchange.status`. It preserves current Subject Project Admin checks and accepts
 only an active outbound Peer Connection.

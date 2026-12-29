@@ -56,7 +56,7 @@ type Dependencies = PublicationDependencies & {
   store: ExchangeStore;
   environment: () => string;
   generate: (
-    params: Commands["workdown.export"]["params"],
+    params: Pick<Commands["exchange.start"]["params"], "issue" | "profile">,
     context: CommandContext,
   ) => Promise<Result<string, string>>;
   generateBug?: (
@@ -320,7 +320,7 @@ export function createExchangeCommands(deps: Dependencies) {
 
   return {
     async start(
-      params: Commands["workdown.export"]["params"] & { connection: string },
+      params: Commands["exchange.start"]["params"],
       context: CommandContext,
     ) {
       const prepared = await prepareSource(

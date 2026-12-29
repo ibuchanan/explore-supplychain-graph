@@ -13,7 +13,7 @@ import {
 import { audit } from "./logging/audit";
 import { logCommandObservation } from "./logging/command-observation";
 import { withOperationalLogs } from "./logging/logging";
-import { authorizeWebCommand, loggedReader, options } from "./rpc";
+import { loggedReader, options } from "./rpc";
 import { environmentType } from "./runtime-environment";
 
 // Verify identity at admission; each Command applies its own authorization.
@@ -21,7 +21,6 @@ import { environmentType } from "./runtime-environment";
 const admit = createWebtrigger({
   ...options,
   environment: { read: environmentType },
-  authorize: authorizeWebCommand,
   audit,
   observe: {
     observers: [logCommandObservation],
@@ -37,6 +36,7 @@ const admit = createWebtrigger({
   context: (installation, principal): CommandContext => ({
     installation,
     principal,
+    callPath: "web",
   }),
 });
 

@@ -17,8 +17,10 @@ vi.mock("@forge/teamwork-graph", async () =>
   (await import("../support/forge-boundary")).forgeTeamworkGraph(boundary),
 );
 
-import { checkPublicationStatus } from "../../src/scout/publication-status-action";
-import { readReceivedWorkdown } from "../../src/scout/received-workdown-action";
+import {
+  checkPublicationStatus,
+  readReceivedWorkdown,
+} from "../../src/scout/actions";
 import { exchangeDocumentKey } from "../support/exchange-keys";
 
 // The Destination installation is local; the document ARI names the Source
@@ -322,8 +324,9 @@ it("reports legacy records as unknown, not acknowledged", async () => {
 });
 
 it("requires an exact reference and audits successful Publication reads", async () => {
-  const invalid = await checkPublicationStatus({}, context);
-  expect(invalid.ok).toBe(false);
+  await expect(checkPublicationStatus({}, context)).resolves.toMatchObject({
+    ok: false,
+  });
   await expect(checkPublicationStatus(params, context)).resolves.toEqual({
     ok: true,
     status: expect.objectContaining({ document: params.document }),

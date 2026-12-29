@@ -115,21 +115,21 @@ it.each([
     key: "scout-read-docs",
     name: "Read Documentation",
     function: "read-documentation",
-    handler: "scout/docs-action.readDocumentation",
+    handler: "scout/actions.readDocumentation",
     inputs: { path: expect.objectContaining(required) },
   },
   {
     key: "scout-export",
     name: "Export Workdown",
     function: "preview-workdown",
-    handler: "scout/export-action.previewWorkdown",
+    handler: "scout/actions.previewWorkdown",
     inputs: { issue: expect.objectContaining(required) },
   },
   {
     key: "scout-exchange-status",
     name: "Check Exchange status",
     function: "check-exchange-status",
-    handler: "scout/exchange-status-action.checkExchangeStatus",
+    handler: "scout/actions.checkExchangeStatus",
     inputs: {
       connection: expect.objectContaining(required),
       document: expect.objectContaining(required),
@@ -139,7 +139,7 @@ it.each([
     key: "scout-publication-status",
     name: "Check Publication status",
     function: "check-publication",
-    handler: "scout/publication-status-action.checkPublicationStatus",
+    handler: "scout/actions.checkPublicationStatus",
     inputs: {
       connection: expect.objectContaining(required),
       document: expect.objectContaining(required),
@@ -149,7 +149,7 @@ it.each([
     key: "scout-received-workdown",
     name: "Read Received Workdown",
     function: "read-received-workdown",
-    handler: "scout/received-workdown-action.readReceivedWorkdown",
+    handler: "scout/actions.readReceivedWorkdown",
     inputs: {
       connection: expect.objectContaining(required),
       document: expect.objectContaining(required),
