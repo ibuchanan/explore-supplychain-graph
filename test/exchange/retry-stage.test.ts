@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import type { StageStatus } from "../../src/exchange/exchange-commands";
 import {
   claim,
   disable,
@@ -11,6 +10,7 @@ import {
   stop,
   succeed,
 } from "../../src/exchange/retry-stage";
+import type { RetryStageStatus as StageStatus } from "../../src/rpc/generated/contract";
 
 // Expected values come from the retry policy in docs/reference/limits.md:
 // four attempts, 5/15/45-second backoff with 0.8–1.2 jitter rounded up,

@@ -4,17 +4,17 @@
 // callers own storage, queueing, and logging.
 import type { RetryStageStatus as StageStatus } from "../rpc/generated/contract";
 
-export type IngestionFailure = {
-  kind:
-    | "authorization"
-    | "validation"
-    | "rate-limited"
-    | "unavailable"
-    | "timeout"
-    | "unknown";
-  retryAfter?: string;
-};
-type FailureKind = IngestionFailure["kind"];
+export const failureKinds = [
+  "authorization",
+  "validation",
+  "rate-limited",
+  "unavailable",
+  "timeout",
+  "unknown",
+] as const;
+
+type FailureKind = (typeof failureKinds)[number];
+export type IngestionFailure = { kind: FailureKind; retryAfter?: string };
 
 type Progress = {
   sequence: number;

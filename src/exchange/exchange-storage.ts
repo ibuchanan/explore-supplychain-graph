@@ -34,14 +34,12 @@ function writeConditions(previous: number, guard?: PublicationGuard) {
     matchStored(previous === 0 ? undefined : String(previous)),
   );
   if (!guard) return version;
-  const expected = [
-    ["publication", storedPublication(guard.sequence, guard.pending)],
-    ["revision", guard.revision],
-  ] as const;
-  return expected.reduce(
-    (conditions, [field, value]) => conditions.and(field, matchStored(value)),
-    version,
-  );
+  return version
+    .and(
+      "publication",
+      matchStored(storedPublication(guard.sequence, guard.pending)),
+    )
+    .and("revision", matchStored(guard.revision));
 }
 
 function writeWasSuperseded(

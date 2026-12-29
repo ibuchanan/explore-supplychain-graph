@@ -1,6 +1,5 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
 import type { DeliveryFence as PeerFence } from "../exchange/delivery-receipts";
-import type { StageStatus } from "../exchange/exchange-commands";
 import {
   type Binding,
   type DestinationDocument,
@@ -28,6 +27,7 @@ import { saveStage } from "../exchange/stage-storage";
 import { backgroundLog } from "../logging/logging";
 import type {
   Notifications,
+  RetryStageStatus as StageStatus,
   StoredOperationalEvent,
 } from "../rpc/generated/contract";
 import type { NotificationResult } from "./publication";

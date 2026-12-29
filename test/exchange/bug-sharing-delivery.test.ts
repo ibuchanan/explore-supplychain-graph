@@ -3,7 +3,7 @@ import { ok } from "@forge-ahead/errors";
 import type { UserReader } from "@forge-ahead/rpc";
 import { beforeEach, expect, it, vi } from "vitest";
 import { onJiraChange } from "../../src/adapters/jira/jira-trigger";
-import type { ExchangeStore } from "../../src/exchange/exchange-commands";
+import type { ExchangeStore } from "../../src/exchange/retained-state";
 import { onRetry } from "../../src/retry-trigger";
 import { dispatch } from "../../src/rpc";
 

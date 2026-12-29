@@ -8,7 +8,7 @@ import {
   retryDestination,
 } from "../publication/destination";
 import { retainNewerVersion } from "../publication/publication-transitions";
-import type { Commands, RetryStageStatus } from "../rpc/generated/contract";
+import type { Commands } from "../rpc/generated/contract";
 import type { DeliveryFence as SourceFence } from "./delivery-receipts";
 import {
   type Binding,
@@ -18,12 +18,13 @@ import {
   type ExchangeStore,
   exportableWorkdown,
   workdownIdentity as identity,
+  issueOf,
   exchangeDocumentKey as key,
   type RetainedDocument,
   type RetainedProgress,
-  validRetainedProgress,
   validRetainedDocument as valid,
   validDestinationProgress,
+  validRetainedProgress,
   validSourceProgress,
 } from "./retained-state";
 import {
@@ -40,12 +41,6 @@ import {
   type SourceTarget,
 } from "./source-workdown";
 
-export type {
-  ExchangeStore,
-  RetainedDocument,
-} from "./retained-state";
-export type StageStatus = RetryStageStatus;
-export type { Binding } from "./retained-state";
 export type ExchangeRegistration = Binding & {
   document: string;
   accountId: string;
@@ -313,12 +308,7 @@ export function createExchangeCommands(deps: Dependencies) {
   function sourceDraft(workdown: string, binding: Binding) {
     if (!exportableWorkdown(workdown)) return err("internal-error");
     const document = identity(workdown);
-    if (
-      !new RegExp(`^ari:cloud:jira:${binding.cloudId}:issue/[0-9]+$`).test(
-        document,
-      )
-    )
-      return err("internal-error");
+    if (!issueOf(binding.cloudId, document)) return err("internal-error");
     return ok({ document, workdown });
   }
 
@@ -425,9 +415,7 @@ export function createExchangeCommands(deps: Dependencies) {
           ? await outgoing(binding)
           : active(deps.environment(), connection);
       if (!available) return;
-      const subject = new RegExp(
-        `^ari:cloud:jira:${binding.cloudId}:issue/([0-9]+)$`,
-      ).exec(document)?.[1];
+      const subject = issueOf(binding.cloudId, document);
       if (!subject || !authenticated(context)) return;
       const authorized = await deps.isProjectAdmin(subject, context);
       const retryCount = event.retryContext?.retryCount ?? 0;
@@ -456,29 +444,18 @@ export function createExchangeCommands(deps: Dependencies) {
       context: CommandContext,
     ) {
       if (!authenticated(context)) return err("forbidden");
-      const subject = new RegExp(
-        `^ari:cloud:jira:${context.installation.cloudId}:issue/([0-9]+)$`,
-      ).exec(params.document)?.[1];
+      const binding = {
+        cloudId: context.installation.cloudId,
+        connection: params.connection,
+      };
+      const subject = issueOf(binding.cloudId, params.document);
       if (!subject || !(await deps.isProjectAdmin(subject, context)))
         return err("forbidden");
-      const loopback = active(deps.environment(), params.connection);
+      const loopback = active(deps.environment(), binding.connection);
       try {
-        if (
-          !(await outgoing({
-            cloudId: context.installation.cloudId,
-            connection: params.connection,
-          }))
-        )
-          return err("connection-unavailable");
+        if (!(await outgoing(binding))) return err("connection-unavailable");
         const record = await deps.store.readProgress(
-          key(
-            "source",
-            {
-              cloudId: context.installation.cloudId,
-              connection: params.connection,
-            },
-            params.document,
-          ),
+          key("source", binding, params.document),
         );
         if (!record) return err("document-unavailable");
         if (

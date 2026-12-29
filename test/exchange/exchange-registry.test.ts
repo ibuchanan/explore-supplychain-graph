@@ -51,6 +51,7 @@ import {
   registrationsForSubject,
   rememberExchange,
 } from "../../src/exchange/exchange-registry";
+import { connectionPages } from "../../src/peer-connection/connection-storage";
 import { registrationDigest } from "../support/exchange-keys";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
@@ -71,6 +72,28 @@ const connectionRow = (connectionId: string, direction = "outgoing") =>
     connectionId,
     direction,
   });
+
+it("iterates Connection pages in order and rejects a repeated cursor", async () => {
+  connectionRow(otherConnection);
+  connectionRow(peerConnection);
+  connectionRow("incoming-connection", "incoming");
+  const readIds = async () => {
+    const ids: string[] = [];
+    for await (const rows of connectionPages(20)) {
+      for (const { value } of rows) ids.push(value.connectionId);
+      if (ids.length > 3) throw new Error("Pagination did not stop");
+    }
+    return ids;
+  };
+
+  expect(await readIds()).toEqual([
+    otherConnection,
+    peerConnection,
+    "incoming-connection",
+  ]);
+  state.repeated = true;
+  await expect(readIds()).rejects.toMatchObject({ kind: "validation" });
+});
 
 it("finds legacy registrations for one Subject across Connection pages without reading unrelated registrations", async () => {
   connectionRow(otherConnection); // no registration for this Subject

@@ -8,8 +8,8 @@ import {
 import { logger } from "../logging/logging";
 import {
   activePeer,
+  connectionPages,
   outgoingConnectionLimit,
-  pageConnections,
   readLifecycle,
 } from "../peer-connection/connection-storage";
 import type { Commands } from "../rpc/generated/contract";
@@ -71,12 +71,10 @@ export const bugSharing = {
       );
       const connections: Commands["bugSharing.get"]["result"]["connections"] =
         [];
-      let cursor: string | undefined;
-      do {
-        const page = await pageConnections(50, cursor);
+      for await (const rows of connectionPages(50)) {
         const now = Date.now();
         const choices = await Promise.all(
-          page.results.map(async ({ value: { connectionId } }) => {
+          rows.map(async ({ value: { connectionId } }) => {
             const lifecycle = await readLifecycle(connectionId);
             if (activePeer(lifecycle, connectionId, "outgoing", now))
               return {
@@ -87,8 +85,7 @@ export const bugSharing = {
           }),
         );
         for (const choice of choices) if (choice) connections.push(choice);
-        cursor = page.nextCursor;
-      } while (cursor);
+      }
       // Invitation enforces the limit, but concurrent invitations can pass it
       // together. Offer the first Connectors in storage order and say so.
       if (connections.length > outgoingConnectionLimit) {

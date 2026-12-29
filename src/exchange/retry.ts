@@ -1,18 +1,14 @@
 import { InvocationError, InvocationErrorCode } from "@forge/events";
-import type { StageStatus } from "./exchange-commands";
-import { type IngestionFailure, secondsUntilDue } from "./retry-stage";
+import type { RetryStageStatus as StageStatus } from "../rpc/generated/contract";
+import {
+  failureKinds,
+  type IngestionFailure,
+  secondsUntilDue,
+} from "./retry-stage";
 
 export type { IngestionFailure } from "./retry-stage";
 
 type FailureKind = IngestionFailure["kind"];
-const failureKinds: readonly FailureKind[] = [
-  "authorization",
-  "validation",
-  "rate-limited",
-  "unavailable",
-  "timeout",
-  "unknown",
-];
 const statusKinds = new Map<unknown, FailureKind>([
   [401, "authorization"],
   [403, "authorization"],

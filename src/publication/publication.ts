@@ -3,7 +3,7 @@ import type { types } from "@forge/teamwork-graph";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { createNotifier } from "@forge-ahead/rpc";
 import { parse } from "yaml";
-import type { Binding, RetainedDocument } from "../exchange/exchange-commands";
+import type { Binding, RetainedDocument } from "../exchange/retained-state";
 import { classifyFailure, type IngestionFailure } from "../exchange/retry";
 import type { Notifications } from "../rpc/generated/contract";
 import { notificationValidators } from "../rpc/generated/validators.js";

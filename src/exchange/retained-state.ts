@@ -131,6 +131,13 @@ export function publicationProgress({
   return { latest, published, pending };
 }
 
+export function issueOf(cloudId: string, document: string) {
+  const prefix = `ari:cloud:jira:${cloudId}:issue/`;
+  if (!document.startsWith(prefix)) return undefined;
+  const issue = document.slice(prefix.length);
+  return /^[0-9]+$/.test(issue) ? issue : undefined;
+}
+
 export const workdownIdentity = (workdown: string): string =>
   (
     parse(workdown.slice(4, workdown.indexOf("\n---\n", 4))) as {

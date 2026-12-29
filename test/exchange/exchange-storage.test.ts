@@ -1,7 +1,7 @@
 import { ok } from "@forge-ahead/errors";
 import * as fc from "fast-check";
 import { beforeEach, expect, it, vi } from "vitest";
-import type { RetainedDocument } from "../../src/exchange/exchange-commands";
+import type { RetainedDocument } from "../../src/exchange/retained-state";
 
 vi.mock("@forge/kvs", async (original) =>
   (await import("./exchange-kvs-fake")).fakeKvs(

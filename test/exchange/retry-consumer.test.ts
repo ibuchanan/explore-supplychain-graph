@@ -2,11 +2,11 @@ import { readFileSync } from "node:fs";
 import { InvocationErrorCode } from "@forge/events";
 import { err, ok } from "@forge-ahead/errors";
 import { describe, expect, it } from "vitest";
+import { createExchangeCommands } from "../../src/exchange/exchange-commands";
 import {
-  createExchangeCommands,
+  exchangeDocumentKey,
   type RetainedDocument,
-} from "../../src/exchange/exchange-commands";
-import { exchangeDocumentKey } from "../../src/exchange/retained-state";
+} from "../../src/exchange/retained-state";
 import { type IngestionFailure, stageStatus } from "../../src/exchange/retry";
 import {
   memory,

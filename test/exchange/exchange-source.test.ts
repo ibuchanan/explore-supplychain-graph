@@ -3,9 +3,11 @@ import { describe, expect, it, vi } from "vitest";
 import {
   createExchangeCommands,
   createLoopbackReceiver,
-  type RetainedDocument,
 } from "../../src/exchange/exchange-commands";
-import { exchangeDocumentKey } from "../../src/exchange/retained-state";
+import {
+  exchangeDocumentKey,
+  type RetainedDocument,
+} from "../../src/exchange/retained-state";
 import {
   context,
   defaults,

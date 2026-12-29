@@ -166,6 +166,21 @@ export async function pageConnections(limit: number, cursor?: string) {
   return (cursor ? query.cursor(cursor) : query).getMany<ConnectionSnapshot>();
 }
 
+export async function* connectionPages(limit: number) {
+  const seen = new Set<string>();
+  let cursor: string | undefined;
+  do {
+    const page = await pageConnections(limit, cursor);
+    yield page.results;
+    cursor = page.nextCursor;
+    if (cursor && seen.has(cursor))
+      throw Object.assign(new Error("Repeated registry cursor"), {
+        kind: "validation",
+      });
+    if (cursor) seen.add(cursor);
+  } while (cursor);
+}
+
 /**
  * The most outgoing Peer Connections a site may hold at once. Bug sharing
  * offers every active one as a Connector choice, and that list is bounded.
@@ -181,18 +196,15 @@ export const outgoingConnectionLimit = 10;
  */
 export async function outgoingConnectionLimitReached(now: number) {
   let held = 0;
-  let cursor: string | undefined;
-  do {
-    const page = await pageConnections(50, cursor);
+  for await (const rows of connectionPages(50)) {
     const lifecycles = await Promise.all(
-      page.results.map(({ value }) => inspectConnection(value)),
+      rows.map(({ value }) => inspectConnection(value)),
     );
     for (const lifecycle of lifecycles) {
       if (holdsOutgoingConnectionSlot(lifecycle, now)) held++;
     }
     if (held >= outgoingConnectionLimit) return true;
-    cursor = page.nextCursor;
-  } while (cursor);
+  }
   return false;
 }
 
