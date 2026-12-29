@@ -16,7 +16,6 @@ vi.mock("@forge/teamwork-graph", async () =>
   (await import("../support/forge-boundary")).forgeTeamworkGraph(boundary),
 );
 
-import { audit } from "../../src/logging/audit";
 import { readDocumentation } from "../../src/scout/actions";
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
@@ -40,25 +39,26 @@ beforeEach(() => {
 });
 
 it("uses the verified caller as audit actor and strips matching page context", async () => {
-  const publish = vi.spyOn(audit, "publish").mockResolvedValue(undefined);
-  try {
-    await expect(
-      readDocumentation({ path, context: { cloudId } }, context),
-    ).resolves.toMatchObject({ ok: true });
-    const events = publish.mock.calls.map(([event]) => event.data);
-    expect(events.length).toBeGreaterThan(0);
-    expect(events).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({
+  boundary.entity.mockReturnValue({ set: boundary.publish });
+  await expect(
+    readDocumentation({ path, context: { cloudId } }, context),
+  ).resolves.toMatchObject({ ok: true });
+  expect(boundary.publish).toHaveBeenCalledWith(
+    expect.stringMatching(/^audit:/),
+    expect.objectContaining({
+      event: expect.objectContaining({
+        data: expect.objectContaining({
           accountId: "reader",
           method: "docs.read",
           correlationId: expect.any(String),
+          callPath: "action",
+          installationId: "test-installation",
+          environment: "test-environment",
         }),
-      ]),
-    );
-  } finally {
-    publish.mockRestore();
-  }
+      }),
+    }),
+    expect.anything(),
+  );
 });
 
 it.each([401, 403, "mismatch"] as const)(

@@ -396,7 +396,11 @@ async function exportLocalIssue(reference: string, context: CommandContext) {
     context,
     undefined,
     (subjectId) =>
-      publishResourceAudit("workdown.export", { kind: "subject", subjectId }),
+      publishResourceAudit(
+        "workdown.export",
+        { kind: "subject", subjectId },
+        context.callPath,
+      ),
   );
 }
 

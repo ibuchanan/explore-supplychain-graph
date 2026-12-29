@@ -269,7 +269,7 @@ describe("logs.list reader", () => {
       documentId:
         "ari:cloud:jira:22222222-2222-4222-8222-222222222222:issue/42",
     } as const;
-    await publishResourceAudit("document.get", target);
+    await publishResourceAudit("document.get", target, "action");
     await publishResourceAudit("document.get", {
       ...target,
       documentId: "https://example.com/PRIVATE-PATH",
@@ -285,7 +285,16 @@ describe("logs.list reader", () => {
     expect(result).toMatchObject({
       value: {
         events: [
-          { type: params.type, data: { method: "document.get", target } },
+          {
+            type: params.type,
+            data: {
+              method: "document.get",
+              target,
+              callPath: "action",
+              installationId: "install-1",
+              environment: "env-1",
+            },
+          },
         ],
       },
     });

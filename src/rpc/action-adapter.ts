@@ -8,7 +8,7 @@ import {
 } from "../adapters/jira/jira";
 import { countJiraRequest, withJiraBudget } from "../adapters/jira/jira-budget";
 import { userJiraReader } from "../adapters/jira/jira-user-reader";
-import { audit } from "../logging/audit";
+import { auditFor } from "../logging/audit";
 import { logCommandObservation } from "../logging/command-observation";
 import { withOperationalLogs } from "../logging/logging";
 import { loggedReader, options } from "./index";
@@ -53,8 +53,7 @@ export function bindAction(
       callPath,
     }),
     audit: {
-      ...audit,
-      publish: (event) => audit.publish(event),
+      ...auditFor("action"),
       accountId: ({ accountId }) => accountId,
     },
     observe: { observers: [logCommandObservation] },

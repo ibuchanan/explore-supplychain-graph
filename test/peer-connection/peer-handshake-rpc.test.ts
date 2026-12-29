@@ -97,6 +97,7 @@ describe("peer handshake", () => {
         environment: "33333333-3333-4333-8333-333333333333",
         connectionId: peer.invitation.connectionId,
         direction: "outgoing",
+        callPath: "peer",
       },
     ]);
     expect(await peer.accept()).toMatchObject({
@@ -104,7 +105,10 @@ describe("peer handshake", () => {
     });
     const [source, replayed, incoming] = completionEvents();
     expect(replayed).toEqual(source);
-    expect(incoming?.data.direction).toBe("incoming");
+    expect(incoming?.data).toMatchObject({
+      direction: "incoming",
+      callPath: "web",
+    });
     expect(completionEvents()).toHaveLength(3);
     expect(JSON.stringify(completionEvents())).not.toContain(
       peer.invitation.bootstrapSecret,

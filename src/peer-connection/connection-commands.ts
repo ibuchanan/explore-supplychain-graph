@@ -292,7 +292,11 @@ export const connectionCommands = {
       if (before?.payload.record.connectionId !== connectionId)
         return err("connection-unavailable");
       const revoked = await revokePeer(before, local);
-      await publishPeerTarget("connections.revoke", revoked.payload.record);
+      await publishPeerTarget(
+        "connections.revoke",
+        revoked.payload.record,
+        context.callPath,
+      );
       return ok(summary(revoked));
     } catch {
       return err("storage-unavailable");
@@ -354,7 +358,7 @@ export const connectionCommands = {
         );
         return err("connection-binding-unavailable");
       }
-      const result = await acceptPeer(lifecycle, destination);
+      const result = await acceptPeer(lifecycle, destination, context.callPath);
       return result.error ? err(result.error) : ok(summary(result.lifecycle));
     } catch {
       return err("storage-unavailable");
@@ -399,7 +403,7 @@ export const connectionCommands = {
         connectionSetupLog("import", "refused", undefined, "already-recorded");
         return err("invitation-already-recorded");
       }
-      await publishPeerTarget("connections.import", record);
+      await publishPeerTarget("connections.import", record, context.callPath);
       connectionSetupLog("import", "pending", record.connectionId);
       return ok(summary({ revision: "", payload: { record } }));
     } catch {
@@ -471,6 +475,7 @@ export const connectionCommands = {
         "invitation-created",
         { connectionId: bundle.connectionId, direction: "outgoing" },
         Date.now(),
+        context.callPath,
       );
       connectionSetupLog("invite", "pending", bundle.connectionId);
       return ok(bundle);

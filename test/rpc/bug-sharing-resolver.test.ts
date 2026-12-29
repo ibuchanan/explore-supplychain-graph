@@ -1,13 +1,14 @@
 import { err, ok } from "@forge-ahead/errors";
 import { beforeEach, expect, it, vi } from "vitest";
-import { audit } from "../../src/logging/audit";
 import { handler } from "../../src/rpc/resolver";
 
-const { read, getSettings, setSettings } = vi.hoisted(() => ({
+const { read, getSettings, setSettings, store } = vi.hoisted(() => ({
   read: vi.fn(),
   getSettings: vi.fn(),
   setSettings: vi.fn(),
+  store: vi.fn(),
 }));
+vi.mock("@forge/kvs", () => ({ kvs: { entity: () => ({ set: store }) } }));
 vi.mock("@forge/api", () => ({
   default: { asUser: () => ({ requestJira: read }) },
   assumeTrustedRoute: (path: string) => path,
@@ -47,6 +48,7 @@ const call = (functionKey: string, payload: unknown) =>
   );
 
 beforeEach(() => {
+  store.mockClear();
   getSettings.mockReset();
   setSettings.mockReset();
   read.mockReset().mockImplementation(async (path) => {
@@ -105,43 +107,42 @@ it.each([401, 403, "mismatch", 429, 503, "throw"] as const)(
 
 it("runs the Command with the Forge project ID and audits the verified account", async () => {
   const result = { projectId: "10001", connectionId: null, connections: [] };
-  const publish = vi.spyOn(audit, "publish").mockResolvedValue(undefined);
-  try {
-    getSettings.mockResolvedValue(ok(result));
-    await expect(
-      call("bugSharing.get", { projectId: "99999" }),
-    ).resolves.toEqual({ result });
-    expect(getSettings).toHaveBeenCalledWith(
-      { projectId: "10001" },
-      expect.objectContaining({
-        installation: expect.objectContaining({ cloudId }),
-        principal: expect.objectContaining({ accountId }),
-        user: { request: expect.any(Function) },
-      }),
-    );
-    const events = publish.mock.calls.map(([event]) => event);
-    expect(events).toHaveLength(2);
-    expect(events).toMatchObject([
-      {
-        type: "com.forge-ahead.rpc.authorization",
-        data: {
-          accountId,
-          method: "bugSharing.get",
-          correlationId: expect.any(String),
-        },
+  getSettings.mockResolvedValue(ok(result));
+  await expect(call("bugSharing.get", { projectId: "99999" })).resolves.toEqual(
+    { result },
+  );
+  expect(getSettings).toHaveBeenCalledWith(
+    { projectId: "10001" },
+    expect.objectContaining({
+      installation: expect.objectContaining({ cloudId }),
+      principal: expect.objectContaining({ accountId }),
+      user: { request: expect.any(Function) },
+    }),
+  );
+  const events = store.mock.calls
+    .filter(([key]) => key.startsWith("audit:"))
+    .map(([, row]) => row.event);
+  expect(events).toHaveLength(2);
+  expect(events).toMatchObject([
+    {
+      type: "com.forge-ahead.rpc.authorization",
+      data: {
+        accountId,
+        method: "bugSharing.get",
+        callPath: "resolver",
+        correlationId: expect.any(String),
       },
-      {
-        type: "com.forge-ahead.rpc.outcome",
-        data: {
-          accountId,
-          method: "bugSharing.get",
-          correlationId: events[0]?.data.correlationId,
-        },
+    },
+    {
+      type: "com.forge-ahead.rpc.outcome",
+      data: {
+        accountId,
+        method: "bugSharing.get",
+        callPath: "resolver",
+        correlationId: events[0]?.data.correlationId,
       },
-    ]);
-  } finally {
-    publish.mockRestore();
-  }
+    },
+  ]);
 });
 
 it("checks Project Admin permission on the Forge project, not the payload project", async () => {

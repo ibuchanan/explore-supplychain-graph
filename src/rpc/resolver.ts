@@ -11,7 +11,7 @@ import {
 import { countJiraRequest, withJiraBudget } from "../adapters/jira/jira-budget";
 import { userJiraReader } from "../adapters/jira/jira-user-reader";
 import { presentReceivedBug } from "../exchange/received-workdown-resolver";
-import { audit } from "../logging/audit";
+import { auditFor } from "../logging/audit";
 import { logCommandObservation } from "../logging/command-observation";
 import { defineDiagnostics } from "../logging/log-resolver";
 import { withOperationalLogs } from "../logging/logging";
@@ -82,8 +82,7 @@ defineResolvers(
       callPath,
     }),
     audit: {
-      ...audit,
-      publish: (event) => audit.publish(event),
+      ...auditFor("resolver"),
       accountId: ({ accountId }) => accountId,
     },
     observe: {

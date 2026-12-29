@@ -1,4 +1,5 @@
 import { randomBytes, randomUUID } from "node:crypto";
+import type { CommandContext } from "../adapters/jira/jira";
 import { publishConnectionAudit } from "../logging/audit";
 import { connectionSetupLog, type SetupDetail } from "../logging/logging";
 import { connectionPhase, maxSends, windowMs } from "./connection-phase";
@@ -115,7 +116,11 @@ const diagnostics = (result: {
   result.peerStatus,
 ];
 
-export async function acceptPeer(before: Lifecycle, destination: Descriptor) {
+export async function acceptPeer(
+  before: Lifecycle,
+  destination: Descriptor,
+  callPath?: CommandContext["callPath"],
+) {
   const record = before.payload.record;
   const source = peerDescriptor(destination, record);
   if (
@@ -147,6 +152,7 @@ export async function acceptPeer(before: Lifecycle, destination: Descriptor) {
       current,
       source,
       destination,
+      callPath,
     ).catch((error: unknown) => {
       connectionSetupLog(stage, "failed", id, "storage");
       throw error;
@@ -171,6 +177,7 @@ async function runOutboundPhase(
   before: Lifecycle,
   source: Descriptor,
   destination: Descriptor,
+  callPath: CommandContext["callPath"],
 ) {
   const { record } = before.payload;
   const id = record.connectionId;
@@ -214,15 +221,19 @@ async function runOutboundPhase(
       }),
     ),
   );
-  return sendRecordedHandshake(phase, {
-    sending,
-    source,
-    destination,
-    secret,
-    body,
-    operationId: progress.operationId,
-    deadline,
-  });
+  return sendRecordedHandshake(
+    phase,
+    {
+      sending,
+      source,
+      destination,
+      secret,
+      body,
+      operationId: progress.operationId,
+      deadline,
+    },
+    callPath,
+  );
 }
 
 // A step starts only from a phase its attempt allows, so a refusal ends it. An
@@ -265,6 +276,7 @@ async function sendRecordedHandshake(
     operationId: string;
     deadline: number;
   },
+  callPath: CommandContext["callPath"],
 ) {
   const { record } = sending.payload;
   const id = record.connectionId;
@@ -299,6 +311,7 @@ async function sendRecordedHandshake(
         "completed",
         next.payload.record,
         completedAt,
+        callPath,
       );
     if (phase.cleanup) await phase.cleanup(id);
     return outcome.refused

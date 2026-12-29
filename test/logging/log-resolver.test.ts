@@ -4,6 +4,7 @@ import { cloudId, forgeContext } from "../support/installation";
 
 const read = vi.hoisted(() => vi.fn());
 const readPage = vi.hoisted(() => vi.fn());
+const store = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("@forge/api", () => ({
   default: { asUser: () => ({ requestJira: read }) },
   assumeTrustedRoute: (path: string) => path,
@@ -16,6 +17,7 @@ vi.mock("@forge/kvs", async (original) => ({
   ...(await original<object>()),
   kvs: {
     entity: () => ({
+      set: store,
       query: () => {
         const query = {
           index: () => query,
@@ -41,6 +43,7 @@ const call = (payload: unknown, trusted = context) =>
   );
 
 beforeEach(() => {
+  store.mockClear();
   readPage.mockReset().mockResolvedValue({ results: [] });
   read
     .mockReset()
@@ -58,6 +61,30 @@ it("runs the log Command with trusted session identity and returns its page", as
     result: { kind: "audit", events: [], order: "newest-first" },
   });
   expect(readPage).toHaveBeenCalledOnce();
+});
+
+it("records resolver attribution rather than caller-supplied execution context", async () => {
+  await expect(
+    call({
+      kind: "audit",
+      callPath: "web",
+      installationId: "remote",
+      environment: "remote",
+    }),
+  ).resolves.toMatchObject({ error: { code: -32602 } });
+  expect(store).toHaveBeenCalledWith(
+    expect.stringMatching(/^audit:/),
+    expect.objectContaining({
+      event: expect.objectContaining({
+        data: expect.objectContaining({
+          callPath: "resolver",
+          installationId: "installation",
+          environment: "environment",
+        }),
+      }),
+    }),
+    expect.anything(),
+  );
 });
 
 it("fails closed without trusted identity or with contradictory site binding", async () => {

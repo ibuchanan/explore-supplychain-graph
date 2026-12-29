@@ -36,50 +36,57 @@ function isGenericCreationSuccess({ type, data }: AuditEvent) {
   );
 }
 
-export const audit: AuditPort = {
-  source: "urn:workdown:audit",
-  identity: runtimeIdentity,
-  // Only Jira-token admission currently establishes a human web caller.
-  accountId: (principal) =>
-    typeof principal.authorization === "string" &&
-    /^Basic [A-Za-z0-9+/]+={0,2}$/.test(principal.authorization)
-      ? principal.accountId
-      : "",
-  timeoutMs: 1000,
-  onFailure: () => {},
-  async publish(event) {
-    if (
-      event.data.method !== undefined &&
-      !Object.hasOwn(reviewedPolicy, event.data.method)
-    )
-      throw new Error("Invalid audit event");
-    // These successful Commands are represented by domain outcomes instead.
-    if (isGenericCreationSuccess(event)) return;
-    const record = {
-      specversion: event.specversion,
-      id: event.id,
-      source: event.source,
-      type: event.type,
-      time: event.time,
-      data: {
-        installationId: event.data.installationId,
-        environment: event.data.environment,
-        correlationId: event.data.correlationId,
-        reason: event.data.reason,
-        ...(event.data.method ? { method: event.data.method } : {}),
-        ...(event.data.accountId ? { accountId: event.data.accountId } : {}),
-        target: {
-          kind:
-            event.type === "com.forge-ahead.rpc.authentication" ||
-            resourceFreeCommands.has(event.data.method ?? "")
-              ? "not-applicable"
-              : "unresolved",
+type AuditCallPath = NonNullable<CommandContext["callPath"]> | "peer";
+
+export const audit: AuditPort = auditFor("web");
+
+export function auditFor(callPath: AuditCallPath): AuditPort {
+  return {
+    source: "urn:workdown:audit",
+    identity: runtimeIdentity,
+    // Only Jira-token admission currently establishes a human web caller.
+    accountId: (principal) =>
+      typeof principal.authorization === "string" &&
+      /^Basic [A-Za-z0-9+/]+={0,2}$/.test(principal.authorization)
+        ? principal.accountId
+        : "",
+    timeoutMs: 1000,
+    onFailure: () => {},
+    async publish(event) {
+      if (
+        event.data.method !== undefined &&
+        !Object.hasOwn(reviewedPolicy, event.data.method)
+      )
+        throw new Error("Invalid audit event");
+      // These successful Commands are represented by domain outcomes instead.
+      if (isGenericCreationSuccess(event)) return;
+      const record = {
+        specversion: event.specversion,
+        id: event.id,
+        source: event.source,
+        type: event.type,
+        time: event.time,
+        data: {
+          installationId: event.data.installationId,
+          environment: event.data.environment,
+          callPath,
+          correlationId: event.data.correlationId,
+          reason: event.data.reason,
+          ...(event.data.method ? { method: event.data.method } : {}),
+          ...(event.data.accountId ? { accountId: event.data.accountId } : {}),
+          target: {
+            kind:
+              event.type === "com.forge-ahead.rpc.authentication" ||
+              resourceFreeCommands.has(event.data.method ?? "")
+                ? "not-applicable"
+                : "unresolved",
+          },
         },
-      },
-    };
-    await persistEvent("audit", record);
-  },
-};
+      };
+      await persistEvent("audit", record);
+    },
+  };
+}
 
 /** The attempt or outcome of a Command that a peer, not an admin, initiated. */
 export const peerAuditEvent = (
@@ -115,12 +122,13 @@ type ResourceAudit = Extract<
 export function publishResourceAudit(
   method: ResourceAudit["method"],
   target: ResourceAudit["target"],
+  callPath?: AuditCallPath,
 ) {
   return publishDomainAudit(
     "com.workdown.resource.resolved",
     randomUUID(),
     Date.now(),
-    { method, target },
+    { method, target, ...(callPath ? { callPath } : {}) },
   );
 }
 
@@ -134,24 +142,34 @@ export function publishPeerTarget(
     connectionId,
     direction,
   }: { connectionId: string; direction: "incoming" | "outgoing" },
+  callPath?: AuditCallPath,
 ) {
-  return publishResourceAudit(method, {
-    kind: "peer-connection",
-    location: direction === "incoming" ? "peer-source" : "peer-destination",
-    connectionId,
-  });
+  return publishResourceAudit(
+    method,
+    {
+      kind: "peer-connection",
+      location: direction === "incoming" ? "peer-source" : "peer-destination",
+      connectionId,
+    },
+    callPath,
+  );
 }
 
 export function publishConnectionAudit(
   outcome: "invitation-created" | "completed",
   connection: { connectionId: string; direction: "incoming" | "outgoing" },
   committedAt: number,
+  callPath?: AuditCallPath,
 ) {
   return publishDomainAudit(
     `com.workdown.connection.${outcome}`,
     `connection-${outcome}-${connection.connectionId}`,
     committedAt,
-    { connectionId: connection.connectionId, direction: connection.direction },
+    {
+      connectionId: connection.connectionId,
+      direction: connection.direction,
+      ...(callPath ? { callPath } : {}),
+    },
   );
 }
 

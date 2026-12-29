@@ -164,7 +164,14 @@ function LogEventDetails({
           <ModalBody>
             <Text>Occurred (UTC): {event.time}</Text>
             {event.source === "urn:workdown:audit" ? (
-              <Text>Target: {auditTarget(event)}</Text>
+              <>
+                <Text>Installation: {event.data.installationId}</Text>
+                <Text>Environment: {event.data.environment}</Text>
+                <Text>
+                  Entry point: {event.data.callPath ?? "Not recorded"}
+                </Text>
+                <Text>Target: {auditTarget(event)}</Text>
+              </>
             ) : null}
             <CodeBlock
               text={prettyJson(event)}

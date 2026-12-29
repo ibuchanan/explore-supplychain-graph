@@ -255,6 +255,7 @@ describe("LogViewer", () => {
         type: "com.workdown.resource.resolved",
         data: {
           ...identity,
+          callPath: "resolver",
           method: "workdown.export",
           target: {
             kind: "subject",
@@ -294,6 +295,13 @@ describe("LogViewer", () => {
       fireEvent.click(button);
       const dialog = within(screen.getByRole("dialog"));
       expect(dialog.getByText(labels[index] ?? "")).toBeTruthy();
+      expect(
+        dialog.getByText(
+          `Entry point: ${index === 0 ? "resolver" : "Not recorded"}`,
+        ),
+      ).toBeTruthy();
+      expect(dialog.getByText("Installation: install-1")).toBeTruthy();
+      expect(dialog.getByText("Environment: development")).toBeTruthy();
       if (index === 0) expect(dialog.getByText(/issue\/42/)).toBeTruthy();
       fireEvent.click(dialog.getByRole("button", { name: "Close" }));
     }

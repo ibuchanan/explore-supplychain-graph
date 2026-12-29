@@ -1,6 +1,6 @@
 # Logs
 
-<!-- cspell:words Workdown SSSZ -->
+<!-- cspell:words Supplychain Workdown SSSZ webtrigger -->
 
 **Workdown admin → Logs** has two tabs. Both show only this site's records and
 need Jira Site Admin (global **Administer Jira**) permission. SCG Scout's
@@ -71,6 +71,19 @@ Commands without an individual resource, such as `docs.read`, `logs.list`, and
 show `unresolved`. Older events without resource details show **Not
 recorded**. These records are written in addition to the generic events and
 do not share their event IDs.
+
+## Audit execution context
+
+Audit details show the Forge installation and environment IDs of the site
+that wrote the record. The service is Supplychain Graph (`urn:workdown:audit`).
+The logical entry point is `web` (Command webtrigger), `resolver` (Jira UI),
+`action` (SCG Scout or Automation), or `peer` (Peer Connection webtrigger).
+These values come from the app's entry-point wiring and Forge runtime, not the
+request. A peer target does not change the recorded local installation.
+
+Older records and recovered completion records whose original entry point is
+unknown show **Not recorded**. The app does not record infrastructure host
+names, regions, or the actual webtrigger URL.
 
 ## Peer Connection setup events
 

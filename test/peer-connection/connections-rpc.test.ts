@@ -313,6 +313,7 @@ it("audits successful invitation creation against the new Connection", async () 
       environment: "33333333-3333-4333-8333-333333333333",
       connectionId: result.connectionId,
       direction: "outgoing",
+      callPath: "web",
     },
   ]);
 });

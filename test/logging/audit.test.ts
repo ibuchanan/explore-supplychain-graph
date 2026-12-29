@@ -53,6 +53,27 @@ import {
   success,
 } from "../support/installation";
 
+it("records the web entry point and Forge runtime on an admission audit", async () => {
+  vi.stubGlobal("fetch", async () => new Response(null, { status: 401 }));
+  await harness().call("rpc.discover", {});
+
+  expect([...state.records.values()]).toContainEqual(
+    expect.objectContaining({
+      value: expect.objectContaining({
+        event: expect.objectContaining({
+          type: "com.forge-ahead.rpc.authentication",
+          source: "urn:workdown:audit",
+          data: expect.objectContaining({
+            callPath: "web",
+            installationId: "installation-1",
+            environment: "environment-1",
+          }),
+        }),
+      }),
+    }),
+  );
+});
+
 it("stores only the Jira-established Subject reference for an authorized export", async () => {
   vi.stubGlobal("fetch", async (url: string) => {
     if (url.endsWith("/myself"))
@@ -329,6 +350,7 @@ it.each([
   { data: { ...event.data, reason: "private exception" } },
   { data: { ...event.data, method: "private-request-method" } },
   { data: { ...event.data, installationId: "wrong-installation" } },
+  { data: { ...event.data, environment: "wrong-environment" } },
   { id: "../invalid-key" },
 ])(
   "rejects non-allowlisted or misattributed event fields (%j)",
