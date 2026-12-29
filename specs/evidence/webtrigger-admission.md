@@ -105,6 +105,34 @@ business boundary. A successful web call to one of these Commands can still
 make additional Jira reads. Admission savings count toward the same 60-request
 cap; deployed latency and request counts were not measured.
 
+## Sync route HTTP 424 and an alternate route (2026-12-27)
+
+The configured sync HTTP RPC webtrigger on the approved Development
+installation returns HTTP 424 (`EXTENSION_NOT_FOUND` under a different app and
+environment ID pair) before the app handler runs. The stale-install gate of
+`npm run test:deployed:connections` reproduced it on 2026-12-24.
+
+- A newly provisioned async webtrigger on the same installation returned
+  HTTP 401 to an unauthenticated probe, so requests reached the handler.
+- Through that alternate route, a filtered installed run passed
+  unauthenticated rejection, authenticated contract discovery, pre-handler
+  validation remediation, and handler profile-mismatch remediation (`45297aa`,
+  `eeadbb7`). Since `eeadbb7`, the harness reports 424 as an infrastructure
+  block and stops dependent tests before any writes. Six cases were not
+  selected.
+- A read-only run passed bundled Markdown readback, a company-managed Epic
+  export with a Start date, and the expected denial for a team-managed Epic.
+  An approved loopback run passed the company-managed Epic case: concurrent
+  starts returned one document and sequence, and an unchanged repeat kept it.
+- No app data was written, and no redeploy or install was performed. Only
+  sanitized results are recorded here.
+
+This is single-installation evidence. It does not show that the original sync
+route has recovered. It does not verify installed Peer Connection acceptance,
+revocation persistence, inbound rejection after revocation, or the
+critical-audit acknowledgement gate. Release of trust-changing Connection
+Commands stays blocked until the 424 is resolved and those checks pass.
+
 **Conclusion:** Jira credential forwarding is Development-only in the checked-in
 handler, and the installations observed were all Development. The untagged
 build and lack of an approved non-Development runtime observation leave deployed
