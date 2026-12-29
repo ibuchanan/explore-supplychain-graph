@@ -49,75 +49,54 @@ function decideRefreshOutcome(facts: RefreshFacts): RefreshDecision {
       const outcome = facts.acknowledged ? "queued" : "enqueue-unconfirmed";
       return { outcome, background: { outcome, fields: facts.fields } };
     }
-    case "recovery":
-      return recovered(facts);
+    case "recovery": {
+      const { state, fields, retry } = facts;
+      if (retry)
+        return {
+          outcome: "retry-requested",
+          retry,
+          background: { outcome: "retry-requested", fields },
+        };
+      return {
+        outcome: "failed",
+        ...((state === "exhausted" || state === "retry-delay-unsupported") && {
+          reason: state,
+        }),
+        background: { outcome: state, fields },
+      };
+    }
     case "subject":
-      return subjectOutcome(facts);
+    case "registration-succeeded":
+    case "no-registration":
+      if (
+        facts.kind === "no-registration" ||
+        (facts.kind === "subject" && !facts.attempted)
+      )
+        return {
+          outcome: "skipped",
+          reason: "no-registration",
+          background: {
+            outcome: "skipped",
+            fields: { reason: "no-registration" },
+          },
+        };
+      if (facts.kind === "subject" && facts.failed)
+        return { outcome: "failed" };
+      return { outcome: "completed", background: { outcome: "completed" } };
     case "failed":
       return {
         outcome: "failed",
         background: { outcome: "failed", fields: facts.fields },
       };
-    default:
-      return settled[facts.kind];
+    case "invalid-work":
+      return {
+        outcome: "skipped",
+        background: { outcome: "skipped", fields: { reason: "invalid-work" } },
+      };
+    case "storage-failed":
+      return { outcome: "failed", background: { outcome: "storage-failed" } };
   }
 }
-
-function recovered({
-  state,
-  fields,
-  retry,
-}: Extract<RefreshFacts, { kind: "recovery" }>): RefreshDecision {
-  if (retry)
-    return {
-      outcome: "retry-requested",
-      retry,
-      background: { outcome: "retry-requested", fields },
-    };
-  return {
-    outcome: "failed",
-    ...((state === "exhausted" || state === "retry-delay-unsupported") && {
-      reason: state,
-    }),
-    background: { outcome: state, fields },
-  };
-}
-
-function subjectOutcome({
-  attempted,
-  failed,
-}: Extract<RefreshFacts, { kind: "subject" }>): RefreshDecision {
-  if (!attempted) return noRegistration;
-  return failed ? { outcome: "failed" } : completed;
-}
-
-const completed: RefreshDecision = {
-  outcome: "completed",
-  background: { outcome: "completed" },
-};
-
-const noRegistration: RefreshDecision = {
-  outcome: "skipped",
-  reason: "no-registration",
-  background: { outcome: "skipped", fields: { reason: "no-registration" } },
-};
-
-/** Facts without a payload always settle the same way. */
-const settled: Record<
-  Exclude<RefreshFacts["kind"], "enqueue" | "recovery" | "subject" | "failed">,
-  RefreshDecision
-> = {
-  "registration-succeeded": completed,
-  "no-registration": noRegistration,
-  "invalid-work": {
-    outcome: "skipped",
-    background: { outcome: "skipped", fields: { reason: "invalid-work" } },
-  },
-  "storage-failed": {
-    outcome: "failed",
-    background: { outcome: "storage-failed" },
-  },
-};
 
 /**
  * A change run reports once for its Subject, so one fanned-out registration's

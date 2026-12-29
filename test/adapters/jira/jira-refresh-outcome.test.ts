@@ -1,5 +1,91 @@
 import { expect, it } from "vitest";
-import { refreshReport } from "../../../src/adapters/jira/jira-refresh-outcome";
+import {
+  type RefreshFacts,
+  refreshReport,
+} from "../../../src/adapters/jira/jira-refresh-outcome";
+
+type Report = ReturnType<typeof refreshReport>;
+const fields = { reason: "unavailable" } as const;
+const retry = { delay: 5, reason: "retry-request" } as const;
+
+it.each([
+  [{ kind: "registration-succeeded" }, "completed", { outcome: "completed" }],
+  [
+    { kind: "subject", attempted: 2, failed: 0 },
+    "completed",
+    { outcome: "completed" },
+  ],
+  [
+    { kind: "subject", attempted: 0, failed: 0 },
+    "skipped",
+    { outcome: "skipped", fields: { reason: "no-registration" } },
+    "no-registration",
+  ],
+  [
+    { kind: "no-registration" },
+    "skipped",
+    { outcome: "skipped", fields: { reason: "no-registration" } },
+    "no-registration",
+  ],
+  [{ kind: "failed", fields }, "failed", { outcome: "failed", fields }],
+  [{ kind: "storage-failed" }, "failed", { outcome: "storage-failed" }],
+  [
+    { kind: "recovery", state: "exhausted", fields, retry: undefined },
+    "failed",
+    { outcome: "exhausted", fields },
+    "exhausted",
+  ],
+  [
+    {
+      kind: "recovery",
+      state: "retry-delay-unsupported",
+      fields,
+      retry: undefined,
+    },
+    "failed",
+    { outcome: "retry-delay-unsupported", fields },
+    "retry-delay-unsupported",
+  ],
+  [
+    { kind: "recovery", state: "failed", fields, retry: undefined },
+    "failed",
+    { outcome: "failed", fields },
+  ],
+  [
+    { kind: "recovery", state: "retrying", fields, retry },
+    "retry-requested",
+    { outcome: "retry-requested", fields },
+    undefined,
+    retry,
+  ],
+  [
+    {
+      kind: "enqueue",
+      acknowledged: true,
+      correlationId: "receipt",
+      fields: {},
+    },
+    "queued",
+    { outcome: "queued", fields: {} },
+  ],
+] satisfies [
+  RefreshFacts,
+  Report["decision"]["outcome"],
+  NonNullable<Report["decision"]["background"]>,
+  Report["decision"]["reason"]?,
+  Report["decision"]["retry"]?,
+][])("reports %j", (...[facts, outcome, background, reason, retry]) => {
+  expect(refreshReport("retry", facts)).toStrictEqual({
+    decision: {
+      outcome,
+      background,
+      ...(reason && { reason }),
+      ...(retry && { retry }),
+    },
+    background: { stage: "jira-refresh", ...background },
+    trace: { outcome, reason },
+  });
+});
 
 const enqueue = {
   kind: "enqueue",

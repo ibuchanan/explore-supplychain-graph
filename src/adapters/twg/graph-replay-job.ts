@@ -39,23 +39,9 @@ export function parseReplayJob(
   return undefined;
 }
 
-type ReplayPhase = ReplayJob["phase"];
 type ScanJob = Exclude<ReplayJob, { phase: "document" }>;
-// A phase that can follow a finished scan needs nothing beyond the target.
-type StartPhase = "loopback" | "peers";
-type PhaseStep = { fansOutTo?: ReplayPhase; followedBy?: StartPhase };
 
 export const loopbackConnection = "development-loopback";
-
-// Replay order: loopback documents, then active incoming peers, then each
-// peer's inventory, then individual documents. Each scan phase fans out one
-// job per item it finds and pages itself; only loopback is followed by another phase.
-const replayPhases = {
-  loopback: { fansOutTo: "document", followedBy: "peers" },
-  peers: { fansOutTo: "inventory" },
-  inventory: { fansOutTo: "document" },
-  document: {},
-} as const satisfies Record<ReplayPhase, PhaseStep>;
 
 // The jobs that follow one scanned page, in enqueue order. A repeated cursor
 // ends the scan so a stuck page cannot loop forever.
@@ -67,10 +53,7 @@ export function planReplay(
   const jobs = page.items.map((item) => fanOut(job, item));
   if (page.nextCursor && page.nextCursor !== job.cursor)
     jobs.push({ ...job, cursor: page.nextCursor });
-  else {
-    const { followedBy }: PhaseStep = replayPhases[job.phase];
-    if (followedBy) jobs.push({ ...target, phase: followedBy });
-  }
+  else if (job.phase === "loopback") jobs.push({ ...target, phase: "peers" });
   return jobs;
 }
 
@@ -80,20 +63,16 @@ function fanOut(job: ScanJob, item: string): ReplayJob {
     case "loopback":
       return {
         ...target,
-        phase: replayPhases.loopback.fansOutTo,
+        phase: "document",
         connection: loopbackConnection,
         document: item,
       };
     case "peers":
-      return {
-        ...target,
-        phase: replayPhases.peers.fansOutTo,
-        connection: item,
-      };
+      return { ...target, phase: "inventory", connection: item };
     case "inventory":
       return {
         ...target,
-        phase: replayPhases.inventory.fansOutTo,
+        phase: "document",
         connection: job.connection,
         document: item,
       };
