@@ -85,6 +85,25 @@ Older records and recovered completion records whose original entry point is
 unknown show **Not recorded**. The app does not record infrastructure host
 names, regions, or the actual webtrigger URL.
 
+## Audit authentication and state changes
+
+Audit details show the verified mechanism: a Jira Basic credential for the
+Command webtrigger, a Forge session verified against Jira for UI resolvers and
+actions, or an authenticated Peer Connection for peer requests. **Unavailable**
+means that the record did not establish the mechanism, for example after refused
+authentication or when recovering a completion without its original invocation.
+The app does not infer a CLI, SDK, browser, MFA, or SSO from these records. It
+stores no credentials, fingerprints, or client-supplied attribution headers.
+Background jobs currently emit Operational events, not Audit events.
+
+**State change** shows **Not applicable** for read-only Commands such as
+`workdown.export`. The dedicated Connection events report **Pending invitation
+created** or **Connection readiness confirmed** after the local transition is
+committed. A generic mutation record shows **Unavailable**: it does not prove a
+change, no change, or rollback. Older records without these fields show **Not
+recorded**. State-change summaries never include secrets, Workdown content, or
+object snapshots.
+
 ## Audit actor and network origin
 
 Audit details distinguish a verified Jira human (account ID) from an

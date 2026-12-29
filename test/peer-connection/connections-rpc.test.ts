@@ -314,6 +314,8 @@ it("audits successful invitation creation against the new Connection", async () 
       connectionId: result.connectionId,
       direction: "outgoing",
       callPath: "web",
+      authenticationMechanism: "jira-basic",
+      changeSummary: "pending-invitation-created",
       actor: { kind: "human", id: "admin", role: "site-admin" },
       networkOrigin: "unavailable",
     },
@@ -348,6 +350,18 @@ it.each(["bootstrap", "record"])(
     expect(
       forge.audit.mock.calls.map(([, value]) => value.event.type),
     ).not.toContain("com.workdown.connection.invitation-created");
+    expect(
+      forge.audit.mock.calls.map(([, value]) => value.event),
+    ).toContainEqual(
+      expect.objectContaining({
+        type: "com.forge-ahead.rpc.outcome",
+        data: expect.objectContaining({
+          method: "connections.invite",
+          reason: "failed",
+          changeSummary: "unavailable",
+        }),
+      }),
+    );
   },
 );
 

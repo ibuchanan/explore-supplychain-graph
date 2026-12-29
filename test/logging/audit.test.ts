@@ -60,11 +60,13 @@ it("records the web entry point and Forge runtime on an admission audit", async 
       Authorization: [authorization],
       "Content-Type": ["application/json"],
       "X-Forwarded-For": ["192.0.2.42"],
+      "User-Agent": ["PRIVATE-CLIENT-CLAIM"],
+      "X-Authentication-Mechanism": ["peer-connection"],
     },
     body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "rpc.discover" }),
   });
-  expect(JSON.stringify([...state.records.values()])).not.toContain(
-    "192.0.2.42",
+  expect(JSON.stringify([...state.records.values()])).not.toMatch(
+    /192\.0\.2\.42|PRIVATE-CLIENT-CLAIM|peer-connection/,
   );
 
   expect([...state.records.values()]).toContainEqual(
@@ -76,6 +78,7 @@ it("records the web entry point and Forge runtime on an admission audit", async 
           data: expect.objectContaining({
             callPath: "web",
             actor: { kind: "unauthenticated", role: "not-applicable" },
+            authenticationMechanism: "unavailable",
             networkOrigin: "unavailable",
             installationId: "installation-1",
             environment: "environment-1",
@@ -143,6 +146,8 @@ it("stores only the Jira-established Subject reference for an authorized export"
             type: "com.workdown.resource.resolved",
             data: expect.objectContaining({
               method: "workdown.export",
+              authenticationMechanism: "jira-basic",
+              changeSummary: "not-applicable",
               actor: {
                 kind: "human",
                 id: "verified-human",

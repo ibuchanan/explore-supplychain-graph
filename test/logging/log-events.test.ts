@@ -82,6 +82,16 @@ it("acknowledges immutable indexed audit events and confirms lost acknowledgment
   await expect(persistEvent("audit", event)).rejects.toThrow();
 });
 
+it.each([
+  { authenticationMechanism: "PRIVATE-TOKEN" },
+  { changeSummary: { before: "PRIVATE-SETTING", after: "PRIVATE-SECRET" } },
+])("rejects unbounded audit detail before persisting", async (details) => {
+  await expect(
+    persistEvent("audit", { ...event, data: { ...event.data, ...details } }),
+  ).rejects.toThrow();
+  expect(state.writes).toBe(0);
+});
+
 it("rejects substituting event kinds before writing", async () => {
   await expect(persistEvent("operational", event)).rejects.toThrow();
   expect(state.writes).toBe(0);

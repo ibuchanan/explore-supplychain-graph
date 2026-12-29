@@ -2513,6 +2513,12 @@
               "networkOrigin": {
                 "$ref": "#/components/schemas/AuditNetworkOrigin"
               },
+              "authenticationMechanism": {
+                "$ref": "#/components/schemas/AuditAuthenticationMechanism"
+              },
+              "changeSummary": {
+                "$ref": "#/components/schemas/AuditChangeSummary"
+              },
               "method": {
                 "type": "string",
                 "enum": [
@@ -2651,6 +2657,12 @@
               "networkOrigin": {
                 "$ref": "#/components/schemas/AuditNetworkOrigin"
               },
+              "authenticationMechanism": {
+                "$ref": "#/components/schemas/AuditAuthenticationMechanism"
+              },
+              "changeSummary": {
+                "$ref": "#/components/schemas/AuditChangeSummary"
+              },
               "connectionId": {
                 "type": "string",
                 "maxLength": 36,
@@ -2701,6 +2713,25 @@
       "AuditNetworkOrigin": {
         "type": "string",
         "enum": ["unavailable", "not-applicable"]
+      },
+      "AuditAuthenticationMechanism": {
+        "type": "string",
+        "enum": [
+          "jira-basic",
+          "forge-session",
+          "peer-connection",
+          "unavailable",
+          "not-applicable"
+        ]
+      },
+      "AuditChangeSummary": {
+        "type": "string",
+        "enum": [
+          "not-applicable",
+          "unavailable",
+          "pending-invitation-created",
+          "readiness-confirmed"
+        ]
       },
       "AuditCallPath": {
         "type": "string",
@@ -2766,6 +2797,12 @@
               "actor": { "$ref": "#/components/schemas/AuditActor" },
               "networkOrigin": {
                 "$ref": "#/components/schemas/AuditNetworkOrigin"
+              },
+              "authenticationMechanism": {
+                "$ref": "#/components/schemas/AuditAuthenticationMechanism"
+              },
+              "changeSummary": {
+                "$ref": "#/components/schemas/AuditChangeSummary"
               },
               "target": {
                 "type": "object",

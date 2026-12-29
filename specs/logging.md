@@ -89,6 +89,23 @@ replay guarantee. Local fault-injection tests cover both installations'
 simulated behavior; installed cross-site completion behavior has not been
 verified.
 
+## Audit change-summary coverage
+
+| Audited operation | State-change evidence |
+| --- | --- |
+| `workdown.export`, `docs.read`, `document.get`, `exchange.status`, `publication.status`, `logs.list`, `connections.list`, `webhooks.get`, `bugSharing.get`, and `rpc.discover` | Read-only: `not-applicable`. |
+| `connections.invite` | The dedicated post-commit event records creation of a pending invitation. A generic phase does not establish a transition. |
+| `connections.accept` (local and peer) | The dedicated completion event records confirmed local readiness, not intermediate steps or remote state. A recovered event can attest committed readiness without knowing the original authentication mechanism. |
+| `connections.import` | No dedicated change summary: the generic record does not attest whether an import created or reused pending state. |
+| `connections.revoke` (local and peer) | No dedicated change summary: the generic record does not attest local revocation, peer acknowledgment, or withdrawal progress. |
+| `exchange.start` | No dedicated change summary: a generic outcome does not establish the committed Exchange or delivery steps. |
+| `webhooks.set` and `bugSharing.set` | No dedicated change summary: generic phases do not establish which settings, if any, were committed. Settings values are not copied into audit. |
+| Phases without an identified Command | State change is `unavailable`, with no claim about a transition. |
+
+Mechanism labels rely on verified identity plus trusted entry-point wiring,
+never on client metadata. Missing legacy fields are not backfilled. The new
+fields do not change acknowledgment or fail-closed behavior.
+
 ## Peer Connection setup diagnostics
 
 The Operational viewer reads `workdown.connection.setup` events from wizard

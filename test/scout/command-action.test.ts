@@ -51,6 +51,7 @@ it("uses the verified caller as audit actor and strips matching page context", a
           accountId: "reader",
           actor: { kind: "human", id: "reader", role: "not-established" },
           networkOrigin: "unavailable",
+          authenticationMechanism: "forge-session",
           method: "docs.read",
           correlationId: expect.any(String),
           callPath: "action",

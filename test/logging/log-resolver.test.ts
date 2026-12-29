@@ -68,6 +68,7 @@ it("records resolver attribution rather than caller-supplied execution context",
     call({
       kind: "audit",
       callPath: "web",
+      authenticationMechanism: "jira-basic",
       installationId: "remote",
       environment: "remote",
     }),
@@ -78,6 +79,7 @@ it("records resolver attribution rather than caller-supplied execution context",
       event: expect.objectContaining({
         data: expect.objectContaining({
           callPath: "resolver",
+          authenticationMechanism: "forge-session",
           actor: { kind: "human", id: "admin", role: "site-admin" },
           networkOrigin: "unavailable",
           installationId: "installation",

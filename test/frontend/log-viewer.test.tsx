@@ -256,6 +256,8 @@ describe("LogViewer", () => {
         data: {
           ...identity,
           callPath: "resolver",
+          authenticationMechanism: "forge-session",
+          changeSummary: "not-applicable",
           actor: {
             kind: "human",
             id: "verified-reader",
@@ -316,6 +318,16 @@ describe("LogViewer", () => {
           `Network origin: ${index === 0 ? "Unavailable" : "Not recorded"}`,
         ),
       ).toBeTruthy();
+      expect(
+        dialog.getByText(
+          `Authentication: ${index === 0 ? "Verified Forge session" : "Not recorded"}`,
+        ),
+      ).toBeTruthy();
+      expect(
+        dialog.getByText(
+          `State change: ${index === 0 ? "Not applicable" : "Not recorded"}`,
+        ),
+      ).toBeTruthy();
       expect(dialog.getByText("Installation: install-1")).toBeTruthy();
       expect(dialog.getByText("Environment: development")).toBeTruthy();
       if (index === 0) expect(dialog.getByText(/issue\/42/)).toBeTruthy();
@@ -336,6 +348,11 @@ describe("LogViewer", () => {
           environment: "development",
           connectionId: "11111111-1111-4111-8111-111111111111",
           direction: "outgoing",
+          authenticationMechanism: "peer-connection",
+          changeSummary:
+            outcome === "completed"
+              ? "readiness-confirmed"
+              : "pending-invitation-created",
         },
       }),
     );
@@ -362,6 +379,13 @@ describe("LogViewer", () => {
       const dialog = screen.getByRole("dialog");
       expect(
         within(dialog).getByText("Occurred (UTC): 2026-11-23T16:30:00.123Z"),
+      ).toBeTruthy();
+      expect(
+        within(dialog).getByText(
+          event.type === "com.workdown.connection.completed"
+            ? "State change: Connection readiness confirmed"
+            : "State change: Pending invitation created",
+        ),
       ).toBeTruthy();
       expect(dialog.querySelector("pre")?.textContent).toBe(
         JSON.stringify(event, null, 2),

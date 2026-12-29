@@ -120,6 +120,21 @@ type Actor = NonNullable<
   Extract<LogEvent, { source: "urn:workdown:audit" }>["data"]["actor"]
 >;
 
+const authenticationLabels = {
+  "jira-basic": "Verified Jira Basic credential",
+  "forge-session": "Verified Forge session",
+  "peer-connection": "Authenticated Peer Connection",
+  unavailable: "Unavailable",
+  "not-applicable": "Not applicable",
+};
+
+const changeLabels = {
+  "pending-invitation-created": "Pending invitation created",
+  "readiness-confirmed": "Connection readiness confirmed",
+  unavailable: "Unavailable",
+  "not-applicable": "Not applicable",
+};
+
 function auditActor(actor: Actor | undefined) {
   if (!actor) return "Not recorded";
   const label = {
@@ -198,6 +213,18 @@ function LogEventDetails({
                 <Text>Environment: {event.data.environment}</Text>
                 <Text>
                   Entry point: {event.data.callPath ?? "Not recorded"}
+                </Text>
+                <Text>
+                  Authentication:{" "}
+                  {event.data.authenticationMechanism
+                    ? authenticationLabels[event.data.authenticationMechanism]
+                    : "Not recorded"}
+                </Text>
+                <Text>
+                  State change:{" "}
+                  {event.data.changeSummary
+                    ? changeLabels[event.data.changeSummary]
+                    : "Not recorded"}
                 </Text>
                 <Text>Target: {auditTarget(event)}</Text>
                 <Text>Actor: {auditActor(event.data.actor)}</Text>

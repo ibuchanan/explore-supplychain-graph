@@ -98,6 +98,8 @@ describe("peer handshake", () => {
         connectionId: peer.invitation.connectionId,
         direction: "outgoing",
         callPath: "peer",
+        authenticationMechanism: "peer-connection",
+        changeSummary: "readiness-confirmed",
         actor: {
           kind: "peer-connection",
           id: peer.invitation.connectionId,

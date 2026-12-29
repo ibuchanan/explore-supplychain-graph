@@ -125,6 +125,7 @@ export function auditFor(
           correlationId: event.data.correlationId,
           reason: event.data.reason,
           ...rpcAttribution(event, callPath, connectionId),
+          changeSummary: commandChange(event.data.method),
           ...(event.data.method ? { method: event.data.method } : {}),
           target: {
             kind:
@@ -181,11 +182,38 @@ export const humanActor = (
     ? { kind: "human", id: principal.accountId, role }
     : undefined;
 
+function authenticationMechanism(callPath?: AuditCallPath, actor?: Actor) {
+  if (actor?.kind === "system") return "not-applicable";
+  if (callPath === "peer" && actor?.kind === "peer-connection")
+    return "peer-connection";
+  if (actor?.kind === "human") {
+    if (callPath === "web") return "jira-basic";
+    if (callPath === "resolver" || callPath === "action")
+      return "forge-session";
+  }
+  return "unavailable";
+}
+
+const readOnlyCommands = new Set([
+  ...resourceFreeCommands,
+  "workdown.export",
+  "document.get",
+  "exchange.status",
+  "publication.status",
+  "webhooks.get",
+  "bugSharing.get",
+]);
+
+function commandChange(method?: string) {
+  return readOnlyCommands.has(method ?? "") ? "not-applicable" : "unavailable";
+}
+
 function attribution(callPath?: AuditCallPath, actor?: Actor) {
   return {
     ...(callPath ? { callPath } : {}),
     actor: actor ?? { kind: "unavailable", role: "unavailable" },
     networkOrigin: actor?.kind === "system" ? "not-applicable" : "unavailable",
+    authenticationMechanism: authenticationMechanism(callPath, actor),
   };
 }
 
@@ -199,7 +227,12 @@ export function publishResourceAudit(
     "com.workdown.resource.resolved",
     randomUUID(),
     Date.now(),
-    { method, target, ...attribution(callPath, actor) },
+    {
+      method,
+      target,
+      ...attribution(callPath, actor),
+      changeSummary: commandChange(method),
+    },
   );
 }
 
@@ -235,6 +268,8 @@ export function publishConnectionAudit(
   callPath?: AuditCallPath,
   actor?: Actor,
 ) {
+  const verifiedActor =
+    callPath === "peer" ? peerActor(connection.connectionId) : actor;
   return publishDomainAudit(
     `com.workdown.connection.${outcome}`,
     `connection-${outcome}-${connection.connectionId}`,
@@ -242,10 +277,11 @@ export function publishConnectionAudit(
     {
       connectionId: connection.connectionId,
       direction: connection.direction,
-      ...attribution(
-        callPath,
-        callPath === "peer" ? peerActor(connection.connectionId) : actor,
-      ),
+      ...attribution(callPath, verifiedActor),
+      changeSummary:
+        outcome === "completed"
+          ? "readiness-confirmed"
+          : "pending-invitation-created",
     },
   );
 }

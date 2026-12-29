@@ -295,6 +295,8 @@ describe("logs.list reader", () => {
               method: "document.get",
               target,
               callPath: "action",
+              authenticationMechanism: "forge-session",
+              changeSummary: "not-applicable",
               actor: { kind: "human", id: "reader", role: "not-established" },
               networkOrigin: "unavailable",
               installationId: "install-1",
@@ -306,6 +308,46 @@ describe("logs.list reader", () => {
     });
     expect(JSON.stringify(rows)).not.toContain("PRIVATE-");
     expect(await listLogs(params, context(nonAdminAuth))).toMatchObject({
+      error: "forbidden",
+    });
+  });
+
+  it("round-trips an acknowledged Connection change for a local Site Admin", async () => {
+    const { publishConnectionAudit } = await import("../../src/logging/audit");
+    const { listLogs } = await import("../../src/logging/logs");
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date("2026-11-22T10:00:00.000Z"));
+    await publishConnectionAudit(
+      "invitation-created",
+      {
+        connectionId: "11111111-1111-4111-8111-111111111111",
+        direction: "outgoing",
+      },
+      Date.now(),
+      "resolver",
+      { kind: "human", id: "admin", role: "site-admin" },
+    );
+    vi.setSystemTime(new Date("2026-11-22T10:00:01.000Z"));
+    const params = {
+      kind: "audit",
+      type: "com.workdown.connection.invitation-created",
+    } as const;
+    await expect(listLogs(params, context())).resolves.toMatchObject({
+      value: {
+        events: [
+          {
+            type: params.type,
+            data: {
+              authenticationMechanism: "forge-session",
+              changeSummary: "pending-invitation-created",
+            },
+          },
+        ],
+      },
+    });
+    await expect(
+      listLogs(params, context(nonAdminAuth)),
+    ).resolves.toMatchObject({
       error: "forbidden",
     });
   });
