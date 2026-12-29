@@ -2,8 +2,8 @@ import type { Commands } from "../rpc/generated/contract";
 import type { Result } from "./connection-workflow";
 
 export type BugSharingSettingsResult = Commands["bugSharing.get"]["result"];
-type LoadResponse = Result<BugSharingSettingsResult> | undefined;
-type SaveResponse = Result<Commands["bugSharing.set"]["result"]> | undefined;
+type LoadResponse = Result<BugSharingSettingsResult>;
+type SaveResponse = Result<Commands["bugSharing.set"]["result"]>;
 
 type ReadyView = {
   kind: "ready";
@@ -26,8 +26,8 @@ export const canSaveBugSharing = (view: ReadyView) =>
   view.save !== "saving" && view.selected !== view.settings.connectionId;
 
 function loaded(response: LoadResponse): BugSharingView {
-  if (!response?.ok)
-    return { kind: response?.code === -32001 ? "denied" : "error" };
+  if (!response.ok)
+    return { kind: response.code === -32001 ? "denied" : "error" };
   const settings = response.result;
   return {
     kind: "ready",
@@ -38,8 +38,8 @@ function loaded(response: LoadResponse): BugSharingView {
 }
 
 function saved(view: ReadyView, response: SaveResponse): BugSharingView {
-  if (!response?.ok)
-    return response?.code === -32001
+  if (!response.ok)
+    return response.code === -32001
       ? { kind: "denied" }
       : { ...view, save: "failed" };
   const { connectionId } = response.result;

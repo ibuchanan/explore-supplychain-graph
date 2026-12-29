@@ -142,11 +142,12 @@ function mockConnections(
 ) {
   invoke.mockImplementation(async (method: string, payload) => {
     if (method !== "connections.overview") return respond(method, payload);
+    const page = (await respond("connections.list", {})) as { result: unknown };
     return {
       ok: true,
       result: {
         site: { ok: true, result: { cloudId, environmentId } },
-        page: await respond("connections.list", {}),
+        page: { ok: true, result: page.result },
       },
     };
   });
@@ -163,9 +164,8 @@ it("configures the Automation webhook from an active Receive connection", async 
   mockConnections(async (method) => {
     if (method === "webhooks.set") configured = true;
     if (method.startsWith("webhooks."))
-      return { ok: true, result: { connection: connectionId, configured } };
+      return { result: { connection: connectionId, configured } };
     return {
-      ok: true,
       result: {
         connections: [
           {
@@ -215,7 +215,6 @@ const activeIncoming = {
   invitationExpiresAt: "2026-12-29T00:00:00Z",
 } as const;
 const webhookStatus = (configured: boolean) => ({
-  ok: true,
   result: { connection: connectionId, configured },
 });
 function pendingWebhookStatus() {
@@ -288,9 +287,8 @@ it("can replace a saved webhook without revealing its credentials and removes it
   mockConnections(async (method, payload) => {
     if (method === "webhooks.set") configured = payload.configuration !== null;
     if (method.startsWith("webhooks."))
-      return { ok: true, result: { connection: connectionId, configured } };
+      return { result: { connection: connectionId, configured } };
     return {
-      ok: true,
       result: {
         connections: [
           {
@@ -348,8 +346,48 @@ it("can replace a saved webhook without revealing its credentials and removes it
   });
 });
 
+it("suggests trying later when an invitation cannot run yet", async () => {
+  mockConnections(async (method) =>
+    method === "connections.invite"
+      ? { error: { code: -32002, message: "Internal detail" } }
+      : { result: { connections: [] } },
+  );
+  render(<ConnectionWizard />);
+  await screen.findByText("No Peer Connections yet.");
+  click("Create connection");
+  click("Invite to send");
+  fireEvent.change(screen.getByLabelText("Destination Jira cloud ID"), {
+    target: { value: cloudId },
+  });
+  fireEvent.change(screen.getByLabelText("Destination Forge environment ID"), {
+    target: { value: environmentId },
+  });
+  click("Create invitation");
+  expect(await screen.findByText(/try again later/i)).toBeTruthy();
+});
+
+it("suggests trying later when a webhook save cannot run yet", async () => {
+  invoke.mockResolvedValueOnce(webhookStatus(false)).mockResolvedValueOnce({
+    error: { code: -32002, message: "Internal detail" },
+  });
+  render(<ConnectionAutomationWebhook details={activeIncoming} />);
+  await screen.findByText("Not configured");
+  enterWebhookConfiguration();
+  click("Save webhook");
+  expect(await screen.findByText(/try again later/i)).toBeTruthy();
+});
+
+it("preserves a refusal from the legacy Connection overview", async () => {
+  invoke.mockResolvedValueOnce({ ok: false, code: -32001 });
+  render(<ConnectionWizard />);
+  expect(
+    await screen.findByText(/current Jira Site Admin permission/),
+  ).toBeTruthy();
+  expect(invoke).toHaveBeenCalledWith("connections.overview", {});
+});
+
 it("guides first-time setup and shows site IDs as selectable fields on request", async () => {
-  mockConnections(async () => ({ ok: true, result: { connections: [] } }));
+  mockConnections(async () => ({ result: { connections: [] } }));
   render(<ConnectionWizard />);
 
   expect(screen.getByRole("status")).toBeTruthy();
@@ -381,9 +419,8 @@ it("authorizes an outgoing invitation, keeps it pending, and offers the bundle o
     bootstrapSecret: "synthetic-one-time-material",
   };
   mockConnections(async (method) => {
-    if (method === "connections.invite") return { ok: true, result: bundle };
+    if (method === "connections.invite") return { result: bundle };
     return {
-      ok: true,
       result: {
         connections: invoke.mock.calls.some(
           ([name]) => name === "connections.invite",
@@ -450,8 +487,11 @@ it.each(["enabled", "disabled", "launch fails"])(
   "explains a confirmed binding failure and offers diagnostics when Rovo is %s",
   async (availability) => {
     mockConnections(async (method) => {
-      if (method === "connections.invite") return { ok: false, code: -32015 };
-      return { ok: true, result: { connections: [] } };
+      if (method === "connections.invite")
+        return {
+          error: { code: -32015, message: "Connection binding unavailable" },
+        };
+      return { result: { connections: [] } };
     });
     isEnabled.mockResolvedValue(availability !== "disabled");
     if (availability === "launch fails") open.mockRejectedValue(new Error());
@@ -503,7 +543,6 @@ it("imports a masked invitation without accepting until the admin selects the pe
     if (method === "connections.import") state = "pending";
     if (method === "connections.accept") state = "active";
     return {
-      ok: true,
       result: {
         connections: state
           ? [
@@ -584,7 +623,6 @@ it.each([false, true])(
   "shows a refused acceptance with no accept action (expired=%s)",
   async (invitationExpired) => {
     mockConnections(async () => ({
-      ok: true,
       result: {
         connections: [
           {
@@ -621,7 +659,6 @@ it("shows acceptance in progress and offers safe recovery if it is unconfirmed",
       return acceptance;
     }
     return {
-      ok: true,
       result: {
         connections: [
           {
@@ -651,7 +688,6 @@ it("shows acceptance in progress and offers safe recovery if it is unconfirmed",
 
 it("offers revoke instead of retry for an exhausted handshake", async () => {
   mockConnections(async () => ({
-    ok: true,
     result: {
       connections: [
         {
@@ -678,7 +714,6 @@ it("requires confirmation before revoking and reports cleanup separately", async
   mockConnections(async (method) => {
     if (method === "connections.revoke") revoked = true;
     return {
-      ok: true,
       result: {
         connections: [
           {

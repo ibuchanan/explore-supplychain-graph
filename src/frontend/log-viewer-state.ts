@@ -4,7 +4,7 @@ type LogKind = Commands["logs.list"]["params"]["kind"];
 export type LogEvent = Commands["logs.list"]["result"]["events"][number];
 type LogPage = Commands["logs.list"]["result"];
 export type LogViewerError =
-  "forbidden" | "invalid-params" | "logs-unavailable";
+  "forbidden" | "invalid-params" | "retry-later" | "logs-unavailable";
 export type LogViewerResponse =
   { ok: true; page: LogPage } | { ok: false; error: LogViewerError };
 

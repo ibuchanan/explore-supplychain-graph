@@ -34,7 +34,7 @@ it("correlates a failed inventory request without exposing its error payload", a
 });
 
 async function inspect() {
-  const { handler } = await import("../../src/logging/log-resolver");
+  const { handler } = await import("../../src/rpc/resolver");
   const installContext = `ari:cloud:jira::site/${sourceCloud}`;
   return handler(
     {

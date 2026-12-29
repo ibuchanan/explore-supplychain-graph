@@ -1,4 +1,4 @@
-import { expect, it, vi } from "vitest";
+import { beforeEach, expect, it, vi } from "vitest";
 
 const webhook = vi.hoisted(() => ({
   direction: "incoming",
@@ -7,20 +7,23 @@ const webhook = vi.hoisted(() => ({
 vi.mock("@forge/kvs", async (original) => ({
   ...(await original<object>()),
   kvs: {
-    entity: () => ({
-      get: async (connectionId: string) => ({
-        payload: {
-          record: {
-            connectionId,
-            state: "active",
-            direction: webhook.direction,
-            readiness: "confirmed",
-            credentialGeneration: 1,
-            invitationExpiresAt: "2026-12-24T00:00:00.000Z",
+    entity: (name: string) =>
+      name === "log-event"
+        ? { set: publish, get: async () => undefined }
+        : {
+            get: async (connectionId: string) => ({
+              payload: {
+                record: {
+                  connectionId,
+                  state: "active",
+                  direction: webhook.direction,
+                  readiness: "confirmed",
+                  credentialGeneration: 1,
+                  invitationExpiresAt: "2026-12-24T00:00:00.000Z",
+                },
+              },
+            }),
           },
-        },
-      }),
-    }),
     query: () => ({ where: () => ({ limit: () => ({ getMany: readPage }) }) }),
     getSecret: async (key: string) => webhook.secrets.get(key),
     setSecret: async (key: string, value: unknown) =>
@@ -49,13 +52,18 @@ it("does not configure an incoming webhook when its critical audit attempt fails
   };
   await expect(
     invoke("webhooks.set", { connection, configuration }),
-  ).resolves.toMatchObject({ ok: false });
+  ).resolves.toMatchObject({
+    error: { code: -32603, message: expect.any(String) },
+  });
   expect(publish).toHaveBeenCalledWith(
-    "audit",
+    expect.stringMatching(/^audit:/),
     expect.objectContaining({
-      type: "com.forge-ahead.rpc.attempt",
-      data: expect.objectContaining({ method: "webhooks.set" }),
+      event: expect.objectContaining({
+        type: "com.forge-ahead.rpc.attempt",
+        data: expect.objectContaining({ method: "webhooks.set" }),
+      }),
     }),
+    expect.any(Object),
   );
   expect(JSON.stringify(publish.mock.calls)).not.toContain(
     configuration.webhookSecret,
@@ -63,7 +71,6 @@ it("does not configure an incoming webhook when its critical audit attempt fails
   expect(JSON.stringify(publish.mock.calls)).not.toContain(configuration.url);
   publish.mockReset();
   await expect(invoke("webhooks.get", { connection })).resolves.toEqual({
-    ok: true,
     result: { connection, configured: false },
   });
 });
@@ -78,26 +85,18 @@ const appContext = vi.hoisted(() =>
   })),
 );
 const publish = vi.hoisted(() => vi.fn());
-const invite = vi.hoisted(() => vi.fn());
 vi.mock("@forge/api", () => ({
   default: { asUser: () => ({ requestJira: read }) },
   assumeTrustedRoute: (path: string) => path,
   getAppContext: appContext,
 }));
-vi.mock("../../src/logging/log-events", async (original) => ({
-  ...(await original<object>()),
-  runtimeIdentity: () => ({
-    installationId: cloudId,
-    environment: "development",
-  }),
-  persistEvent: publish,
-}));
-vi.mock("../../src/peer-connection/connection-commands", async (original) => ({
-  ...(await original<object>()),
-  connectionCommands: { invite },
-}));
 
-import { handler } from "../../src/logging/log-resolver";
+import { handler } from "../../src/rpc/resolver";
+
+beforeEach(() => {
+  publish.mockReset();
+  readPage.mockReset();
+});
 
 const cloudId = "00000000-0000-4000-8000-000000000001";
 const environmentId = "00000000-0000-4000-8000-000000000002";
@@ -142,8 +141,7 @@ it("keeps webhook credentials write-only and denies non-admin or outgoing access
     ["webhooks.set", write],
   ] as const) {
     await expect(invoke(method, payload)).resolves.toEqual({
-      ok: false,
-      code: -32001,
+      error: { code: -32001, message: "Not permitted" },
     });
   }
   isAdmin = true;
@@ -154,15 +152,13 @@ it("keeps webhook credentials write-only and denies non-admin or outgoing access
       ["webhooks.set", write],
     ] as const) {
       await expect(invoke(method, payload)).resolves.toEqual({
-        ok: false,
-        code: -32010,
+        error: { code: -32010, message: "Connection unavailable" },
       });
     }
   } finally {
     webhook.direction = "incoming";
   }
   const status = (configured: boolean) => ({
-    ok: true,
     result: { connection, configured },
   });
   await expect(invoke("webhooks.get", { connection })).resolves.toEqual(
@@ -180,6 +176,55 @@ it("keeps webhook credentials write-only and denies non-admin or outgoing access
   );
 });
 
+it.each([401, 403, "mismatch", 429, 503, "throw"] as const)(
+  "classifies current-user read %s before running any resolver Command",
+  async (outcome) => {
+    read.mockReset().mockImplementation(async (path: string) => {
+      if (!path.endsWith("myself"))
+        return Response.json({
+          permissions: { ADMINISTER: { havePermission: true } },
+        });
+      if (outcome === "throw") throw new Error("Jira unavailable");
+      if (outcome === "mismatch")
+        return Response.json({
+          accountId: "another-user",
+          active: true,
+          accountType: "atlassian",
+        });
+      return new Response(null, { status: outcome });
+    });
+    for (const method of [
+      "connections.list",
+      "connections.invite",
+      "connections.import",
+      "connections.accept",
+      "connections.revoke",
+      "webhooks.get",
+      "webhooks.set",
+      "logs.list",
+    ]) {
+      const unavailable =
+        outcome === 429 || outcome === 503 || outcome === "throw";
+      await expect(invoke(method, {})).resolves.toMatchObject({
+        error: unavailable
+          ? { code: -32002, data: { remediation: { action: "retry_later" } } }
+          : { code: -32001 },
+      });
+    }
+    await expect(invoke("connections.overview", {})).resolves.toEqual({
+      ok: false,
+      code:
+        outcome === 429 || outcome === 503 || outcome === "throw"
+          ? -32002
+          : -32001,
+    });
+    expect(readPage).not.toHaveBeenCalled();
+    expect(
+      read.mock.calls.filter(([path]) => path.endsWith("myself")),
+    ).toHaveLength(9);
+  },
+);
+
 it("does not run an invitation Command for a caller without current Site Admin permission", async () => {
   read.mockImplementation(async (path: string) =>
     Response.json(
@@ -193,9 +238,14 @@ it("does not run an invitation Command for a caller without current Site Admin p
     ),
   );
   await expect(
-    invoke("connections.invite", { destination: { cloudId, environmentId } }),
-  ).resolves.toEqual({ ok: false, code: -32001 });
-  expect(invite).not.toHaveBeenCalled();
+    invoke("connections.invite", {
+      destination: {
+        cloudId: "00000000-0000-4000-8000-000000000004",
+        environmentId,
+      },
+    }),
+  ).resolves.toEqual({ error: { code: -32001, message: "Not permitted" } });
+  expect(readPage).not.toHaveBeenCalled();
 });
 
 it("fails closed if the critical invitation attempt cannot be persisted", async () => {
@@ -216,18 +266,21 @@ it("fails closed if the critical invitation attempt cannot be persisted", async 
     environmentId,
   };
   expect(await invoke("connections.invite", { destination })).toMatchObject({
-    ok: false,
+    error: { code: -32603, message: expect.any(String) },
   });
-  expect(invite).not.toHaveBeenCalled();
+  expect(readPage).not.toHaveBeenCalled();
   expect(publish).toHaveBeenCalledWith(
-    "audit",
+    expect.stringMatching(/^audit:/),
     expect.objectContaining({
-      type: "com.forge-ahead.rpc.attempt",
-      data: expect.objectContaining({
-        accountId: context.accountId,
-        method: "connections.invite",
+      event: expect.objectContaining({
+        type: "com.forge-ahead.rpc.attempt",
+        data: expect.objectContaining({
+          accountId: context.accountId,
+          method: "connections.invite",
+        }),
       }),
     }),
+    expect.any(Object),
   );
   expect(JSON.stringify(publish.mock.calls)).not.toContain(destination.cloudId);
 });

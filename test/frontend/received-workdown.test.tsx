@@ -53,21 +53,26 @@ it("opens a search reference, retries a transient read, and copies the exact ret
     location: { search: "?connection=incoming&document=ari%3Aexample%2F123" },
     listen: () => () => {},
   });
-  invoke.mockResolvedValueOnce({ state: "retry" }).mockResolvedValueOnce({
-    state: "ready",
-    connection: "incoming",
-    document: "ari:example/123",
-    title: "Fix checkout",
-    description: "Checkout fails",
-    workdown,
-    updateSequenceNumber: 8,
-    sourceUrl: "https://green.example.com/browse/BUG-1",
-  });
+  invoke
+    .mockResolvedValueOnce({ error: { code: -32002, message: "Retry later" } })
+    .mockResolvedValueOnce({
+      result: {
+        state: "ready",
+        connection: "incoming",
+        document: "ari:example/123",
+        loopback: false,
+        title: "Fix checkout",
+        description: "Checkout fails",
+        workdown,
+        updateSequenceNumber: 8,
+        sourceUrl: "https://green.example.com/browse/BUG-1",
+      },
+    });
   render(<ReceivedWorkdown />);
   expect(screen.getByLabelText("Loading received Workdown")).toBeTruthy();
   fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
   expect(await screen.findByText("Fix checkout")).toBeTruthy();
-  expect(invoke).toHaveBeenLastCalledWith("readReceivedBug", {
+  expect(invoke).toHaveBeenLastCalledWith("document.get", {
     connection: "incoming",
     document: "ari:example/123",
   });
@@ -82,4 +87,21 @@ it("opens a search reference, retries a transient read, and copies the exact ret
   fireEvent.click(screen.getByRole("button", { name: "Copy Workdown" }));
   expect(await screen.findByText("Workdown copied.")).toBeTruthy();
   expect(writeText).toHaveBeenCalledWith(workdown);
+});
+
+it.each([
+  [-32013, /No received Workdown/, false],
+  [-32001, /link is unavailable/, false],
+  [-32012, /Could not load received Workdown/, true],
+  [-32603, /Could not load received Workdown/, true],
+] as const)("presents document error %i safely", async (code, text, retry) => {
+  createHistory.mockResolvedValue({
+    location: { search: "?connection=incoming&document=ari%3Aexample%2F123" },
+    listen: () => () => {},
+  });
+  invoke.mockResolvedValueOnce({ error: { code, message: "Internal detail" } });
+  render(<ReceivedWorkdown />);
+  expect(await screen.findByText(text)).toBeTruthy();
+  expect(Boolean(screen.queryByRole("button", { name: "Retry" }))).toBe(retry);
+  expect(screen.queryByText("Internal detail")).toBeNull();
 });

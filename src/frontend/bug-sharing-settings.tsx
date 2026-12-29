@@ -7,27 +7,13 @@ import ForgeReconciler, {
   Text,
 } from "@forge/react";
 import { useEffect, useReducer } from "react";
-import type { Commands } from "../rpc/generated/contract";
-import { invoke } from "./bridge";
+import { callCommand } from "./bridge";
 import {
   bugSharingViewReducer,
   canSaveBugSharing,
   type BugSharingSettingsResult as Settings,
 } from "./bug-sharing-settings-state";
-import type { Result } from "./connection-workflow";
 
-type Saved = Commands["bugSharing.set"]["result"];
-
-async function callSettings<T>(
-  call: () => ReturnType<typeof invoke<Result<T>>>,
-): Promise<Result<T> | undefined> {
-  try {
-    const response = await call();
-    return response && "ok" in response ? response : undefined;
-  } catch {
-    return undefined;
-  }
-}
 const off = { value: "off", label: "Off" };
 const label = ({
   connectionId,
@@ -45,11 +31,9 @@ export function BugSharingSettings() {
   useEffect(() => {
     if (page.kind !== "loading") return;
     let mounted = true;
-    void callSettings(() => invoke<Result<Settings>>("bugSharing.get")).then(
-      (response) => {
-        if (mounted) dispatch({ type: "loaded", response });
-      },
-    );
+    void callCommand("bugSharing.get", {}).then((response) => {
+      if (mounted) dispatch({ type: "loaded", response });
+    });
     return () => {
       mounted = false;
     };
@@ -57,11 +41,9 @@ export function BugSharingSettings() {
 
   useEffect(() => {
     if (pendingConnector === undefined) return;
-    void callSettings(() =>
-      invoke<Result<Saved>>("bugSharing.set", {
-        connectionId: pendingConnector,
-      }),
-    ).then((response) => dispatch({ type: "saved", response }));
+    void callCommand("bugSharing.set", { connectionId: pendingConnector }).then(
+      (response) => dispatch({ type: "saved", response }),
+    );
   }, [pendingConnector]);
 
   if (page.kind === "loading")

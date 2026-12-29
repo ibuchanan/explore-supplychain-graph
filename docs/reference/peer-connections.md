@@ -18,6 +18,10 @@ records the trust design.
 **Workdown admin → Connectors → Peer Connections** shows one row per local
 Connection. **Send** rows are outgoing and **Receive** rows are incoming.
 
+If Jira temporarily cannot verify your account, Workdown admin asks you to
+try again later. If Jira refuses to verify you as the signed-in user, or you
+lack Site Admin permission, the request is refused.
+
 | Status                                                       | Meaning                                                                                                          | Next step                                                                                                            |
 | ------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
 | **Pending**, Receive                                         | Imported, not yet accepted.                                                                                      | Review the Source, then select **Accept**.                                                                           |

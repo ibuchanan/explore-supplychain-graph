@@ -35,15 +35,21 @@ values are in the
 
 ## Received Workdown viewer
 
-The Jira Received Workdown page's `readReceivedBug` resolver invokes the fixed
-`document.get` Command directly through the in-process dispatcher rather than
-calling its handler. This applies OpenRPC input and result validation and opens
-one standard audit session per dispatched read, without recording Workdown
-content. The resolver still binds the request to its trusted installation,
-verifies the Jira user against the Forge account, and rejects development
-loopback. It renders only Bugs, derives a safe source URL, and maps Command
-errors to viewer states without exposing diagnostics. It does not use or open
-the Development HTTP endpoint.
+The Jira Received Workdown page invokes `document.get` through the shared
+Forge resolver. The resolver adapter binds the request to its trusted
+installation, verifies the Jira user against the Forge account, validates
+Command input and output, and audits each dispatched read without recording
+Workdown content. The viewer path rejects development loopback, renders only
+Bugs, derives a safe source URL, and maps Command errors to viewer states
+without exposing diagnostics. It does not use or open the Development HTTP
+endpoint.
+
+The same resolver function serves Workdown admin and Bug sharing settings.
+Bug sharing takes its project ID from Forge project context, never the browser
+payload. The adapter returns `-32002` with `retry_later` when Jira cannot
+verify the caller due to an outage, and `-32001` when verification is refused.
+Connection overview and endpoint diagnostics are not Commands and are
+registered separately on the same Forge resolver.
 
 ## Bundled documentation
 

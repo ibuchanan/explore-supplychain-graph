@@ -1,19 +1,15 @@
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
-import { createReviewedDispatcher } from "@forge-ahead/rpc";
 import { beforeEach, expect, it, vi } from "vitest";
-import {
-  createReceivedWorkdownResolver,
-  handler,
-} from "../../src/exchange/received-workdown-resolver";
-import { type invokeCommand, options } from "../../src/rpc";
+import { handler } from "../../src/rpc/resolver";
 
 const boundary = await vi.hoisted(async () =>
   (await import("../support/forge-boundary")).createBoundary(),
 );
-vi.mock("@forge/api", async () => ({
-  ...(await import("../support/forge-boundary")).forgeApi(boundary),
-}));
+const getDocument = vi.hoisted(() => vi.fn());
+vi.mock("@forge/api", async () =>
+  (await import("../support/forge-boundary")).forgeApi(boundary),
+);
 vi.mock("@forge/kvs", async () =>
   (await import("../support/forge-boundary")).forgeKvs(boundary),
 );
@@ -23,8 +19,20 @@ vi.mock("@forge/events", async () =>
 vi.mock("@forge/teamwork-graph", async () =>
   (await import("../support/forge-boundary")).forgeTeamworkGraph(boundary),
 );
+vi.mock("../../src/rpc", async (original) => {
+  const rpc = await original<typeof import("../../src/rpc")>();
+  const get = rpc.options.handlers["document.get"];
+  if (!get) throw Error("Missing document read Command");
+  getDocument.mockImplementation(get);
+  return {
+    ...rpc,
+    options: {
+      ...rpc.options,
+      handlers: { ...rpc.options.handlers, "document.get": getDocument },
+    },
+  };
+});
 
-const invoke = vi.fn<typeof invokeCommand>();
 const cloudId = "00000000-0000-4000-8000-000000000002";
 const accountId = "blue-recipient";
 const installContext = `ari:cloud:jira::site/${cloudId}`;
@@ -50,23 +58,10 @@ const retained = {
 function read(
   localCloud = cloudId,
   payload: object = { connection, document },
-  dispatcher: typeof invokeCommand = invoke,
 ) {
-  return readAs(
-    createReceivedWorkdownResolver(dispatcher),
-    localCloud,
-    payload,
-  );
-}
-
-function readAs(
-  resolve: typeof handler,
-  localCloud: string,
-  payload: object = { connection, document },
-) {
-  return resolve(
+  return handler(
     {
-      call: { functionKey: "readReceivedBug", payload },
+      call: { functionKey: "document.get", payload },
       context: { cloudId: localCloud, accountId, installContext },
     },
     { installContext, principal: { accountId } },
@@ -74,79 +69,114 @@ function readAs(
 }
 
 beforeEach(() => {
-  vi.resetAllMocks();
+  vi.clearAllMocks();
   boundary.read.mockImplementation(async (path) => {
     if (path !== "/rest/api/3/myself")
       throw new Error("Unexpected Jira request");
     return Response.json({ accountId, active: true, accountType: "atlassian" });
   });
-});
-
-it("returns the exact retained Bug and sequence under the Blue reader context", async () => {
-  invoke.mockResolvedValue(ok(retained));
-  await expect(read()).resolves.toMatchObject({ state: "ready", ...retained });
-  expect(invoke).toHaveBeenCalledWith(
-    "document.get",
-    { connection, document },
-    expect.objectContaining({
-      installation: expect.objectContaining({ cloudId }),
-      principal: expect.objectContaining({ accountId }),
-    }),
-    expect.any(Object),
-    { callPath: "resolver" },
-  );
-  expect(boundary.read).toHaveBeenCalledTimes(1);
-});
-
-it("rejects a mismatched site, unrelated input, loopback, or unverified caller before dispatch", async () => {
-  await expect(read("other")).resolves.toEqual({ state: "unavailable" });
-  await expect(
-    read(cloudId, { connection, document, cloudId }),
-  ).resolves.toEqual({ state: "unavailable" });
-  await expect(
-    read(cloudId, { connection: "development-loopback", document }),
-  ).resolves.toEqual({ state: "unavailable" });
-  boundary.read.mockResolvedValueOnce(
-    Response.json({
-      accountId: "another-user",
-      active: true,
-      accountType: "atlassian",
-    }),
-  );
-  await expect(read()).resolves.toEqual({ state: "unavailable" });
-  expect(invoke).not.toHaveBeenCalled();
-});
-
-it.each([
-  [-32010, "unavailable", "connection-unavailable"],
-  [-32001, "unavailable", "forbidden"],
-  [-32013, "empty", "document-unavailable"],
-  [-32012, "retry", "storage-unavailable"],
-  [-32603, "retry", "internal-error"],
-])(
-  "maps Command error %s without disclosing any content",
-  async (code, state, kind) => {
-    invoke.mockResolvedValue(err({ kind, code, message: "private detail" }));
-    await expect(read()).resolves.toEqual({ state });
-  },
-);
-
-it("does not render a retained Epic in the Bug viewer", async () => {
-  invoke.mockResolvedValue(ok({ ...retained, workdown: epic }));
-  await expect(read()).resolves.toEqual({ state: "unavailable" });
-});
-
-it("audits unavailable connections through the manifest-bound handler", async () => {
   boundary.entity.mockImplementation((name: string) => {
     if (name === "peer-lifecycle") return { get: async () => undefined };
     if (name === "log-event") return { set: boundary.publish };
     throw Error("Unexpected state access");
   });
+});
 
-  await expect(readAs(handler, cloudId)).resolves.toEqual({
-    state: "unavailable",
+it.each([401, 403, "mismatch", 429, 503, "throw"] as const)(
+  "classifies current-user read %s before reading a received Bug",
+  async (outcome) => {
+    if (outcome === "throw")
+      boundary.read.mockRejectedValue(new Error("Jira unavailable"));
+    else if (outcome === "mismatch")
+      boundary.read.mockImplementation(async () =>
+        Response.json({
+          accountId: "another-user",
+          active: true,
+          accountType: "atlassian",
+        }),
+      );
+    else
+      boundary.read.mockImplementation(
+        async () => new Response(null, { status: outcome }),
+      );
+
+    const unavailable =
+      outcome === 429 || outcome === 503 || outcome === "throw";
+    await expect(read()).resolves.toEqual({
+      error: unavailable
+        ? {
+            code: -32002,
+            message: "Identity verification unavailable",
+            data: {
+              remediation: { action: "retry_later", message: "Retry later." },
+            },
+          }
+        : { code: -32001, message: "Not permitted" },
+    });
+    expect(getDocument).not.toHaveBeenCalled();
+  },
+);
+
+it("returns the exact retained Bug and sequence under the Blue reader context", async () => {
+  getDocument.mockResolvedValueOnce(ok(retained));
+  await expect(read()).resolves.toMatchObject({
+    result: { state: "ready", ...retained },
   });
-  expect(boundary.publish).toHaveBeenCalledTimes(2);
+  expect(getDocument).toHaveBeenCalledWith(
+    { connection, document },
+    expect.objectContaining({
+      installation: expect.objectContaining({ cloudId }),
+      principal: expect.objectContaining({ accountId }),
+    }),
+  );
+  expect(boundary.read).toHaveBeenCalledTimes(1);
+});
+
+it("rejects a mismatched site, unrelated input, or loopback before running the Command", async () => {
+  await expect(read("other")).resolves.toEqual({
+    error: { code: -32001, message: "Not permitted" },
+  });
+  await expect(
+    read(cloudId, { connection, document, cloudId }),
+  ).resolves.toEqual({
+    error: { code: -32602, message: "Invalid params" },
+  });
+  await expect(
+    read(cloudId, { connection: "development-loopback", document }),
+  ).resolves.toEqual({
+    error: { code: -32001, message: "Forbidden" },
+  });
+  expect(getDocument).not.toHaveBeenCalled();
+});
+
+it.each([
+  [-32010, "Connection unavailable", "connection-unavailable"],
+  [-32001, "Not permitted", "forbidden"],
+  [-32013, "Document unavailable", "document-unavailable"],
+  [-32012, "Storage unavailable", "storage-unavailable"],
+  [-32603, "Internal error", "internal-error"],
+])(
+  "returns public Command error %s without disclosing any content",
+  async (code, message, name) => {
+    getDocument.mockResolvedValueOnce(err({ name, detail: "private detail" }));
+    await expect(read()).resolves.toEqual({ error: { code, message } });
+  },
+);
+
+it("does not render a retained Epic in the Bug viewer", async () => {
+  getDocument.mockResolvedValueOnce(ok({ ...retained, workdown: epic }));
+  await expect(read()).resolves.toEqual({
+    error: { code: -32001, message: "Forbidden" },
+  });
+});
+
+it("audits unavailable connections through the manifest-bound handler", async () => {
+  await expect(read()).resolves.toEqual({
+    error: { code: -32010, message: "Connection unavailable" },
+  });
+  expect(
+    boundary.publish.mock.calls.filter(([key]) => key.startsWith("audit:")),
+  ).toHaveLength(2);
 });
 
 it("validates results and persists one content-free audit session per read", async () => {
@@ -155,32 +185,25 @@ it("validates results and persists one content-free audit session per read", asy
     ...retained,
     workdown: workdown.replace("No description provided.", body),
   };
-  const getDocument = vi
-    .fn()
+  getDocument
     .mockResolvedValueOnce(ok(bug))
     .mockResolvedValueOnce(ok({ ...bug, updateSequenceNumber: 0 }));
-  const dispatcher = createReviewedDispatcher({
-    ...options,
-    handlers: { ["document.get"]: getDocument },
-  });
-  boundary.entity.mockImplementation((name: string) => {
-    if (name !== "log-event") throw Error("Unexpected state access");
-    return { set: boundary.publish };
-  });
 
-  await expect(
-    read(cloudId, { connection, document }, dispatcher.invoke),
-  ).resolves.toMatchObject({
-    state: "ready",
-    sourceUrl: "https://source.example.com/browse/DEMO-42",
-    description: body,
+  await expect(read()).resolves.toMatchObject({
+    result: {
+      state: "ready",
+      sourceUrl: "https://source.example.com/browse/DEMO-42",
+      description: body,
+    },
   });
-  await expect(
-    read(cloudId, { connection, document }, dispatcher.invoke),
-  ).resolves.toEqual({ state: "retry" });
+  await expect(read()).resolves.toEqual({
+    error: { code: -32603, message: "Internal error" },
+  });
   expect(getDocument).toHaveBeenCalledTimes(2);
 
-  const records = boundary.publish.mock.calls.map(([, record]) => record.event);
+  const records = boundary.publish.mock.calls
+    .filter(([key]) => key.startsWith("audit:"))
+    .map(([, record]) => record.event);
   expect(records).toHaveLength(4);
   const [firstAttempt, firstOutcome, secondAttempt, secondOutcome] = records;
   for (const [attempt, outcome] of [
@@ -208,6 +231,6 @@ it("validates results and persists one content-free audit session per read", asy
     secondAttempt.data.correlationId,
   );
   expect(firstOutcome.data.reason).toBe("succeeded");
-  expect(secondOutcome.data.reason).not.toBe("succeeded");
+  expect(secondOutcome.data.reason).toBe("failed");
   expect(JSON.stringify(records)).not.toContain(body);
 });

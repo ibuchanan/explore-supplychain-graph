@@ -28,6 +28,7 @@ export type PeerCall = <M extends keyof PeerCommands>(
 
 const errors: Record<number, string> = {
   [-32001]: "You need current Jira Site Admin permission.",
+  [-32002]: "Could not complete the Connection request. Try again later.",
   [-32602]: "Check the supplied details and try again.",
   [-32016]: "This invitation was rejected. Check the bundle and its expiry.",
   [-32017]: "This invitation was already recorded. Check the Connections list.",

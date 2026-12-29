@@ -20,7 +20,7 @@ import {
 } from "@forge/react";
 import { useEffect, useReducer, useRef, useState } from "react";
 import type { Commands } from "../rpc/generated/contract";
-import { invoke } from "./bridge";
+import { callCommand } from "./bridge";
 import {
   initialLogView,
   type LogEvent,
@@ -120,12 +120,66 @@ function prettyJson(value: unknown) {
   return JSON.stringify(value, null, 2);
 }
 
+function logError(code: number): LogViewerError {
+  if (code === -32001) return "forbidden";
+  if (code === -32602) return "invalid-params";
+  if (code === -32002) return "retry-later";
+  return "logs-unavailable";
+}
+
+function logResponse(
+  reply: Awaited<ReturnType<typeof callCommand<"logs.list">>>,
+): LogViewerResponse {
+  return reply.ok
+    ? { ok: true, page: reply.result }
+    : { ok: false, error: logError(reply.code) };
+}
+
+const retryableLogErrors = new Set(["logs-unavailable", "retry-later"]);
+
 function errorText(error: LogViewerError) {
+  if (error === "retry-later")
+    return "Could not load stored logs. Try again later.";
   if (error === "forbidden")
     return "Jira global ADMINISTER permission is required to view stored logs.";
   if (error === "invalid-params")
     return "The log query could not be used. Restart search to try a fresh one-hour window.";
   return "Stored logs are unavailable right now. Retry the request.";
+}
+
+function LogEventDetails({
+  event,
+  close,
+}: {
+  event: LogEvent | undefined;
+  close: () => void;
+}) {
+  return (
+    <ModalTransition>
+      {event ? (
+        <Modal onClose={close} width="large">
+          <ModalHeader>
+            <ModalTitle>Log event details</ModalTitle>
+          </ModalHeader>
+          <ModalBody>
+            <Text>Occurred (UTC): {event.time}</Text>
+            {event.source === "urn:workdown:audit" ? (
+              <Text>Target: {auditTarget(event)}</Text>
+            ) : null}
+            <CodeBlock
+              text={prettyJson(event)}
+              language="json"
+              showLineNumbers
+              shouldWrapLongLines
+            />
+          </ModalBody>
+          <ModalFooter>
+            <Button onClick={close}>Close</Button>
+          </ModalFooter>
+        </Modal>
+      ) : null}
+    </ModalTransition>
+  );
 }
 
 export function LogViewer() {
@@ -154,12 +208,10 @@ export function LogViewer() {
   useEffect(() => {
     if (inFlight === undefined || fetched.current === inFlight) return;
     fetched.current = inFlight;
-    const respond = (response: LogViewerResponse) =>
+    void callCommand("logs.list", params(query)).then((reply) => {
+      const response = logResponse(reply);
       dispatch({ type: "response", request: inFlight, response });
-    void invoke<LogViewerResponse>("logs.list", params(query)).then(
-      (value) => respond("body" in value ? value.body : value),
-      () => respond({ ok: false, error: "logs-unavailable" }),
-    );
+    });
   }, [inFlight, query]);
 
   const selectedEvent = events.find(({ id }) => id === selectedId);
@@ -256,35 +308,15 @@ export function LogViewer() {
       {error === "invalid-params" ? (
         <Button onClick={() => restart()}>Restart search</Button>
       ) : null}
-      {error === "logs-unavailable" ? (
+      {error && retryableLogErrors.has(error) ? (
         <Button onClick={() => dispatch({ type: "retry", request: request() })}>
           Retry
         </Button>
       ) : null}
-      <ModalTransition>
-        {selectedEvent ? (
-          <Modal onClose={() => setSelectedId(undefined)} width="large">
-            <ModalHeader>
-              <ModalTitle>Log event details</ModalTitle>
-            </ModalHeader>
-            <ModalBody>
-              <Text>Occurred (UTC): {selectedEvent.time}</Text>
-              {selectedEvent.source === "urn:workdown:audit" ? (
-                <Text>Target: {auditTarget(selectedEvent)}</Text>
-              ) : null}
-              <CodeBlock
-                text={prettyJson(selectedEvent)}
-                language="json"
-                showLineNumbers
-                shouldWrapLongLines
-              />
-            </ModalBody>
-            <ModalFooter>
-              <Button onClick={() => setSelectedId(undefined)}>Close</Button>
-            </ModalFooter>
-          </Modal>
-        ) : null}
-      </ModalTransition>
+      <LogEventDetails
+        event={selectedEvent}
+        close={() => setSelectedId(undefined)}
+      />
     </Stack>
   );
 }

@@ -12,8 +12,9 @@ import {
   sourceCloud,
 } from "./peer-harness";
 
+const { handler } = await import("../../src/rpc/resolver");
+
 it("stores a wizard trace and reads it back through the Site Admin resolver", async () => {
-  const { handler } = await import("../../src/logging/log-resolver");
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-12-15T00:00:00.000Z"));
   jiraAdmin();
@@ -31,13 +32,18 @@ it("stores a wizard trace and reads it back through the Site Admin resolver", as
         principal: { accountId: context.accountId },
       },
     );
-  const { ok, result } = (await invoke("connections.invite", {
+  const invitation = await invoke("connections.invite", {
     destination,
-  })) as {
-    ok: boolean;
+  });
+  expect(invitation).toEqual({
+    result: expect.objectContaining({
+      connectionId: expect.any(String),
+      bootstrapSecret: expect.any(String),
+    }),
+  });
+  const { result } = invitation as {
     result: { connectionId: string; bootstrapSecret: string };
   };
-  expect(ok).toBe(true);
   const records = operational();
   expect(records).toHaveLength(1);
   expect(records[0]).toMatchObject({ correlationId: result.connectionId });
@@ -59,8 +65,7 @@ it("stores a wizard trace and reads it back through the Site Admin resolver", as
   vi.setSystemTime(new Date("2026-12-15T00:00:01.000Z"));
   const params = { kind: "operational", correlationId: result.connectionId };
   expect(await invoke("logs.list", params)).toMatchObject({
-    ok: true,
-    page: {
+    result: {
       events: [
         {
           data: {
@@ -76,8 +81,7 @@ it("stores a wizard trace and reads it back through the Site Admin resolver", as
   });
   jiraAdmin(false);
   expect(await invoke("logs.list", params)).toEqual({
-    ok: false,
-    error: "forbidden",
+    error: { code: -32001, message: "Not permitted" },
   });
 });
 
@@ -313,7 +317,6 @@ it.each([
     jiraAdmin();
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
     try {
-      const { handler } = await import("../../src/logging/log-resolver");
       expect(
         await handler(
           {
@@ -328,7 +331,9 @@ it.each([
             principal: { accountId: "admin" },
           },
         ),
-      ).toEqual({ ok: false, code: -32015 });
+      ).toEqual({
+        error: { code: -32015, message: "Connection binding unavailable" },
+      });
       const records = operational();
       expect(records).toHaveLength(1);
       const warnings = warn.mock.calls.map(([line]) =>

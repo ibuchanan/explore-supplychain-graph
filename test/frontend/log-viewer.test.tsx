@@ -212,8 +212,8 @@ const operationalEvent = {
 
 type LogPage = Commands["logs.list"]["result"];
 
-function logPage(page: Omit<LogPage, "order">): { ok: true; page: LogPage } {
-  return { ok: true, page: { ...page, order: "newest-first" } };
+function logPage(page: Omit<LogPage, "order">): { result: LogPage } {
+  return { result: { ...page, order: "newest-first" } };
 }
 
 const publicationSummary =
@@ -620,8 +620,7 @@ describe("LogViewer", () => {
 
   it("renders a legacy completion record if the bridge supplies one", async () => {
     invoke.mockResolvedValue({
-      ok: true,
-      page: {
+      result: {
         kind: "operational",
         order: "newest-first",
         events: [
@@ -693,7 +692,9 @@ describe("LogViewer", () => {
           nextCursor: "cursor-1",
         }),
       )
-      .mockResolvedValueOnce({ ok: false, error: "invalid-params" })
+      .mockResolvedValueOnce({
+        error: { code: -32602, message: "Invalid params" },
+      })
       .mockResolvedValueOnce(logPage({ kind: "operational", events: [] }));
     const { LogViewer } = await import("../../src/frontend/log-viewer");
 
@@ -745,6 +746,16 @@ describe("LogViewer", () => {
     );
   });
 
+  it("suggests trying later when the Command asks for a retry", async () => {
+    invoke.mockResolvedValueOnce({
+      body: { error: { code: -32002, message: "Internal detail" } },
+    });
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
+    render(<LogViewer />);
+    expect(await screen.findByText(/try again later/i)).toBeTruthy();
+    expect(screen.queryByText("Internal detail")).toBeNull();
+  });
+
   it("keeps rows on continuation unavailability but clears them on forbidden", async () => {
     invoke
       .mockResolvedValueOnce(
@@ -754,8 +765,10 @@ describe("LogViewer", () => {
           nextCursor: "cursor-1",
         }),
       )
-      .mockResolvedValueOnce({ ok: false, error: "logs-unavailable" })
-      .mockResolvedValueOnce({ ok: false, error: "forbidden" });
+      .mockResolvedValueOnce({
+        error: { code: -32014, message: "Logs unavailable" },
+      })
+      .mockResolvedValueOnce({ error: { code: -32001, message: "Forbidden" } });
     const { LogViewer } = await import("../../src/frontend/log-viewer");
 
     render(<LogViewer />);

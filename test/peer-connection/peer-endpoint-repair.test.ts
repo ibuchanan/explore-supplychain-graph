@@ -18,7 +18,7 @@ const old =
 const fresh = `${endpoint}-fresh-routing-token`;
 
 async function run(target = installationId) {
-  const { handler } = await import("../../src/logging/log-resolver");
+  const { handler } = await import("../../src/rpc/resolver");
   const installContext = `ari:cloud:jira::site/${sourceCloud}`;
   return handler(
     {

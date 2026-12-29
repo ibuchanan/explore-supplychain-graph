@@ -168,21 +168,21 @@ modules:
       resource: received-workdown
       render: native
       resolver:
-        function: received-bug-resolver
+        function: workdown-resolver
   jira:adminPage:
     - key: workdown-logs
       title: Workdown admin
       resource: log-viewer
       render: native
       resolver:
-        function: log-resolver
+        function: workdown-resolver
   jira:projectSettingsPage:
     - key: workdown-bug-sharing
       title: Workdown Bug sharing
       resource: bug-sharing-settings
       render: native
       resolver:
-        function: bug-sharing-resolver
+        function: workdown-resolver
   graph:connector:
     - key: workdown-documents
       name: Workdown
@@ -251,12 +251,8 @@ modules:
       handler: scout/connections-action.listConnections
     - key: read-operational-logs
       handler: scout/logs-action.listOperationalLogs
-    - key: log-resolver
-      handler: logging/log-resolver.handler
-    - key: bug-sharing-resolver
-      handler: exchange/bug-sharing-resolver.handler
-    - key: received-bug-resolver
-      handler: exchange/received-workdown-resolver.handler
+    - key: workdown-resolver
+      handler: rpc/resolver.handler
     - key: retry
       handler: retry-trigger.onRetry
     - key: jira-change

@@ -153,7 +153,9 @@ function StatusError({ code, reload }: { code: number; reload: () => void }) {
   return (
     <>
       <ErrorMessage>
-        Could not confirm webhook settings. Reload status before trying again.
+        {code === -32002
+          ? "Could not confirm webhook settings. Try again later."
+          : "Could not confirm webhook settings. Reload status before trying again."}
       </ErrorMessage>
       <Button onClick={reload}>Reload webhook status</Button>
     </>

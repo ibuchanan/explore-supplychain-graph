@@ -9,21 +9,30 @@ import ForgeReconciler, {
   Text,
 } from "@forge/react";
 import React, { useEffect, useState } from "react";
-import type { Commands } from "../rpc/generated/contract";
-import { invoke, view } from "./bridge";
-
-type Ready = Commands["document.get"]["result"] & {
-  state: "ready";
-  title: string;
-  description: string;
-  sourceUrl?: string;
-  key?: string;
-  status?: string;
-  priority?: string;
-  updatedAt?: string;
-};
+import { callCommand, type ReceivedBug as Ready, view } from "./bridge";
 type ViewerState =
   Ready | { state: "loading" | "empty" | "unavailable" | "retry" };
+
+async function loadReceivedBug(
+  connection: string,
+  document: string,
+): Promise<ViewerState> {
+  const response = await callCommand("document.get", { connection, document });
+  if (response.ok)
+    return response.result?.state === "ready"
+      ? response.result
+      : { state: "retry" };
+  switch (response.code) {
+    case -32013:
+      return { state: "empty" };
+    case -32002:
+    case -32012:
+    case -32603:
+      return { state: "retry" };
+    default:
+      return { state: "unavailable" };
+  }
+}
 
 function Snapshot({ snapshot }: { snapshot: Ready }) {
   const [details, setDetails] = useState(false);
@@ -85,6 +94,20 @@ function Snapshot({ snapshot }: { snapshot: Ready }) {
   );
 }
 
+async function loadFromSearch(search?: string): Promise<ViewerState> {
+  const params = new URLSearchParams(search);
+  const [connection, ...extraConnections] = params.getAll("connection");
+  const [document, ...extraDocuments] = params.getAll("document");
+  if (
+    connection === undefined ||
+    document === undefined ||
+    extraConnections.length ||
+    extraDocuments.length
+  )
+    return { state: "unavailable" };
+  return loadReceivedBug(connection, document);
+}
+
 export function ReceivedWorkdown() {
   const [snapshot, setSnapshot] = useState<ViewerState>({ state: "loading" });
   const [attempt, setAttempt] = useState(0);
@@ -97,19 +120,8 @@ export function ReceivedWorkdown() {
       const generation = ++request;
       setSnapshot({ state: "loading" });
       try {
-        const params = new URLSearchParams(search);
-        const connection = params.getAll("connection");
-        const document = params.getAll("document");
-        const result =
-          connection.length === 1 && document.length === 1
-            ? await invoke<ViewerState>("readReceivedBug", {
-                connection: connection[0],
-                document: document[0],
-              })
-            : { state: "unavailable" as const };
-        if (mounted && generation === request) {
-          setSnapshot("state" in result ? result : { state: "retry" });
-        }
+        const snapshot = await loadFromSearch(search);
+        if (mounted && generation === request) setSnapshot(snapshot);
       } catch {
         if (mounted && generation === request) setSnapshot({ state: "retry" });
       }

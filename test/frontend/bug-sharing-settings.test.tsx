@@ -75,7 +75,6 @@ const connectionId = "00000000-0000-4000-8000-000000000002";
 const destinationCloudId = "00000000-0000-4000-8000-000000000003";
 const projectId = "10001";
 const loaded = {
-  ok: true,
   result: {
     projectId,
     connectionId: null,
@@ -102,7 +101,9 @@ it("retries a failed load and keeps the selected Connector after a failed save",
 });
 
 it("shows no Connector choices when access is denied", async () => {
-  invoke.mockResolvedValueOnce({ ok: false, code: -32001 });
+  invoke.mockResolvedValueOnce({
+    error: { code: -32001, message: "Forbidden" },
+  });
   render(<BugSharingSettings />);
   expect(await screen.findByText(/Only a Jira Project Admin/)).toBeTruthy();
   expect(screen.queryByLabelText("Connector")).toBeNull();
@@ -111,11 +112,9 @@ it("shows no Connector choices when access is denied", async () => {
 it("lets the admin turn off an unavailable saved Connector", async () => {
   invoke
     .mockResolvedValueOnce({
-      ok: true,
       result: { projectId, connectionId, connections: [] },
     })
     .mockResolvedValueOnce({
-      ok: true,
       result: { projectId, connectionId: null },
     });
   render(<BugSharingSettings />);
@@ -160,7 +159,7 @@ it("selects a Connector without writing until Save, then says the settings were 
   expect(select.disabled).toBe(true);
   fireEvent.click(button);
   expect(invoke).toHaveBeenCalledTimes(2);
-  resolveSave({ ok: true, result: { projectId, connectionId } });
+  resolveSave({ result: { projectId, connectionId } });
   await waitFor(() =>
     expect(invoke).toHaveBeenLastCalledWith("bugSharing.set", { connectionId }),
   );

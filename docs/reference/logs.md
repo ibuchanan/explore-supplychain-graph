@@ -6,6 +6,10 @@
 need Jira Site Admin (global **Administer Jira**) permission. SCG Scout's
 **Read Operational logs** reads the Operational tab only.
 
+If Jira temporarily cannot verify your account, the admin viewer asks you to
+try again later. This does not mean access was denied. A caller Jira cannot
+verify as the signed-in user, or who lacks Site Admin permission, is refused.
+
 | Tab             | Contents                                                                                                                                              | Query window              |
 | --------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------- |
 | **Audit**       | Command authentication, authorization, attempts, and outcomes; Peer Connection creation; the resource each Command acted on. Can include account IDs. | [90 days](limits.md#logs) |

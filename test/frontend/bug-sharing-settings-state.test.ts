@@ -35,7 +35,10 @@ it("distinguishes a denied load from a load that can be retried", () => {
   expect(denied).toEqual({ kind: "denied" });
   expect(reduce(denied, { type: "retry" })).toBe(denied);
 
-  const error = reduce(loading, { type: "loaded", response: undefined });
+  const error = reduce(loading, {
+    type: "loaded",
+    response: { ok: false, code: -32603 },
+  });
   expect(error).toEqual({ kind: "error" });
   expect(reduce(error, { type: "retry" })).toEqual(loading);
 });

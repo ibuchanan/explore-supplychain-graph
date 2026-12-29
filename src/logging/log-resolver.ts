@@ -1,13 +1,11 @@
 import { randomUUID } from "node:crypto";
 import { getAppContext, webTrigger } from "@forge/api";
 import Resolver from "@forge/resolver";
-import { withLogContext } from "@forge-ahead/logging";
 import {
   authenticateAdmin,
   type Installation,
   installation,
 } from "../adapters/jira/jira";
-import { withJiraBudget } from "../adapters/jira/jira-budget";
 import { userJiraReader } from "../adapters/jira/jira-user-reader";
 import { commandErrors } from "../errors/command-errors";
 import { listConnectionsForVerifiedAdmin } from "../peer-connection/connection-commands";
@@ -16,19 +14,6 @@ import {
   peerEndpointIssue,
 } from "../peer-connection/peer-endpoint";
 import { repairPeerEndpoint } from "../peer-connection/peer-endpoint-repair";
-import { invokeCommand } from "../rpc";
-import type { Commands } from "../rpc/generated/contract";
-import { resolverAudit } from "./audit";
-import { withOperationalLogs } from "./logging";
-
-const peerCommands = [
-  "connections.list",
-  "connections.invite",
-  "connections.import",
-  "connections.accept",
-  "connections.revoke",
-] as const;
-
 type DiagnosticMode = "inspection" | "repair";
 type DiagnosticStage =
   | "resolver-context"
@@ -121,154 +106,92 @@ async function connectionOverview(site: Installation) {
   };
 }
 
-function defineConnectionResolvers(
-  resolver: Resolver,
-  invoke: typeof invokeCommand,
-) {
-  for (const method of [
-    ...peerCommands,
-    "webhooks.get",
-    "webhooks.set",
-    "connections.overview",
-    "diagnostics.peerEndpoint.inspect",
-    "diagnostics.peerEndpoint.repair",
+function nativeContext(context: Record<string, unknown>) {
+  const installContext = context["installContext"];
+  if (typeof installContext !== "string") return undefined;
+  const site = installation({ installContext });
+  const accountId = context["accountId"];
+  if (
+    !site ||
+    site.cloudId !== context["cloudId"] ||
+    typeof accountId !== "string" ||
+    !accountId.trim()
+  )
+    return undefined;
+  return { site, accountId };
+}
+
+async function verifyAdmin(site: Installation, accountId: string) {
+  const verified = await authenticateAdmin(userJiraReader(), site);
+  if (verified.kind === "unavailable") return "unavailable";
+  if (
+    verified.kind !== "authenticated" ||
+    verified.principal.accountId !== accountId
+  )
+    return "denied";
+  return "verified";
+}
+
+export function defineDiagnostics(resolver: Resolver) {
+  resolver.define("connections.overview", async ({ context }) => {
+    const caller = nativeContext(context);
+    if (!caller) return { ok: false, code: -32001 };
+    const result = await verifyAdmin(caller.site, caller.accountId).catch(
+      () => "unavailable" as const,
+    );
+    if (result === "unavailable") return { ok: false, code: -32002 };
+    if (result === "denied") return { ok: false, code: -32001 };
+    try {
+      return await connectionOverview(caller.site);
+    } catch {
+      return { ok: false, code: -32603 };
+    }
+  });
+  for (const [method, mode] of [
+    ["diagnostics.peerEndpoint.inspect", "inspection"],
+    ["diagnostics.peerEndpoint.repair", "repair"],
   ] as const) {
     resolver.define(method, async ({ payload, context }) => {
       const requestId = randomUUID();
-      const mode: DiagnosticMode | undefined =
-        method === "diagnostics.peerEndpoint.repair"
-          ? "repair"
-          : method === "diagnostics.peerEndpoint.inspect"
-            ? "inspection"
-            : undefined;
-      return withOperationalLogs(() =>
-        withLogContext({ operation: "connection-resolver", requestId }, () =>
-          withJiraBudget(async () => {
-            let logInspection: DiagnosticLog | undefined;
-            let inspectionStage: DiagnosticStage = "resolver-context";
-            try {
-              const runtime = mode ? getAppContext() : undefined;
-              if (runtime) {
-                if (runtime.environmentType !== "DEVELOPMENT")
-                  return { ok: false, code: -32001 };
-                logInspection = (fields) =>
-                  console.info(
-                    JSON.stringify({
-                      event: `workdown.connection.peer-endpoint-${mode}`,
-                      requestId,
-                      ...fields,
-                      stage: inspectionStage,
-                    }),
-                  );
-                logInspection({ outcome: "started" });
-              }
-              const site = installation({
-                installContext: context["installContext"],
-              });
-              const accountId: unknown = context["accountId"];
-              if (
-                !site ||
-                site.cloudId !== context["cloudId"] ||
-                typeof accountId !== "string" ||
-                !accountId.trim()
-              ) {
-                logInspection?.({ outcome: "denied" });
-                return { ok: false, code: -32001 };
-              }
-              inspectionStage = "jira-admin-check";
-              const verified = await authenticateAdmin(userJiraReader(), site);
-              if (
-                verified.kind !== "authenticated" ||
-                verified.principal.accountId !== accountId
-              ) {
-                logInspection?.({ outcome: "denied" });
-                return { ok: false, code: -32001 };
-              }
-              if (method === "connections.overview")
-                return await connectionOverview(site);
-              if (mode && runtime && logInspection) {
-                return await runEndpointDiagnostic(
-                  mode,
-                  runtime,
-                  site.cloudId,
-                  payload,
-                  (stage) => {
-                    inspectionStage = stage;
-                  },
-                  logInspection,
-                );
-              }
-              const { principal, reader } = verified;
-              const result = await invoke(
-                method,
-                payload,
-                { installation: site, principal },
-                resolverAudit(site, principal),
-                { reader, callPath: "resolver" },
-              );
-              return result.isOk()
-                ? { ok: true, result: result.value }
-                : { ok: false, code: result.error.code };
-            } catch {
-              logInspection?.({ outcome: "failed" });
-              return { ok: false, code: -32603 };
-            }
+      let stage: DiagnosticStage = "resolver-context";
+      const log: DiagnosticLog = (fields) =>
+        console.info(
+          JSON.stringify({
+            event: `workdown.connection.peer-endpoint-${mode}`,
+            requestId,
+            ...fields,
+            stage,
           }),
-        ),
-      );
+        );
+      try {
+        const runtime = getAppContext();
+        if (runtime.environmentType !== "DEVELOPMENT")
+          return { ok: false, code: -32001 };
+        log({ outcome: "started" });
+        const caller = nativeContext(context);
+        if (!caller) {
+          log({ outcome: "denied" });
+          return { ok: false, code: -32001 };
+        }
+        stage = "jira-admin-check";
+        if ((await verifyAdmin(caller.site, caller.accountId)) !== "verified") {
+          log({ outcome: "denied" });
+          return { ok: false, code: -32001 };
+        }
+        return await runEndpointDiagnostic(
+          mode,
+          runtime,
+          caller.site.cloudId,
+          payload,
+          (next) => {
+            stage = next;
+          },
+          log,
+        );
+      } catch {
+        log({ outcome: "failed" });
+        return { ok: false, code: -32603 };
+      }
     });
   }
 }
-
-function logError(code: number) {
-  if (code === -32001) return "forbidden";
-  if (code === -32602) return "invalid-params";
-  return "logs-unavailable";
-}
-
-export function createLogResolver(invoke: typeof invokeCommand) {
-  const resolver = new Resolver();
-  defineConnectionResolvers(resolver, invoke);
-  resolver.define<Commands["logs.list"]["params"]>(
-    "logs.list",
-    async ({ payload, context }) =>
-      withJiraBudget(async () => {
-        try {
-          const site = installation({
-            installContext: context["installContext"],
-          });
-          const accountId: unknown = context["accountId"];
-          if (
-            !site ||
-            site.cloudId !== context["cloudId"] ||
-            typeof accountId !== "string" ||
-            !accountId.trim()
-          )
-            return { ok: false, error: "forbidden" };
-          const verified = await authenticateAdmin(userJiraReader(), site);
-          if (verified.kind === "unavailable")
-            return { ok: false, error: "logs-unavailable" };
-          if (
-            verified.kind !== "authenticated" ||
-            verified.principal.accountId !== accountId
-          )
-            return { ok: false, error: "forbidden" };
-          const { principal, reader } = verified;
-          const result = await invoke(
-            "logs.list",
-            payload,
-            { installation: site, principal },
-            resolverAudit(site, principal),
-            { reader, callPath: "resolver" },
-          );
-          if (result.isOk()) return { ok: true, page: result.value };
-          return { ok: false, error: logError(result.error.code) };
-        } catch {
-          return { ok: false, error: "logs-unavailable" };
-        }
-      }),
-  );
-  return resolver.getDefinitions();
-}
-
-export const handler = createLogResolver(invokeCommand);

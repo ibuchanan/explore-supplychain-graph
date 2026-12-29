@@ -182,9 +182,9 @@ vi.mock("../../../src/adapters/twg/graph", () => ({
 
 import type { AsyncEvent } from "@forge/events";
 import { onJiraChange } from "../../../src/adapters/jira/jira-trigger";
-import { handler as logsHandler } from "../../../src/logging/log-resolver";
 import { onRetry } from "../../../src/retry-trigger";
 import { outputValidators } from "../../../src/rpc/generated/validators.js";
+import { handler } from "../../../src/rpc/resolver";
 import {
   cloudId,
   failure,
@@ -382,7 +382,7 @@ it("delivers an Exchange retry from the RPC queue to the Forge consumer", async 
   expect(state.ingestions).toBe(2);
   expect(state.enqueue).toHaveBeenCalledOnce();
   vi.advanceTimersByTime(1);
-  const { page } = await operationalLogs();
+  const { result: page } = await operationalLogs();
   const queuedLog = page.events
     .map(({ data }) => data)
     .find(
@@ -399,7 +399,7 @@ it("delivers an Exchange retry from the RPC queue to the Forge consumer", async 
   if (!queuedLog || !("correlationId" in queuedLog))
     throw Error("Missing handoff");
   const trace = await operationalLogs(queuedLog.correlationId);
-  const completed = trace.page.events
+  const completed = trace.result.events
     .map(({ data }) => data)
     .find(
       (data) =>
@@ -444,7 +444,7 @@ it.each(["authorization", "exhausted"] as const)(
     vi.advanceTimersByTime(1);
     const handoffId = queued.body["handoffId"];
     if (typeof handoffId !== "string") throw Error("Missing handoff ID");
-    const { page } = await operationalLogs(handoffId);
+    const { result: page } = await operationalLogs(handoffId);
     expect(page.events.map(({ data }) => data)).toContainEqual(
       expect.objectContaining(
         stop === "authorization"
@@ -469,7 +469,7 @@ it("reads back remote acknowledgement without a confirmed publication write", as
   state.rejectPublicationWrite = true;
   await rpc("exchange.start");
   vi.advanceTimersByTime(1);
-  const { page } = await operationalLogs();
+  const { result: page } = await operationalLogs();
   const details = page.events.map(({ data }) => data);
   expect(details).toEqual(
     expect.arrayContaining([
@@ -531,7 +531,7 @@ function queuedRefresh(): AsyncEvent {
 }
 
 async function operationalLogs(correlationId?: string) {
-  const response = await logsHandler(
+  const response = await handler(
     {
       call: {
         functionKey: "logs.list",
@@ -544,16 +544,16 @@ async function operationalLogs(correlationId?: string) {
     },
     { ...context, principal: { accountId: "admin" } },
   );
-  const page = (response as { page?: unknown }).page;
-  if (!outputValidators["logs.list"](page))
+  const result = (response as { result?: unknown }).result;
+  if (!outputValidators["logs.list"](result))
     throw Error(
       `Expected an Operational log page: ${JSON.stringify(response)}`,
     );
-  return { ...(response as object), page };
+  return { result };
 }
 
 function enqueueCorrelation(logs: Awaited<ReturnType<typeof operationalLogs>>) {
-  const data = logs.page.events.find(
+  const data = logs.result.events.find(
     ({ data }) =>
       "event" in data &&
       data.event === "workdown.jira-refresh" &&
@@ -575,7 +575,7 @@ it("distinguishes a durable retry decision from a rejected enqueue", async () =>
   );
 
   vi.advanceTimersByTime(1);
-  const { page } = await operationalLogs();
+  const { result: page } = await operationalLogs();
   const details = page.events.map(({ data }) => data);
   expect(details).toEqual(
     expect.arrayContaining([
@@ -604,8 +604,7 @@ it("lets a Site Admin follow an acknowledged refresh enqueue to its completion",
   vi.advanceTimersByTime(1);
   const enqueued = await operationalLogs();
   expect(enqueued).toMatchObject({
-    ok: true,
-    page: {
+    result: {
       events: expect.arrayContaining([
         expect.objectContaining({
           data: expect.objectContaining({
@@ -623,8 +622,7 @@ it("lets a Site Admin follow an acknowledged refresh enqueue to its completion",
   vi.advanceTimersByTime(1);
   const trace = await operationalLogs(correlationId);
   expect(trace).toMatchObject({
-    ok: true,
-    page: {
+    result: {
       events: [
         {
           data: {
@@ -653,8 +651,7 @@ it("reports an unconfirmed enqueue without exposing the queue error", async () =
   vi.advanceTimersByTime(1);
   const trace = await operationalLogs();
   expect(trace).toMatchObject({
-    ok: true,
-    page: {
+    result: {
       events: expect.arrayContaining([
         expect.objectContaining({
           data: expect.objectContaining({
@@ -693,8 +690,7 @@ it("ties a retry request and an exhausted refresh to the same enqueue", async ()
   expect(await attempt(2)).toBeUndefined();
   vi.advanceTimersByTime(1);
   expect(await operationalLogs(correlationId)).toMatchObject({
-    ok: true,
-    page: {
+    result: {
       events: [
         { data: { outcome: "failed", reason: "exhausted", attempt: 3 } },
         { data: { outcome: "retry-requested", attempt: 1 } },
@@ -714,8 +710,7 @@ it("shows that queued recovery skipped a registration that was removed", async (
   await onRetry(queuedRefresh(), context);
   vi.advanceTimersByTime(1);
   expect(await operationalLogs(correlationId)).toMatchObject({
-    ok: true,
-    page: {
+    result: {
       events: [
         { data: { outcome: "skipped", reason: "no-registration", attempt: 1 } },
         { data: { outcome: "queued" } },
@@ -753,8 +748,7 @@ it("traces Subject lookup recovery when the job has no specific registration", a
   vi.advanceTimersByTime(1);
   expect(state.enqueue).toHaveBeenCalledOnce();
   expect(await operationalLogs(correlationId)).toMatchObject({
-    ok: true,
-    page: {
+    result: {
       events: [
         { data: { outcome: "completed", attempt: 2 } },
         { data: { outcome: "retry-requested", attempt: 1 } },
@@ -782,9 +776,8 @@ it("runs a refresh job without tracing its untrusted correlation ID", async () =
   expect(state.ingestions).toBe(1);
   vi.advanceTimersByTime(1);
   const logs = await operationalLogs();
-  expect(logs).toMatchObject({ ok: true });
   expect(
-    logs.page.events.map(({ data }) =>
+    logs.result.events.map(({ data }) =>
       "event" in data ? data.event : undefined,
     ),
   ).not.toContain("workdown.jira-refresh");
@@ -799,8 +792,7 @@ it("recovers queued work when Operational storage is unavailable", async () => {
   expect(state.ingestions).toBe(1);
   vi.advanceTimersByTime(1);
   expect(await operationalLogs()).toMatchObject({
-    ok: true,
-    page: { events: [] },
+    result: { events: [] },
   });
 });
 
@@ -868,7 +860,7 @@ it.each(["change", "retry"] as const)(
     else expect(result).toBeUndefined();
     vi.advanceTimersByTime(1);
     state.lookupElapsed = 0;
-    const { page } = await operationalLogs();
+    const { result: page } = await operationalLogs();
     const stage = event ? "jira-refresh" : "jira-change";
     const outcome = event ? "retry-requested" : "queued";
     const details = page.events.map(({ data }) => data);
@@ -903,7 +895,7 @@ it.each(["change", "retry"] as const)(
     ).toBeUndefined();
     expect(state.enqueue).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    const { page } = await operationalLogs();
+    const { result: page } = await operationalLogs();
     const details = page.events.map(({ data }) => data);
     const stage = event ? "jira-refresh" : "jira-change";
     expect(
@@ -944,7 +936,7 @@ it.each(["change", "retry"] as const)(
     state.rejectSourceWrite = false;
     expect(state.enqueue).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1);
-    const { page } = await operationalLogs();
+    const { result: page } = await operationalLogs();
     const details = page.events.map(({ data }) => data);
     const stage = event ? "jira-refresh" : "jira-change";
     expect(
@@ -972,7 +964,7 @@ it("skips invalid queued refresh work without tracing it as a registration miss"
   ).toBeUndefined();
   expect(state.enqueue).not.toHaveBeenCalled();
   vi.advanceTimersByTime(1);
-  const { page } = await operationalLogs();
+  const { result: page } = await operationalLogs();
   const details = page.events.map(({ data }) => data);
   expect(
     details.filter((data) => "stage" in data && data.stage === "jira-refresh"),
