@@ -117,14 +117,15 @@ Failure reasons and details are allowlisted labels, never exception messages,
 invitation content, hostnames, or URL components. If the runtime identity
 cannot be read, the warning may only be available in Forge logs.
 
-Library Command observation supplies the RPC webtriggers' terminal record,
-`workdown.command`, in Operational logs. It distinguishes `succeeded`,
-`refused`, and `failed`, with HTTP status and a separate JSON-RPC error code
-when present. It is logged under its HTTP request's own correlation, so it
-joins that request's setup events; the library's audit correlation ID is not
-exposed to the app and is not shared. Unrecognized Command errors become the
-library's generic `command-failed` error. The webtriggers no longer emit a
-separate `workdown.rpc.*` completion line.
+Library Command observation supplies the `workdown.command` terminal record
+for webtriggers, resolvers, and actions. It distinguishes `succeeded`,
+`refused`, and `failed`, with HTTP status only when the web path produced a
+response and a separate JSON-RPC error code when available. The library's
+`correlationId` joins the Command record to its RPC audit session;
+`invocationId` joins other records from the same invocation. App-owned
+admission refusals use the same event with a bounded gate and no audit
+session. Unrecognized Command errors become the library's generic
+`command-failed` error. Older `workdown.rpc.*` records retain their meaning.
 
 The retry consumer emits a terminal record in Forge logs, subject to log level
 and sink availability. The consumer records
@@ -136,8 +137,8 @@ runtime environment type. Production and unknown environments never include
 it, regardless of `LOG_LEVEL`. These records exclude payloads, retry data, raw
 exception text, and stacks in every environment.
 
-Scout diagnostics (`workdown.scout.denied`, `workdown.scout.failed`,
-`workdown.logs.read-failed`) and `workdown.connection.phase-inconsistent`
+Scout diagnostics (`workdown.scout.failed`, `workdown.logs.read-failed`)
+and `workdown.connection.phase-inconsistent`
 (see [lifecycle phase](peer-connection.md#lifecycle-phase)) are console-only.
 They do not include Action inputs, user or site IDs, or raw exception text.
 The Scout **Read Operational logs** Action is fixed to Operational; see

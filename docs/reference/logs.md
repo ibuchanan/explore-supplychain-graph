@@ -216,21 +216,24 @@ Use `publication.status` or Scout's **Check Publication status** for the
 current state of a document; see
 [Publication and Automation](publication-and-automation.md).
 
-## Web Command outcomes
+## Command outcomes
 
-Stored `workdown.command` events use `callPath: web`. They report
-`succeeded` at info, `refused` at warn, or `failed` at error. The
-`method` is present only for a recognized Command or `rpc.discover`.
-A pre-handler rejection can identify a bounded `gate`: `environment`,
-`installation`, `identity`, `binding`, `input`, or `authority`.
+Stored `workdown.command` events name the `web`, `resolver`, or `action`
+call path. They report `succeeded` at info, `refused` at warn, or `failed`
+at error, with elapsed time in `durationMs`. The `method` is present only
+for a recognized Command or `rpc.discover`. A pre-handler rejection can
+identify a bounded `gate`: `environment`, `installation`, `identity`,
+`binding`, `input`, or `authority`.
 
-`statusCode` is the HTTP status; `rpcErrorCode` is recorded separately when
-JSON-RPC returns an error, even over HTTP 200. `durationMs` measures the call
-through admission and dispatch. Its `correlationId` is the request's
-`invocationId`, shared with that request's setup events. It does not match
-the RPC audit records' `correlationId`, which the RPC library assigns
-separately. This is the HTTP RPC completion record; there is no separate
-console-only RPC completion event.
+`statusCode` is present only when the web path produced an HTTP response.
+`rpcErrorCode` is separate and can be present even over HTTP 200. A web
+failure during response serialization has neither status nor RPC error code.
+
+For new records, `correlationId` matches any RPC audit events for the call.
+Refusals before an audit session have no matching audit event. Use
+`invocationId` to join other records from the same invocation, including
+setup events. Older Command records without `invocationId` used the
+invocation ID as their `correlationId`.
 
 ## Capture limits
 
@@ -248,7 +251,6 @@ trace ID.
 
 | Forge log event                          | Meaning                                                                                                                                                     |
 | ---------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `workdown.scout.denied`                  | A Scout Action was refused before running, with the failed gate number.                                                                                     |
 | `workdown.scout.failed`                  | A Scout Action failed, with the Command, error code, and stage.                                                                                             |
 | `workdown.logs.read-failed`              | A log read returned `-32014`, with the read stage and whether the deadline expired.                                                                         |
 | `workdown.connection.phase-inconsistent` | A stored Connection has a field combination no writer produces. Its `phase` is the one its state alone implies.                                             |

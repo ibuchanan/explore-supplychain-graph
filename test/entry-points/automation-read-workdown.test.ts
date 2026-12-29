@@ -115,6 +115,44 @@ it("reads with the verified Automation user's destination identity outside Devel
 });
 
 it.each([
+  [
+    "domain refusal",
+    () => invoke.mockResolvedValueOnce(err("forbidden")),
+    "refused",
+    -32001,
+    "warn",
+  ],
+  [
+    "unexpected failure",
+    () => invoke.mockRejectedValueOnce(Error("private Automation failure")),
+    "failed",
+    -32603,
+    "error",
+  ],
+] as const)(
+  "records an Automation %s without HTTP fields",
+  async (_, setup, outcome, rpcErrorCode, level) => {
+    setup();
+    const sink = vi.spyOn(console, level).mockImplementation(() => {});
+    try {
+      await expect(readWorkdown(inputs)).resolves.toHaveProperty("errors");
+      const commands = sink.mock.calls
+        .map(([line]) => JSON.parse(String(line)))
+        .filter(({ msg }) => msg === "workdown.command");
+      expect(commands).toMatchObject([
+        { callPath: "action", method: "document.get", outcome, rpcErrorCode },
+      ]);
+      expect(commands[0]).not.toHaveProperty("statusCode");
+      expect(JSON.stringify(commands)).not.toContain(
+        "private Automation failure",
+      );
+    } finally {
+      sink.mockRestore();
+    }
+  },
+);
+
+it.each([
   {},
   { ...inputs, cloudId },
   { ...inputs, connection: "development-loopback" },

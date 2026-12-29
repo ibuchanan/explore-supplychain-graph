@@ -666,6 +666,36 @@ describe("LogViewer", () => {
     expect(screen.getByText(/"rpcErrorCode": -32602/)).toBeTruthy();
   });
 
+  it("shows a failed web Command without implying a response was sent", async () => {
+    invoke.mockResolvedValue(
+      logPage({
+        kind: "operational",
+        events: [
+          {
+            ...operationalEvent,
+            data: {
+              environment: "development",
+              installationId: "install-1",
+              level: "error",
+              event: "workdown.command",
+              callPath: "web",
+              outcome: "failed",
+              durationMs: 42,
+              correlationId: "11111111-1111-4111-8111-111111111111",
+            },
+          },
+        ],
+      }),
+    );
+    const { LogViewer } = await import("../../src/frontend/log-viewer");
+    render(<LogViewer />);
+    expect(
+      await screen.findByText(/workdown\.command · path: web.*failed/),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: /view details/i }));
+    expect(screen.queryByText(/statusCode|rpcErrorCode/)).toBeNull();
+  });
+
   it("renders a legacy completion record if the bridge supplies one", async () => {
     invoke.mockResolvedValue({
       result: {

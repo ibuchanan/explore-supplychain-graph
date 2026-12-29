@@ -2990,8 +2990,12 @@
           "environment": { "type": "string", "minLength": 1, "maxLength": 200 },
           "level": { "type": "string", "enum": ["info", "warn", "error"] },
           "event": { "type": "string", "enum": ["workdown.command"] },
-          "callPath": { "type": "string", "enum": ["web", "resolver"] },
+          "callPath": {
+            "type": "string",
+            "enum": ["web", "resolver", "action"]
+          },
           "correlationId": { "$ref": "#/components/schemas/SetupTraceId" },
+          "invocationId": { "$ref": "#/components/schemas/SetupTraceId" },
           "outcome": {
             "type": "string",
             "enum": ["succeeded", "refused", "failed"]

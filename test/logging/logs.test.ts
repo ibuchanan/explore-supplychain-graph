@@ -251,7 +251,8 @@ describe("logs.list reader", () => {
           outcome: "succeeded",
           statusCode: 200,
           durationMs: expect.any(Number),
-          correlationId: requestId,
+          correlationId: expect.any(String),
+          invocationId: requestId,
         }),
       }),
     );

@@ -1,6 +1,4 @@
-import { randomUUID } from "node:crypto";
 import api, { assumeTrustedRoute } from "@forge/api";
-import { withLogContext } from "@forge-ahead/logging";
 import { createAction, type ForgeActionOptions } from "@forge-ahead/rpc/forge";
 import {
   assertJiraRelativePath,
@@ -9,8 +7,7 @@ import {
 import { countJiraRequest, withJiraBudget } from "../adapters/jira/jira-budget";
 import { userJiraReader } from "../adapters/jira/jira-user-reader";
 import { auditFor } from "../logging/audit";
-import { logCommandObservation } from "../logging/command-observation";
-import { withOperationalLogs } from "../logging/logging";
+import { commandObservation } from "../logging/command-observation";
 import { loggedReader, options } from "./index";
 
 type ActionOptions = ForgeActionOptions<
@@ -20,7 +17,6 @@ type ActionOptions = ForgeActionOptions<
 
 export function bindAction(
   method: string,
-  operation: "scout" | "automation",
   installation: ActionOptions["installation"],
   present: NonNullable<ActionOptions["present"]>,
 ) {
@@ -53,13 +49,9 @@ export function bindAction(
       callPath,
     }),
     audit: auditFor("action"),
-    observe: { observers: [logCommandObservation] },
+    observe: commandObservation,
     present,
   });
   return (payload: unknown, context: unknown) =>
-    withOperationalLogs(() =>
-      withLogContext({ operation, requestId: randomUUID() }, () =>
-        withJiraBudget(() => invoke(payload, context)),
-      ),
-    );
+    withJiraBudget(() => invoke(payload, context));
 }

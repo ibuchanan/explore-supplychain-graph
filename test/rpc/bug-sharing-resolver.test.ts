@@ -41,9 +41,15 @@ const context = {
   installContext,
   extension: { project: { id: "10001" } },
 };
-const call = (functionKey: string, payload: unknown) =>
+const call = (
+  functionKey: string,
+  payload: unknown,
+  trusted: Omit<typeof context, "extension"> & {
+    extension?: typeof context.extension;
+  } = context,
+) =>
   handler(
-    { call: { functionKey, payload }, context },
+    { call: { functionKey, payload }, context: trusted },
     { installContext, principal: { accountId } },
   );
 
@@ -56,6 +62,69 @@ beforeEach(() => {
     return Response.json({ accountId, active: true, accountType: "atlassian" });
   });
 });
+
+it("stores a binding refusal when Forge does not supply a project", async () => {
+  const { cloudId, accountId, installContext } = context;
+  await expect(
+    call("bugSharing.get", {}, { cloudId, accountId, installContext }),
+  ).resolves.toMatchObject({ error: { code: -32001 } });
+  expect(read).not.toHaveBeenCalled();
+  expect(store.mock.calls.map(([, row]) => row.event.data)).toMatchObject([
+    {
+      event: "workdown.command",
+      callPath: "resolver",
+      method: "bugSharing.get",
+      gate: "binding",
+      outcome: "refused",
+      rpcErrorCode: -32001,
+    },
+  ]);
+});
+
+it.each([
+  {
+    reply: ok({ projectId: "10001", connectionId: null, connections: [] }),
+    outcome: "succeeded",
+    level: "info",
+    code: undefined,
+  },
+  { reply: err("forbidden"), outcome: "refused", level: "warn", code: -32001 },
+  { reply: undefined, outcome: "failed", level: "error", code: -32603 },
+])(
+  "stores a $outcome resolver Command with its audit correlation",
+  async ({ reply, outcome, level, code }) => {
+    if (reply) getSettings.mockResolvedValueOnce(reply);
+    else getSettings.mockRejectedValueOnce(Error("private resolver failure"));
+    const response = await call("bugSharing.get", {});
+    if (code === undefined) expect(response).toHaveProperty("result");
+    else expect(response).toMatchObject({ error: { code } });
+    const records = store.mock.calls.map(([, row]) => row.event);
+    const audit = records.find(
+      ({ type }) => type === "com.forge-ahead.rpc.outcome",
+    );
+    expect(audit?.data.correlationId).toEqual(expect.any(String));
+    const command = records.filter(
+      ({ data }) => data.event === "workdown.command",
+    );
+    expect(command).toMatchObject([
+      {
+        data: {
+          callPath: "resolver",
+          method: "bugSharing.get",
+          outcome,
+          level,
+          correlationId: audit?.data.correlationId,
+          durationMs: expect.any(Number),
+        },
+      },
+    ]);
+    if (code === undefined)
+      expect(command[0]).not.toHaveProperty("data.rpcErrorCode");
+    else expect(command[0]).toHaveProperty("data.rpcErrorCode", code);
+    expect(command[0]).not.toHaveProperty("data.statusCode");
+    expect(JSON.stringify(command)).not.toContain("private resolver failure");
+  },
+);
 
 it("validates settings updates through the production Forge handler", async () => {
   await expect(call("bugSharing.set", {})).resolves.toEqual({

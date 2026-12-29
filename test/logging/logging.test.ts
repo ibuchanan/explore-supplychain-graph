@@ -199,6 +199,48 @@ it("stores success and RPC outcomes over HTTP 200 without logging private conten
     expect(output).not.toContain(value);
 });
 
+it("stores a web failure without a status when response serialization throws", async () => {
+  const logs = observeLogs();
+  vi.stubGlobal("fetch", async () =>
+    Response.json({
+      accountId: "actor",
+      active: true,
+      accountType: "atlassian",
+    }),
+  );
+  const stringify = JSON.stringify;
+  const id = "serialization-fixture";
+  const body = stringify({
+    jsonrpc: "2.0",
+    id,
+    method: "rpc.discover",
+    params: {},
+  });
+  vi.spyOn(JSON, "stringify").mockImplementation((value, ...args) => {
+    if (value?.id === id && "result" in value)
+      throw Error("fixture serialization");
+    return stringify(value, ...args);
+  });
+  await expect(harness().request({ body })).rejects.toThrow(
+    "fixture serialization",
+  );
+  expect(logs.operational()).toMatchObject([
+    {
+      data: {
+        event: "workdown.command",
+        callPath: "web",
+        method: "rpc.discover",
+        outcome: "failed",
+        level: "error",
+      },
+    },
+  ]);
+  const [record] = logs.operational();
+  for (const field of ["statusCode", "rpcErrorCode", "gate"]) {
+    expect(record).not.toHaveProperty(`data.${field}`);
+  }
+});
+
 it("returns the original response when the observation logger throws", async () => {
   vi.stubGlobal("fetch", async () =>
     Response.json({

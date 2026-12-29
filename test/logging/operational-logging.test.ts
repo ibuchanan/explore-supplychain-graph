@@ -90,7 +90,8 @@ it.each([
   {
     event: "workdown.command",
     data: { callPath: "web", outcome: "succeeded", durationMs: 4 },
-    trace: { correlationId: requestId },
+    fields: { correlationId: requestId },
+    trace: { correlationId: requestId, invocationId: requestId },
     invalid: { outcome: "unknown" },
   },
   {

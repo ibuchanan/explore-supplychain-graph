@@ -1,6 +1,9 @@
 import { getAppContext } from "@forge/api";
 import { installation } from "../adapters/jira/jira";
-import { logger } from "../logging/logging";
+import {
+  logCommandRefusal,
+  withCommandLogs,
+} from "../logging/command-observation";
 import { bindAction } from "../rpc/action-adapter";
 import type { Commands } from "../rpc/generated/contract";
 import { exportRemediation } from "../workdown/export-remediation";
@@ -39,32 +42,18 @@ export function runReadAction(
   return diagnosticActions[method](payload, context);
 }
 
-function installationGate(context: ActionContext, cloudId: string) {
+function installationMatches(context: ActionContext, cloudId: string) {
   const trusted = context.installation;
-  if (!trusted) return undefined;
-  if (
-    trusted.ari.installationId !==
-    getAppContext().installationAri.installationId
-  )
-    return 2;
-  if (
-    !trusted.contexts.some(
-      (entry) =>
-        entry.cloudId === cloudId ||
-        entry.toString() === context.installContext,
-    )
-  )
-    return 6;
-  return undefined;
-}
-
-function deny(gate: 1 | 2 | 3 | 6, method: ReadMethod) {
-  try {
-    logger.warn({ gate, method }, "workdown.scout.denied");
-  } catch {
-    // Diagnostics must not change the refusal.
-  }
-  return { ok: false, code: -32001 } as const;
+  return (
+    !trusted ||
+    (trusted.ari.installationId ===
+      getAppContext().installationAri.installationId &&
+      trusted.contexts.some(
+        (entry) =>
+          entry.cloudId === cloudId ||
+          entry.toString() === context.installContext,
+      ))
+  );
 }
 
 function pageMatches(payload: unknown, cloudId: string): boolean {
@@ -101,7 +90,6 @@ function hasCaller(context: ActionContext) {
 export function createReadAction(method: ReadMethod) {
   const invoke = bindAction(
     method,
-    "scout",
     (context) =>
       context && typeof context === "object"
         ? installation(context)
@@ -120,14 +108,25 @@ export function createReadAction(method: ReadMethod) {
       return presentResult(method, response.result);
     },
   );
-  return async (payload: unknown, context: ActionContext) => {
-    const site = context && installation(context);
-    if (!site || !hasCaller(context)) return deny(1, method);
-    const gate = installationGate(context, site.cloudId);
-    if (gate) return deny(gate, method);
-    if (!pageMatches(payload, site.cloudId)) return deny(3, method);
-    const inputs =
-      method === "document.get" ? documentParams(payload) : payload;
-    return invoke(inputs ?? {}, context);
-  };
+  return (payload: unknown, context: ActionContext) =>
+    withCommandLogs("scout", async () => {
+      const startedAt = performance.now();
+      const site = context && installation(context);
+      const gate = !site
+        ? "installation"
+        : !hasCaller(context)
+          ? "identity"
+          : !installationMatches(context, site.cloudId)
+            ? "installation"
+            : !pageMatches(payload, site.cloudId)
+              ? "input"
+              : undefined;
+      if (gate) {
+        logCommandRefusal("action", method, gate, startedAt);
+        return { ok: false, code: -32001 } as const;
+      }
+      const inputs =
+        method === "document.get" ? documentParams(payload) : payload;
+      return invoke(inputs ?? {}, context);
+    });
 }

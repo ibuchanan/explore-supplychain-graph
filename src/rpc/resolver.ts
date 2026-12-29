@@ -12,7 +12,10 @@ import { countJiraRequest, withJiraBudget } from "../adapters/jira/jira-budget";
 import { userJiraReader } from "../adapters/jira/jira-user-reader";
 import { presentReceivedBug } from "../exchange/received-workdown-resolver";
 import { auditFor } from "../logging/audit";
-import { logCommandObservation } from "../logging/command-observation";
+import {
+  commandObservation,
+  logCommandRefusal,
+} from "../logging/command-observation";
 import { defineDiagnostics } from "../logging/log-resolver";
 import { withOperationalLogs } from "../logging/logging";
 import { loggedReader, options } from "./index";
@@ -25,8 +28,12 @@ defineResolvers(
     define(method, invoke) {
       if (method === "bugSharing.get" || method === "bugSharing.set") {
         resolver.define(method, ({ payload, context }) => {
+          const startedAt = performance.now();
           const projectId: unknown = context["extension"]?.project?.id;
-          if (typeof projectId !== "string") return forbidden;
+          if (typeof projectId !== "string") {
+            logCommandRefusal("resolver", method, "binding", startedAt);
+            return forbidden;
+          }
           const params =
             Object.getPrototypeOf(payload) === Object.prototype
               ? { ...payload, projectId }
@@ -35,8 +42,11 @@ defineResolvers(
         });
       } else if (method === "document.get") {
         resolver.define(method, async (request) => {
-          if (request.payload.connection === "development-loopback")
+          const startedAt = performance.now();
+          if (request.payload?.connection === "development-loopback") {
+            logCommandRefusal("resolver", method, "input", startedAt);
             return forbidden;
+          }
           const response = await invoke(request);
           return "result" in response
             ? presentReceivedBug(response.result)
@@ -82,10 +92,7 @@ defineResolvers(
       callPath,
     }),
     audit: auditFor("resolver"),
-    observe: {
-      observers: [logCommandObservation],
-      refused: ["invitation-rejected", "invitation-already-recorded"],
-    },
+    observe: commandObservation,
   },
 );
 

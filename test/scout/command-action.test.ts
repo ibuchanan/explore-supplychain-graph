@@ -64,6 +64,52 @@ it("uses the verified caller as audit actor and strips matching page context", a
   );
 });
 
+it("stores a successful action without an HTTP status", async () => {
+  boundary.entity.mockReturnValue({ set: boundary.publish });
+  await expect(readDocumentation({ path }, context)).resolves.toMatchObject({
+    ok: true,
+  });
+  const records = boundary.publish.mock.calls.map(([, record]) => record.event);
+  const command = records.find(
+    ({ data }) => data.event === "workdown.command",
+  )?.data;
+  const audit = records.find(
+    ({ type }) => type === "com.forge-ahead.rpc.outcome",
+  );
+  expect(audit?.data.correlationId).toEqual(expect.any(String));
+  expect(command).toMatchObject({
+    correlationId: audit?.data.correlationId,
+    invocationId: expect.any(String),
+    callPath: "action",
+    method: "docs.read",
+    outcome: "succeeded",
+    level: "info",
+    durationMs: expect.any(Number),
+  });
+  expect(command).not.toHaveProperty("statusCode");
+});
+
+it("stores a missing documentation page as a domain refusal without recording its path", async () => {
+  boundary.entity.mockReturnValue({ set: boundary.publish });
+  const missing = "docs/reference/private-missing-fixture.md";
+  await expect(
+    readDocumentation({ path: missing }, context),
+  ).resolves.toMatchObject({ ok: false, code: -32020 });
+  const command = boundary.publish.mock.calls
+    .map(([, record]) => record.event.data)
+    .find((data) => data.event === "workdown.command");
+  expect(command).toMatchObject({
+    callPath: "action",
+    method: "docs.read",
+    level: "warn",
+    outcome: "refused",
+    rpcErrorCode: -32020,
+  });
+  expect(command).not.toHaveProperty("gate");
+  expect(command).not.toHaveProperty("statusCode");
+  expect(JSON.stringify(command)).not.toContain(missing);
+});
+
 it.each([401, 403, "mismatch"] as const)(
   "refuses an unverified caller (%s)",
   async (failure) => {
@@ -102,12 +148,33 @@ it.each([
     { ...context, installation: { ...context.installation, contexts: [] } },
   ],
 ])(
-  "refuses a mismatched page or installation before Jira reads",
+  "stores a bounded refusal for rejected Scout context (%#)",
   async (payload, trusted) => {
+    boundary.entity.mockReturnValue({ set: boundary.publish });
     await expect(readDocumentation(payload, trusted)).resolves.toEqual({
       ok: false,
       code: -32001,
     });
     expect(boundary.read).not.toHaveBeenCalled();
+    const [record] = boundary.publish.mock.calls.map(
+      ([, value]) => value.event,
+    );
+    expect(record?.data).toMatchObject({
+      event: "workdown.command",
+      method: "docs.read",
+      callPath: "action",
+      outcome: "refused",
+      level: "warn",
+      rpcErrorCode: -32001,
+      gate:
+        "context" in payload
+          ? "input"
+          : trusted.principal.accountId
+            ? "installation"
+            : "identity",
+      durationMs: expect.any(Number),
+    });
+    expect(record?.data).not.toHaveProperty("statusCode");
+    expect(JSON.stringify(record)).not.toContain("foreign");
   },
 );

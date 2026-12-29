@@ -91,9 +91,10 @@ function dataFor(
     case "workdown.command":
       return {
         ...base,
-        ...trace,
+        ...(validCorrelationId(requestId) && { invocationId: requestId }),
         ...pick(
           record,
+          "correlationId",
           "callPath",
           "outcome",
           "durationMs",

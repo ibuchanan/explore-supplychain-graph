@@ -1,5 +1,9 @@
 import { getAppContext } from "@forge/api";
 import { installation } from "../adapters/jira/jira";
+import {
+  logCommandRefusal,
+  withCommandLogs,
+} from "../logging/command-observation";
 import { bindAction } from "../rpc/action-adapter";
 import { inputValidators } from "../rpc/generated/validators.js";
 
@@ -23,7 +27,6 @@ function automationSite(runtime: ReturnType<typeof getAppContext>) {
 
 const invoke = bindAction(
   method,
-  "automation",
   (context) =>
     context && typeof context === "object" ? installation(context) : undefined,
   (response) => {
@@ -46,36 +49,43 @@ const invoke = bindAction(
   },
 );
 
-export async function readWorkdown(payload: unknown, context: unknown) {
-  if (
-    !inputValidators[method](payload) ||
-    payload.connection === "development-loopback"
-  )
-    return fail("Provide an incoming Peer Connection ID and a document ID.");
-
-  try {
-    const local = automationSite(getAppContext());
+export function readWorkdown(payload: unknown, context: unknown) {
+  return withCommandLogs("automation", async () => {
+    const startedAt = performance.now();
     if (
-      !local ||
-      (context &&
-        typeof context === "object" &&
-        "installContext" in context &&
-        (typeof context.installContext !== "string" ||
-          installation({ installContext: context.installContext })?.cloudId !==
-            local.site.cloudId))
-    )
-      return fail(
-        "The Jira installation for this Automation connection could not be verified.",
-      );
-    const principal =
-      context && typeof context === "object" && "principal" in context
-        ? context.principal
-        : undefined;
-    return await invoke(payload, {
-      installContext: local.installContext,
-      principal,
-    });
-  } catch {
-    return fail("Could not read the received Workdown.");
-  }
+      !inputValidators[method](payload) ||
+      payload.connection === "development-loopback"
+    ) {
+      logCommandRefusal("action", method, "input", startedAt, -32602);
+      return fail("Provide an incoming Peer Connection ID and a document ID.");
+    }
+
+    try {
+      const local = automationSite(getAppContext());
+      if (
+        !local ||
+        (context &&
+          typeof context === "object" &&
+          "installContext" in context &&
+          (typeof context.installContext !== "string" ||
+            installation({ installContext: context.installContext })
+              ?.cloudId !== local.site.cloudId))
+      ) {
+        logCommandRefusal("action", method, "installation", startedAt);
+        return fail(
+          "The Jira installation for this Automation connection could not be verified.",
+        );
+      }
+      const principal =
+        context && typeof context === "object" && "principal" in context
+          ? context.principal
+          : undefined;
+      return await invoke(payload, {
+        installContext: local.installContext,
+        principal,
+      });
+    } catch {
+      return fail("Could not read the received Workdown.");
+    }
+  });
 }
