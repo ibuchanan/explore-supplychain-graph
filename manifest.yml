@@ -248,9 +248,9 @@ modules:
     - key: read-received-workdown
       handler: scout/actions.readReceivedWorkdown
     - key: list-connections
-      handler: scout/connections-action.listConnections
+      handler: scout/actions.listConnections
     - key: read-operational-logs
-      handler: scout/logs-action.listOperationalLogs
+      handler: scout/actions.listOperationalLogs
     - key: workdown-resolver
       handler: rpc/resolver.handler
     - key: retry

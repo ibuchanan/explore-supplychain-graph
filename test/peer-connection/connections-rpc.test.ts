@@ -560,9 +560,7 @@ it.each([false, true])(
       connections: [{ ...record, phase: "refused", invitationExpired }],
     };
     expect(await rpc("connections.list", {})).toEqual(expected);
-    const { listConnections } = await import(
-      "../../src/scout/connections-action"
-    );
+    const { listConnections } = await import("../../src/scout/actions");
     expect(
       await listConnections(
         {},
@@ -620,9 +618,7 @@ it.each(["acceptance", "readiness"] as const)(
     const presentation = presentConnection(connection, false);
     expect(presentation.accept).toBeUndefined();
     expect(presentation.nextStep).toBe("Revoke and request a new invitation.");
-    const { listConnections } = await import(
-      "../../src/scout/connections-action"
-    );
+    const { listConnections } = await import("../../src/scout/actions");
     expect(
       await listConnections(
         {},

@@ -1,12 +1,34 @@
 import { beforeEach, expect, it, vi } from "vitest";
 
+const boundary = await vi.hoisted(async () =>
+  (await import("../support/forge-boundary")).createBoundary(),
+);
 const run = vi.hoisted(() => vi.fn());
-vi.mock("../../src/scout/command-action", () => ({ runReadAction: run }));
+vi.mock("@forge/api", async () =>
+  (await import("../support/forge-boundary")).forgeApi(boundary),
+);
+vi.mock("@forge/kvs", async () =>
+  (await import("../support/forge-boundary")).forgeKvs(boundary),
+);
+vi.mock("@forge/events", async () =>
+  (await import("../support/forge-boundary")).forgeEvents(boundary),
+);
+vi.mock("@forge/teamwork-graph", async () =>
+  (await import("../support/forge-boundary")).forgeTeamworkGraph(boundary),
+);
+// Capture what each action dispatches; the Command's own checks are tested elsewhere.
+vi.mock("@forge-ahead/rpc/forge", async (original) => ({
+  ...(await original<typeof import("@forge-ahead/rpc/forge")>()),
+  createAction: (method: string) => (payload: unknown, context: unknown) =>
+    run(method, payload, context),
+}));
 
-import { listConnections } from "../../src/scout/connections-action";
-import { listOperationalLogs } from "../../src/scout/logs-action";
+import { listConnections, listOperationalLogs } from "../../src/scout/actions";
 
-const context = { principal: { accountId: "site-admin" } };
+const context = {
+  installContext: "ari:cloud:jira::site/00000000-0000-4000-8000-000000000001",
+  principal: { accountId: "site-admin" },
+};
 
 beforeEach(() => run.mockReset());
 
@@ -49,4 +71,12 @@ it("passes only a page size to the Connection inventory", async () => {
   expect(run).toHaveBeenCalledWith("connections.list", { limit: 3 }, context);
   await listConnections(null, context);
   expect(run).toHaveBeenLastCalledWith("connections.list", {}, context);
+});
+
+it("ignores a mismatched page context that the shaping drops", async () => {
+  await listConnections(
+    { limit: 3, context: { cloudId: "another-site" } },
+    context,
+  );
+  expect(run).toHaveBeenCalledWith("connections.list", { limit: 3 }, context);
 });

@@ -107,9 +107,9 @@ Destination Publication check, not an assertion about Publication or Search.
 
 ## Scout Site Admin diagnostic Actions
 
-`scout-connections` invokes [`listConnections`](../src/scout/connections-action.ts)
+`scout-connections` invokes [`listConnections`](../src/scout/actions.ts)
 with the fixed method `connections.list`; `scout-operational-logs` invokes
-[`listOperationalLogs`](../src/scout/logs-action.ts) with the fixed method
+[`listOperationalLogs`](../src/scout/actions.ts) with the fixed method
 `logs.list`. Both go through the same [trusted adapter](../src/scout/command-action.ts),
 so the Commands enforce the current Site Admin check with the caller's session
 and model input never supplies authority. Neither returns invitation bundles,

@@ -19,9 +19,6 @@ type ActionContext = {
   };
 };
 
-const jiraDocumentAri =
-  /^ari:cloud:jira:[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}:issue\/[0-9]+$/i;
-
 type ReadMethod =
   | "workdown.export"
   | "docs.read"
@@ -30,19 +27,6 @@ type ReadMethod =
   | "document.get"
   | "logs.list"
   | "connections.list";
-
-const diagnosticActions = {
-  "logs.list": createReadAction("logs.list"),
-  "connections.list": createReadAction("connections.list"),
-};
-
-export function runReadAction(
-  method: keyof typeof diagnosticActions,
-  payload: unknown,
-  context: ActionContext,
-) {
-  return diagnosticActions[method](payload, context);
-}
 
 function installationMatches(context: ActionContext, cloudId: string) {
   const trusted = context.installation;
@@ -65,15 +49,6 @@ function pageMatches(payload: unknown, cloudId: string): boolean {
   if (page === undefined) return true;
   if (!page || typeof page !== "object") return false;
   return !("cloudId" in page) || page.cloudId === cloudId;
-}
-
-function documentParams(payload: unknown) {
-  if (!payload || typeof payload !== "object" || !("document" in payload))
-    return payload;
-  const { document, ...other } = payload;
-  return typeof document === "string" && jiraDocumentAri.test(document)
-    ? payload
-    : other;
 }
 
 function presentResult(method: ReadMethod, result: unknown) {
@@ -99,7 +74,14 @@ function scoutRefusal(payload: unknown, context: ActionContext) {
   return undefined;
 }
 
-export function createReadAction(method: ReadMethod) {
+/**
+ * Bind one Scout action to a fixed read Command. `params` narrows the model's
+ * input to what the Command may receive, before any check sees it.
+ */
+export function createReadAction(
+  method: ReadMethod,
+  params: (payload: unknown) => unknown = (payload) => payload,
+) {
   const invoke = createAction(method, {
     ...nativeOptions("action"),
     installation: (context) =>
@@ -122,14 +104,13 @@ export function createReadAction(method: ReadMethod) {
   });
   return (payload: unknown, context: ActionContext) =>
     withCommandInvocation("scout", async () => {
+      const inputs = params(payload);
       if (
         refuseBeforeDispatch("action", method, () =>
-          scoutRefusal(payload, context),
+          scoutRefusal(inputs, context),
         )
       )
         return { ok: false, code: -32001 } as const;
-      const inputs =
-        method === "document.get" ? documentParams(payload) : payload;
       return invoke(inputs ?? {}, context);
     });
 }

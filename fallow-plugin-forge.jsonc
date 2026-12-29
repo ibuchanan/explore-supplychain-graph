@@ -15,9 +15,7 @@
     "src/frontend/received-workdown.tsx",
     "src/index.ts",
     "src/retry-trigger.ts",
-    "src/scout/actions.ts",
-    "src/scout/connections-action.ts",
-    "src/scout/logs-action.ts"
+    "src/scout/actions.ts"
   ],
   "usedExports": [
     {
@@ -36,22 +34,16 @@
     { "pattern": "src/rpc/resolver.ts", "exports": ["handler"] },
     { "pattern": "src/retry-trigger.ts", "exports": ["onRetry"] },
     {
-      "pattern": "src/scout/connections-action.ts",
-      "exports": ["listConnections"]
-    },
-    {
       "pattern": "src/scout/actions.ts",
       "exports": [
         "checkExchangeStatus",
         "checkPublicationStatus",
+        "listConnections",
+        "listOperationalLogs",
         "previewWorkdown",
         "readDocumentation",
         "readReceivedWorkdown"
       ]
-    },
-    {
-      "pattern": "src/scout/logs-action.ts",
-      "exports": ["listOperationalLogs"]
     }
   ]
 }
