@@ -1,4 +1,5 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
+import type { DeliveryFence } from "./delivery-receipts";
 import {
   type DestinationDocument,
   type RetainedDocument,
@@ -34,7 +35,7 @@ export function sourceDeliveryDecision(
     RetainedProgress,
     "delivery" | "peerDelivery" | "updateSequenceNumber"
   >,
-  fence: { connection: string; revision: string } | undefined,
+  fence: DeliveryFence | undefined,
   now: number,
 ): SourceDecision {
   const { delivery, peerDelivery, updateSequenceNumber } = record;

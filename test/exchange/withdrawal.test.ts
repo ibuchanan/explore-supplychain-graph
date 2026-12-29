@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
   type InventoryItem,
   itemKey,
-  nextWithdrawalTarget,
+  withdrawalStageStep,
 } from "../../src/exchange/withdrawal-inventory";
 import type { Lifecycle } from "../../src/peer-connection/connection-storage";
 
@@ -90,15 +90,77 @@ beforeEach(() => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+it("reports exhaustion when the withdrawal inventory is empty", async () => {
+  mocks.inventory.mockResolvedValueOnce(undefined);
+
+  await expect(
+    withdrawalStageStep(
+      connection,
+      "twg",
+      { kind: "not-started" },
+      mocks.remove,
+    ),
+  ).resolves.toStrictEqual({
+    resolved: { kind: "exhausted" },
+    next: { kind: "exhausted" },
+    didWork: false,
+  });
+  expect(mocks.remove).not.toHaveBeenCalled();
+});
+
 it("returns the resolved head even when the inventory item is missing, without changing its input", async () => {
   const position = Object.freeze({ kind: "not-started" } as const);
   mocks.inventory.mockResolvedValueOnce(row("missing"));
 
   await expect(
-    nextWithdrawalTarget(connection, "twg", position, mocks.remove),
-  ).resolves.toEqual({
-    kind: "failed",
+    withdrawalStageStep(connection, "twg", position, mocks.remove),
+  ).resolves.toStrictEqual({
     resolved: { kind: "at-item", cursor: "missing", connectorIndex: 0 },
+    didWork: false,
+    failure: { kind: "unknown" },
+  });
+});
+
+const current = {
+  kind: "at-item",
+  cursor: "current",
+  connectorIndex: 0,
+} as const;
+const next = { kind: "at-item", cursor: "next", connectorIndex: 0 } as const;
+
+it("cleans the recorded graph target and returns the next position", async () => {
+  mocks.inventory.mockResolvedValueOnce(item("next"));
+
+  await expect(
+    withdrawalStageStep(connection, "twg", current, mocks.remove),
+  ).resolves.toStrictEqual({ resolved: current, next, didWork: true });
+  expect(mocks.remove).toHaveBeenCalledWith("connector", "workdown");
+});
+
+it("preserves a returned cleanup failure and the next position", async () => {
+  mocks.inventory.mockResolvedValueOnce(item("next"));
+  mocks.remove.mockResolvedValueOnce(err({ kind: "authorization" }));
+
+  await expect(
+    withdrawalStageStep(connection, "twg", current, mocks.remove),
+  ).resolves.toStrictEqual({
+    resolved: current,
+    next,
+    didWork: false,
+    failure: { kind: "authorization" },
+  });
+});
+
+it("classifies a thrown cleanup failure without losing the next position", async () => {
+  mocks.inventory.mockResolvedValueOnce(item("next"));
+  mocks.remove.mockRejectedValueOnce(new Error("unavailable"));
+
+  await expect(
+    withdrawalStageStep(connection, "twg", current, mocks.remove),
+  ).resolves.toStrictEqual({
+    resolved: current,
+    next,
+    didWork: false,
     failure: { kind: "unknown" },
   });
 });

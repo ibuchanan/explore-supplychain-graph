@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { err, ok, type Result } from "@forge-ahead/errors";
 import { backgroundLog } from "../logging/logging";
 import { sourceDeliveryDecision } from "./delivery-decisions";
+import type { DeliveryFence as SourceFence } from "./delivery-receipts";
 import {
   type Binding,
   type ExchangeKey,
@@ -32,7 +33,6 @@ export type SourceReceipt = (
   candidate: SourceDocument,
   binding: Binding,
 ) => Promise<Result<number, string>>;
-export type SourceFence = { connection: string; revision: string };
 export type SourceTarget =
   { loopback: true } | { loopback: false; fence: SourceFence };
 export type BugDeliveryRoute = {

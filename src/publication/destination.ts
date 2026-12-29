@@ -1,4 +1,5 @@
 import { err, ok, type Result } from "@forge-ahead/errors";
+import type { DeliveryFence as PeerFence } from "../exchange/delivery-receipts";
 import type { StageStatus } from "../exchange/exchange-commands";
 import {
   type Binding,
@@ -39,7 +40,6 @@ import {
 } from "./publication-transitions";
 
 type DestinationStage = "ingestion" | "notification";
-type PeerFence = { connection: string; revision: string };
 type RetryAccess =
   | { authorized: boolean }
   | { fence: PeerFence; stillCurrent: () => Promise<boolean> };
@@ -61,7 +61,7 @@ export type PublicationDependencies = {
   ingest?: (
     record: DestinationDocument,
     binding: Binding,
-    fence?: { connection: string; revision: string },
+    fence?: PeerFence,
   ) => Promise<Result<undefined | GraphAcknowledgment, IngestionFailure>>;
   notify?: (
     params: Notifications["publication.published"],

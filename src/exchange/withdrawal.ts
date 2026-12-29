@@ -7,16 +7,12 @@ import {
 import { uuid } from "../peer-connection/peer-wire";
 import { revocation } from "../peer-connection/revocation-transitions";
 import type { Commands } from "../rpc/generated/contract";
-import { classifyFailure } from "./retry";
 import { enqueueRetry } from "./retry-queue";
 import { isDue, secondsUntilDue } from "./retry-stage";
-import { nextWithdrawalTarget } from "./withdrawal-inventory";
+import { withdrawalStageStep } from "./withdrawal-inventory";
 import {
   hasQueuedWithdrawalWork,
-  readWithdrawalCoverage,
   readWithdrawalPosition,
-  type StageStep,
-  type WithdrawalPosition,
   withdrawalStageOutcome,
 } from "./withdrawal-stage";
 
@@ -38,34 +34,6 @@ export async function scheduleWithdrawal(
 type Progress = NonNullable<Lifecycle["payload"]["withdrawalProgress"]>;
 type Checkpoint = NonNullable<Progress[Stage]>;
 
-// Clean the next recorded target, or find that none remain.
-async function stageStep(
-  connection: string,
-  stage: Stage,
-  position: WithdrawalPosition,
-): Promise<StageStep> {
-  const target = await nextWithdrawalTarget(
-    connection,
-    stage,
-    position,
-    removeWorkdownObject,
-  );
-  const { resolved } = target;
-  if (target.kind === "failed")
-    return { resolved, didWork: false, failure: target.failure };
-  if (target.kind === "exhausted")
-    return { resolved, next: target.resolved, didWork: false };
-  const { next } = target;
-  try {
-    const { outcome, didWork } = await target.clean();
-    return "error" in outcome
-      ? { resolved, next, didWork, failure: outcome.error }
-      : { resolved, next, didWork };
-  } catch (error) {
-    return { resolved, next, didWork: false, failure: classifyFailure(error) };
-  }
-}
-
 async function cleanStage(
   connection: string,
   stage: Stage,
@@ -73,9 +41,14 @@ async function cleanStage(
   tracked: boolean | undefined,
 ) {
   const next = { attempts: 0, ...checkpoint };
-  const step = await stageStep(connection, stage, readWithdrawalPosition(next));
+  const step = await withdrawalStageStep(
+    connection,
+    stage,
+    readWithdrawalPosition(next),
+    removeWorkdownObject,
+  );
   return withdrawalStageOutcome(next, step, {
-    coverage: readWithdrawalCoverage(tracked),
+    coverage: tracked,
     now: Date.now(),
     random: Math.random(),
   });

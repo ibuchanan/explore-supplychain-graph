@@ -5,6 +5,7 @@ import {
   validateRetryStageStatus,
 } from "../rpc/generated/validators.js";
 import { validateWorkdown } from "../workdown/workdown-validation";
+import type { DeliveryFence } from "./delivery-receipts";
 
 export type Binding = { cloudId: string; connection: string };
 export type ExchangeRole = "source" | "destination";
@@ -70,7 +71,7 @@ export type ProgressFor<Role extends ExchangeRole> = RoleProgress[Role];
 type DocumentFor<Role extends ExchangeRole> = ProgressFor<Role> &
   Pick<RetainedDocument, "workdown">;
 type PeerWrite = {
-  fence: { connection: string; revision: string };
+  fence: DeliveryFence;
   operationId?: string;
   receipt?: { digest: string; sequence: number; expiresAt: number };
 };
@@ -140,7 +141,7 @@ export const workdownIdentity = (workdown: string): string =>
 export const exportableWorkdown = (workdown: string) =>
   validateWorkdown(workdown) && Buffer.byteLength(workdown, "utf8") <= 262144;
 
-function validRetainedProgress(record: RetainedProgress): boolean {
+export function validRetainedProgress(record: RetainedProgress): boolean {
   return (
     typeof record === "object" &&
     record !== null &&
@@ -241,34 +242,15 @@ function validProjection(
   );
 }
 
-export function validRetainedDocument(record: RetainedDocument): boolean {
+export function validRetainedDocument(
+  record: RetainedProgress & { workdown?: unknown },
+): boolean {
   return (
     validRetainedProgress(record) &&
+    typeof record.workdown === "string" &&
     exportableWorkdown(record.workdown) &&
     workdownIdentity(record.workdown) === record.document
   );
-}
-
-export async function readRetainedProgress<Role extends ExchangeRole>(
-  store: ExchangeStore,
-  key: ExchangeKey<Role>,
-  document: string,
-) {
-  const record = await store.readProgress(key);
-  return record?.document === document && validRetainedProgress(record)
-    ? record
-    : undefined;
-}
-
-export async function readRetainedDocument<Role extends ExchangeRole>(
-  store: ExchangeStore,
-  key: ExchangeKey<Role>,
-  document: string,
-) {
-  const record = await store.read(key);
-  return record?.document === document && validRetainedDocument(record)
-    ? record
-    : undefined;
 }
 
 export function commitRetainedSnapshot<Role extends ExchangeRole>(

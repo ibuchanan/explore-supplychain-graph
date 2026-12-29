@@ -1,5 +1,5 @@
 import { Filter, FilterConditions, kvs } from "@forge/kvs";
-import { err, ok, type Result } from "@forge-ahead/errors";
+import type { Result } from "@forge-ahead/errors";
 import { graphExternalId } from "../publication/publication";
 import { baseKey, entity, entityName, type Stored } from "./exchange-entity";
 import { retainedMetadata } from "./retained-metadata";
@@ -7,6 +7,7 @@ import { type Binding, exchangeDocumentKey } from "./retained-state";
 import { classifyFailure, type IngestionFailure } from "./retry";
 import {
   type ResolvedWithdrawalPosition,
+  type StageStep,
   type WithdrawalPosition,
   withdrawalPositionAt,
 } from "./withdrawal-stage";
@@ -49,26 +50,8 @@ async function removeRetainedDestination(base: string) {
   await transaction.execute();
 }
 
-type AtItem = Extract<WithdrawalPosition, { kind: "at-item" }>;
-type WithdrawalLookup =
-  | {
-      kind: "exhausted";
-      resolved: Extract<WithdrawalPosition, { kind: "exhausted" }>;
-    }
-  | { kind: "failed"; resolved: WithdrawalPosition; failure: IngestionFailure }
-  | {
-      kind: "target";
-      resolved: AtItem;
-      next: ResolvedWithdrawalPosition;
-      clean(): Promise<{
-        outcome: Result<void, IngestionFailure>;
-        didWork: boolean;
-      }>;
-    };
-
-// Return the resolved head even when the item cannot be read, so a retry
-// never goes back to the head once it has been resolved.
-export async function nextWithdrawalTarget(
+// Keep the resolved head if lookup fails, and the next position if cleanup fails.
+export async function withdrawalStageStep(
   connection: string,
   stage: "storage" | "twg",
   position: Readonly<WithdrawalPosition>,
@@ -76,53 +59,49 @@ export async function nextWithdrawalTarget(
     connector: string,
     externalId: string,
   ) => Promise<Result<void, IngestionFailure>>,
-): Promise<WithdrawalLookup> {
+): Promise<StageStep> {
   let resolved = position;
+  let next: ResolvedWithdrawalPosition | undefined;
   try {
     if (resolved.kind === "not-started")
       resolved = withdrawalPositionAt(await withdrawalHead(connection));
-    if (resolved.kind === "exhausted") return { kind: "exhausted", resolved };
+    if (resolved.kind === "exhausted")
+      return { resolved, next: resolved, didWork: false };
     const { cursor, connectorIndex } = resolved;
     const item = await withdrawalItem(cursor);
     if (!item)
-      return { kind: "failed", resolved, failure: { kind: "unknown" } };
-    const next = withdrawalPositionAt(item.next);
-    if (stage === "storage")
-      return {
-        kind: "target",
-        resolved,
-        next,
-        async clean() {
-          await removeRetainedDestination(cursor);
-          return { outcome: ok(undefined), didWork: true };
-        },
-      };
+      return { resolved, didWork: false, failure: { kind: "unknown" } };
+    const following = withdrawalPositionAt(item.next);
+    if (stage === "storage") {
+      next = following;
+      await removeRetainedDestination(cursor);
+      return { resolved, next, didWork: true };
+    }
 
     const targets = Object.entries(item.graph ?? {}).sort(([a], [b]) =>
       a.localeCompare(b),
     );
     const target = targets[connectorIndex];
-    return {
-      kind: "target",
-      resolved,
-      next:
-        targets.length > connectorIndex + 1
-          ? withdrawalPositionAt(cursor, connectorIndex + 1)
-          : next,
-      async clean() {
-        if (!target) return { outcome: ok(undefined), didWork: false };
-        const [connector, unresolved] = target;
-        const deletion = await removeObject(connector, item.externalId);
-        if ("error" in deletion) return { outcome: deletion, didWork: false };
-        // An acknowledged delete cannot settle an unresolved ingestion write.
-        return {
-          outcome: unresolved > 0 ? err({ kind: "unknown" }) : deletion,
-          didWork: true,
-        };
-      },
-    };
+    next =
+      targets.length > connectorIndex + 1
+        ? withdrawalPositionAt(cursor, connectorIndex + 1)
+        : following;
+    if (!target) return { resolved, next, didWork: false };
+    const [connector, unresolved] = target;
+    const deletion = await removeObject(connector, item.externalId);
+    if ("error" in deletion)
+      return { resolved, next, didWork: false, failure: deletion.error };
+    // An acknowledged delete cannot settle an unresolved ingestion write.
+    return unresolved > 0
+      ? { resolved, next, didWork: true, failure: { kind: "unknown" } }
+      : { resolved, next, didWork: true };
   } catch (error) {
-    return { kind: "failed", resolved, failure: classifyFailure(error) };
+    return {
+      resolved,
+      ...(next && { next }),
+      didWork: false,
+      failure: classifyFailure(error),
+    };
   }
 }
 

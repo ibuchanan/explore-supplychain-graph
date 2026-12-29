@@ -4,8 +4,8 @@ import { withdrawalStageOutcome } from "../../src/exchange/withdrawal-stage";
 // Expected outcomes come from docs/reference/exchange-lifecycle.md#withdrawal
 // and the retry policy in docs/reference/limits.md, not from the implementation.
 const now = Date.parse("2026-12-24T12:00:00.000Z");
-const tracked = { now, random: 0.5, coverage: "tracked" } as const;
-const unknown = { ...tracked, coverage: "unknown" } as const;
+const tracked = { now, random: 0.5, coverage: true };
+const unknown = { ...tracked, coverage: undefined };
 const exhausted = { kind: "exhausted" } as const;
 const done = { cursor: null, connectorIndex: 0 };
 const current = { kind: "at-item", cursor: "c1", connectorIndex: 0 } as const;
@@ -46,15 +46,18 @@ describe("withdrawalStageOutcome after a clean step", () => {
     ).toEqual(settled("succeeded"));
   });
 
-  it("is unknown when the inventory predates tracking, even after work", () => {
-    expect(
-      withdrawalStageOutcome(
-        { attempts: 0, ...storedCurrent },
-        { resolved: current, next: exhausted, didWork: true },
-        unknown,
-      ).status,
-    ).toEqual(settled("unknown"));
-  });
+  it.each([false, undefined])(
+    "is unknown for tracking flag %s, even after work",
+    (coverage) => {
+      expect(
+        withdrawalStageOutcome(
+          { attempts: 0, ...storedCurrent },
+          { resolved: current, next: exhausted, didWork: true },
+          { ...tracked, coverage },
+        ).status,
+      ).toEqual(settled("unknown"));
+    },
+  );
 
   it("stays pending and resets attempts while targets remain", () => {
     expect(

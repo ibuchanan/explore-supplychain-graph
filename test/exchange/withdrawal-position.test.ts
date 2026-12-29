@@ -1,8 +1,5 @@
 import { describe, expect, it } from "vitest";
-import {
-  readWithdrawalCoverage,
-  readWithdrawalPosition,
-} from "../../src/exchange/withdrawal-stage";
+import { readWithdrawalPosition } from "../../src/exchange/withdrawal-stage";
 
 describe("reading a stored Destination Withdrawal checkpoint", () => {
   it.each([
@@ -18,13 +15,5 @@ describe("reading a stored Destination Withdrawal checkpoint", () => {
     [{ cursor: null, connectorIndex: 0 }, { kind: "exhausted" }],
   ] as const)("decodes %j as %j", (stored, position) => {
     expect(readWithdrawalPosition(stored)).toEqual(position);
-  });
-
-  it.each([
-    [true, "tracked"],
-    [false, "unknown"],
-    [undefined, "unknown"],
-  ] as const)("decodes coverage %s as %s", (flag, coverage) => {
-    expect(readWithdrawalCoverage(flag)).toBe(coverage);
   });
 });

@@ -37,10 +37,6 @@ export const withdrawalPositionAt = (
     ? { kind: "exhausted" }
     : { kind: "at-item", cursor, connectorIndex };
 
-export const readWithdrawalCoverage = (tracked: boolean | undefined) =>
-  tracked ? "tracked" : "unknown";
-type Coverage = ReturnType<typeof readWithdrawalCoverage>;
-
 // Withdrawal never records `running` (ticket 011): the queue serializes
 // workers per Connection, and an interrupted run leaves the stage queued.
 export const hasQueuedWithdrawalWork = ({ state }: StageStatus) =>
@@ -71,7 +67,7 @@ const status = (state: StageStatus["state"]): StageStatus => ({
 export function withdrawalStageOutcome(
   checkpoint: Checkpoint,
   step: StageStep,
-  context: { coverage: Coverage; now: number; random: number },
+  context: { coverage: boolean | undefined; now: number; random: number },
 ): { checkpoint: Checkpoint; status: StageStatus } {
   const next: Checkpoint = {
     ...checkpoint,
@@ -98,7 +94,7 @@ export function withdrawalStageOutcome(
 function advance(
   next: Checkpoint,
   position: ResolvedWithdrawalPosition,
-  coverage: Coverage,
+  coverage: boolean | undefined,
 ) {
   return {
     checkpoint: {
@@ -115,10 +111,10 @@ function advance(
 function settledStatus(
   position: ResolvedWithdrawalPosition,
   next: Checkpoint,
-  coverage: Coverage,
+  coverage: boolean | undefined,
 ): StageStatus {
   if (position.kind === "at-item") return status("pending");
   if (next.failure) return next.failure;
-  if (coverage === "unknown") return status("unknown");
+  if (!coverage) return status("unknown");
   return status(next.didWork ? "succeeded" : "not-required");
 }

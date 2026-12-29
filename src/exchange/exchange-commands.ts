@@ -9,6 +9,7 @@ import {
 } from "../publication/destination";
 import { retainNewerVersion } from "../publication/publication-transitions";
 import type { Commands, RetryStageStatus } from "../rpc/generated/contract";
+import type { DeliveryFence as SourceFence } from "./delivery-receipts";
 import {
   type Binding,
   commitRetainedSnapshot,
@@ -20,8 +21,7 @@ import {
   exchangeDocumentKey as key,
   type RetainedDocument,
   type RetainedProgress,
-  readRetainedDocument,
-  readRetainedProgress,
+  validRetainedProgress,
   validRetainedDocument as valid,
   validDestinationProgress,
   validSourceProgress,
@@ -36,7 +36,6 @@ import {
 import {
   type BugDeliveryRoute,
   createSourceWorkdown,
-  type SourceFence,
   type SourceReceipt,
   type SourceTarget,
 } from "./source-workdown";
@@ -222,9 +221,14 @@ export function createExchangeCommands(deps: Dependencies) {
     document: string,
     stage: "ingestion" | "notification",
   ) {
-    return stage === "notification"
-      ? readRetainedProgress(deps.store, storageKey, document)
-      : readRetainedDocument(deps.store, storageKey, document);
+    const record =
+      stage === "notification"
+        ? await deps.store.readProgress(storageKey)
+        : await deps.store.read(storageKey);
+    const validate = stage === "notification" ? validRetainedProgress : valid;
+    return record?.document === document && validate(record)
+      ? record
+      : undefined;
   }
 
   async function readDestination<T extends RetainedProgress>(

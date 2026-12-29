@@ -1,4 +1,6 @@
 import { backgroundLog } from "../logging/logging";
+import type { DeliveryFence } from "./delivery-receipts";
+import type { Stage } from "./retry";
 import {
   commitRetainedSnapshot,
   type ExchangeKey,
@@ -12,9 +14,9 @@ export async function saveStage<Role extends ExchangeRole>(
   storageKey: ExchangeKey<Role>,
   record: ProgressFor<Role>,
   next: ProgressFor<Role>,
-  fence?: { connection: string; revision: string },
+  fence?: DeliveryFence,
   diagnostic?: {
-    stage: "delivery" | "notification" | "ingestion";
+    stage: Stage;
     attempt?: number;
   },
 ) {
