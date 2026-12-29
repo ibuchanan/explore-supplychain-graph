@@ -43,7 +43,7 @@ export function createBugSharingResolver(invoke: typeof invokeCommand) {
             params,
             { installation: site, principal },
             resolverAudit(site, principal),
-            { reader },
+            { reader, callPath: "resolver" },
           );
           return result.isOk()
             ? { ok: true, result: result.value }

@@ -108,7 +108,7 @@
         }
       },
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "action"],
         "execution": "asUser",
         "audit": "standard"
       },
@@ -164,7 +164,7 @@
         { "code": -32020, "message": "Documentation not found" }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "action"],
         "execution": "asApp",
         "audit": "standard"
       },
@@ -304,7 +304,7 @@
         }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web"],
         "execution": "asUser",
         "audit": "standard"
       },
@@ -418,7 +418,7 @@
         }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "resolver", "action"],
         "execution": "asApp",
         "audit": "standard"
       },
@@ -528,7 +528,7 @@
         }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "action"],
         "execution": "asUser",
         "audit": "standard"
       },
@@ -815,7 +815,7 @@
         }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "action"],
         "execution": "asApp",
         "audit": "standard"
       },
@@ -1130,7 +1130,7 @@
         }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "resolver", "action"],
         "execution": "asApp",
         "audit": "standard",
         "authority": ["jira:administer"]
@@ -1270,7 +1270,7 @@
         }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "resolver"],
         "execution": "asApp",
         "audit": "critical",
         "authority": ["jira:administer"],
@@ -1364,7 +1364,7 @@
         }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "resolver"],
         "execution": "asApp",
         "audit": "critical",
         "authority": ["jira:administer"]
@@ -1482,7 +1482,7 @@
         }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "resolver", "action"],
         "execution": "asApp",
         "audit": "standard",
         "authority": ["jira:administer"]
@@ -1570,7 +1570,7 @@
         }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "resolver"],
         "execution": "asApp",
         "audit": "critical",
         "authority": ["jira:administer"]
@@ -1664,7 +1664,7 @@
         }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "resolver"],
         "execution": "asApp",
         "audit": "critical",
         "authority": ["jira:administer"]
@@ -1784,7 +1784,7 @@
         }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "resolver"],
         "execution": "asApp",
         "audit": "critical",
         "authority": ["jira:administer"]
@@ -1877,7 +1877,7 @@
         }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "resolver"],
         "execution": "asApp",
         "audit": "standard",
         "authority": ["jira:administer"]
@@ -1943,7 +1943,7 @@
         { "code": -32012, "message": "Storage unavailable" }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "resolver"],
         "execution": "asUser",
         "audit": "standard"
       },
@@ -1985,7 +1985,7 @@
         { "code": -32012, "message": "Storage unavailable" }
       ],
       "x-forge-ahead": {
-        "web": true,
+        "callPath": ["web", "resolver"],
         "execution": "asUser",
         "audit": "standard"
       },

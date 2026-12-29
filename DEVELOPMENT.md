@@ -169,9 +169,17 @@ The drift check is included in linting. The generator reports all missing or
 changed artifacts without rewriting them. Runtime validators are distinct from
 OpenRPC lint and the meta-schema checks in the local contract tests.
 
-The generated `webPolicy` holds only each web Command's `execution` and
-`audit`. The library rejects any other shape at dispatcher creation as reviewed
-policy drift, and reads criticality from `audit: "critical"`.
+The dispatcher reads each Command's call paths, execution mode, audit policy,
+Authority, and remediation declarations from the OpenRPC catalog. The app
+uses the generated `reviewedPolicy` only to select every reviewed Command in
+its declared execution mode.
+
+Each Command's `x-forge-ahead.callPath` lists the Forge routes that may reach
+it: `web` (the HTTP webtrigger), `resolver` (UI Kit resolvers), and `action`
+(Scout and Automation actions). The library refuses a call through an
+undeclared path with `-32601 Method not found`, so a new resolver or action
+for a Command needs the path in the contract and the same `callPath` passed to
+`invokeCommand`.
 
 The app imports the RPC library as `@forge-ahead/rpc`, an npm alias for the
 package that names itself `forge-ahead-rpc`. When following the library's

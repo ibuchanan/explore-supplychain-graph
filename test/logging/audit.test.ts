@@ -257,17 +257,13 @@ it("fails closed before a critical handler when durable audit is unavailable or 
           ? {
               ...method,
               "x-forge-ahead": {
-                web: true,
+                callPath: ["web"],
                 execution: "asApp",
                 audit: "critical",
               },
             }
           : method,
       ),
-    },
-    webPolicy: {
-      ...options.webPolicy,
-      "document.get": { execution: "asApp", audit: "critical" },
     },
     handlers: { ...options.handlers, "document.get": handler },
     inputValidators: { "document.get": () => true },

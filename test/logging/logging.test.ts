@@ -16,9 +16,17 @@ vi.mock("../../src/peer-connection/connection-storage", async (original) => ({
   },
 }));
 
-vi.mock("../../src/rpc/docs", () => ({
-  readDocs: async () => err({ code: -32099, detail: "private error detail" }),
-}));
+vi.mock("../../src/publication/automation-webhook", async (original) => {
+  const module =
+    await original<typeof import("../../src/publication/automation-webhook")>();
+  return {
+    ...module,
+    webhookCommands: {
+      ...module.webhookCommands,
+      get: async () => err({ code: -32099, detail: "private error detail" }),
+    },
+  };
+});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -125,7 +133,7 @@ it("stores success and RPC outcomes over HTTP 200 without logging private conten
     ["rpc.discover", {}, undefined],
     ["private-unknown-method", {}, -32601],
     ["document.get", { connection: "not-active", document: "unknown" }, -32012],
-    ["docs.read", { path: "README.md" }, -32000],
+    ["webhooks.get", { connection: "not-active" }, -32000],
   ] as const) {
     const call = harness().call(method, params, { id: "private-id" });
     if (expectedCode === undefined) await success(call);
@@ -156,7 +164,7 @@ it("stores success and RPC outcomes over HTTP 200 without logging private conten
     },
     {
       data: {
-        method: "docs.read",
+        method: "webhooks.get",
         outcome: "failed",
         level: "error",
         rpcErrorCode: -32000,

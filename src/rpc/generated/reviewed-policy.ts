@@ -1,30 +1,59 @@
 // Generated from openrpc.json; do not edit.
-export const webPolicy = {
+export const reviewedPolicy = {
   "workdown.export": {
+    "callPath": [
+      "web",
+      "action"
+    ],
     "execution": "asUser",
     "audit": "standard"
   },
   "docs.read": {
+    "callPath": [
+      "web",
+      "action"
+    ],
     "execution": "asApp",
     "audit": "standard"
   },
   "exchange.start": {
+    "callPath": [
+      "web"
+    ],
     "execution": "asUser",
     "audit": "standard"
   },
   "document.get": {
+    "callPath": [
+      "web",
+      "resolver",
+      "action"
+    ],
     "execution": "asApp",
     "audit": "standard"
   },
   "exchange.status": {
+    "callPath": [
+      "web",
+      "action"
+    ],
     "execution": "asUser",
     "audit": "standard"
   },
   "publication.status": {
+    "callPath": [
+      "web",
+      "action"
+    ],
     "execution": "asApp",
     "audit": "standard"
   },
   "logs.list": {
+    "callPath": [
+      "web",
+      "resolver",
+      "action"
+    ],
     "execution": "asApp",
     "audit": "standard",
     "authority": [
@@ -32,6 +61,10 @@ export const webPolicy = {
     ]
   },
   "connections.invite": {
+    "callPath": [
+      "web",
+      "resolver"
+    ],
     "execution": "asApp",
     "audit": "critical",
     "authority": [
@@ -42,6 +75,10 @@ export const webPolicy = {
     }
   },
   "connections.import": {
+    "callPath": [
+      "web",
+      "resolver"
+    ],
     "execution": "asApp",
     "audit": "critical",
     "authority": [
@@ -49,6 +86,11 @@ export const webPolicy = {
     ]
   },
   "connections.list": {
+    "callPath": [
+      "web",
+      "resolver",
+      "action"
+    ],
     "execution": "asApp",
     "audit": "standard",
     "authority": [
@@ -56,6 +98,10 @@ export const webPolicy = {
     ]
   },
   "connections.accept": {
+    "callPath": [
+      "web",
+      "resolver"
+    ],
     "execution": "asApp",
     "audit": "critical",
     "authority": [
@@ -63,6 +109,10 @@ export const webPolicy = {
     ]
   },
   "connections.revoke": {
+    "callPath": [
+      "web",
+      "resolver"
+    ],
     "execution": "asApp",
     "audit": "critical",
     "authority": [
@@ -70,6 +120,10 @@ export const webPolicy = {
     ]
   },
   "webhooks.set": {
+    "callPath": [
+      "web",
+      "resolver"
+    ],
     "execution": "asApp",
     "audit": "critical",
     "authority": [
@@ -77,6 +131,10 @@ export const webPolicy = {
     ]
   },
   "webhooks.get": {
+    "callPath": [
+      "web",
+      "resolver"
+    ],
     "execution": "asApp",
     "audit": "standard",
     "authority": [
@@ -84,10 +142,18 @@ export const webPolicy = {
     ]
   },
   "bugSharing.set": {
+    "callPath": [
+      "web",
+      "resolver"
+    ],
     "execution": "asUser",
     "audit": "standard"
   },
   "bugSharing.get": {
+    "callPath": [
+      "web",
+      "resolver"
+    ],
     "execution": "asUser",
     "audit": "standard"
   }

@@ -41,6 +41,7 @@ export function createReceivedWorkdownResolver(invoke: typeof invokeCommand) {
           payload,
           { installation: site, principal },
           resolverAudit(site, principal),
+          { callPath: "resolver" },
         );
         if (!result.isOk()) {
           if (result.error.code === -32013) return { state: "empty" } as const;

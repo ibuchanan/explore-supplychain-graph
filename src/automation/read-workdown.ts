@@ -55,6 +55,7 @@ export const createReadWorkdown =
           payload,
           { installation: site, principal: verified.principal },
           resolverAudit(site, verified.principal),
+          { callPath: "action" },
         );
         if (!result.isOk()) {
           if (result.error.code === -32010 || result.error.code === -32013)

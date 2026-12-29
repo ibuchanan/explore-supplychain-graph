@@ -7,7 +7,7 @@ import type {
   Principal,
 } from "../adapters/jira/jira";
 import type { Commands } from "../rpc/generated/contract";
-import { webPolicy } from "../rpc/generated/web-policy";
+import { reviewedPolicy } from "../rpc/generated/reviewed-policy";
 import { persistEvent, runtimeIdentity } from "./log-events";
 
 type AuditPort = NonNullable<
@@ -50,7 +50,7 @@ export const audit: AuditPort = {
   async publish(event) {
     if (
       event.data.method !== undefined &&
-      !Object.hasOwn(webPolicy, event.data.method)
+      !Object.hasOwn(reviewedPolicy, event.data.method)
     )
       throw new Error("Invalid audit event");
     // These successful Commands are represented by domain outcomes instead.

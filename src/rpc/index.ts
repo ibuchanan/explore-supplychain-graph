@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { err, ok } from "@forge-ahead/errors";
 import {
-  createWebDispatcher,
+  createReviewedDispatcher,
   type UserReader,
-  type WebOptions,
+  type ReviewedOptions,
 } from "@forge-ahead/rpc";
 import type { CommandContext } from "../adapters/jira/jira";
 import { isProjectAdmin, readSiteAdmin } from "../adapters/jira/jira";
@@ -26,13 +27,9 @@ import { environmentType } from "../runtime-environment";
 import { exportRemediation } from "../workdown/export-remediation";
 import { exportWorkdown, generateSharedWorkdown } from "../workdown/workdown";
 import { validateWorkdown } from "../workdown/workdown-validation";
-import { readDocs } from "./docs";
-import {
-  remediationActions,
-  remediationDescriptions,
-} from "./generated/remediation";
+import documents from "../generated/docs.json";
 import { inputValidators, outputValidators } from "./generated/validators.js";
-import { webPolicy } from "./generated/web-policy";
+import { reviewedPolicy } from "./generated/reviewed-policy";
 import document from "./openrpc.json";
 
 export const exchange = createExchangeCommands({
@@ -91,18 +88,22 @@ export const exchange = createExchangeCommands({
 });
 
 const selection = Object.fromEntries(
-  Object.entries(webPolicy).map(([method, { execution }]) => [
+  Object.entries(reviewedPolicy).map(([method, { execution }]) => [
     method,
     execution,
   ]),
 );
 
-export const options: WebOptions<CommandContext> = {
+const bundledDocs = new Map(Object.entries(documents));
+
+export const options: ReviewedOptions<CommandContext> = {
   catalog: document,
-  webPolicy,
   handlers: {
     "workdown.export": exportWorkdown,
-    "docs.read": readDocs,
+    "docs.read": async ({ path }: { path: string }) => {
+      const text = bundledDocs.get(path);
+      return text === undefined ? err("docs-not-found") : ok(text);
+    },
     "exchange.start": exchange.start,
     "document.get": exchange.get,
     "publication.status": exchange.status,
@@ -125,17 +126,15 @@ export const options: WebOptions<CommandContext> = {
       outputValidators["workdown.export"](value) && validateWorkdown(value),
   },
   errorCatalog: commandErrors,
-  remediationActions,
-  remediationDescriptions,
-  remediation: ({ method, kind, entry }) =>
+  remediation: ({ method, kind, callPath }) =>
     method === "workdown.export"
       ? exportRemediation(
           kind === "forbidden" ? -32001 : -32602,
           false,
-          entry === "invoke" ? "scout" : "rpc",
+          callPath === "action" ? "scout" : "rpc",
         )
       : undefined,
-  // Every reviewed web Command is exposed in its reviewed mode.
+  // Every reviewed Command is exposed in its reviewed mode on its declared paths.
   selection: () => selection,
   authorize: () => true,
   // The handler uses the same Jira-verified credential, never Forge impersonation.
@@ -172,7 +171,7 @@ export function loggedReader(reader: UserReader): UserReader {
  * `jira:administer` Authority in the contract instead.
  */
 export const authorizeWebCommand: NonNullable<
-  WebOptions<CommandContext>["authorize"]
+  ReviewedOptions<CommandContext>["authorize"]
 > = async (method, _mode, { installation, principal }) => {
   if (method !== "workdown.export") return true;
   const allowed = await readSiteAdmin(
@@ -191,21 +190,21 @@ export const authorizeWebCommand: NonNullable<
   return allowed === true;
 };
 
-const web = createWebDispatcher(options);
+const web = createReviewedDispatcher(options);
 export const { dispatch } = web;
 
-/** Invoke a web Command in process; its Authorities read as the caller. */
-export const invokeCommand: typeof web.invoke = (
-  method,
-  params,
-  context,
-  audit,
-  input,
+/** Invoke a reviewed Command in process; pass the adapter's `callPath`. */
+export const invokeCommand = (
+  method: string,
+  params: unknown,
+  context: CommandContext,
+  audit: Parameters<typeof web.invoke>[3],
+  input: { reader?: UserReader; callPath: "resolver" | "action" },
 ) =>
   web.invoke(
     method,
     params,
     context,
     audit,
-    input?.reader ? { ...input, reader: loggedReader(input.reader) } : input,
+    input.reader ? { ...input, reader: loggedReader(input.reader) } : input,
   );

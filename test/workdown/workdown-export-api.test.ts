@@ -2,7 +2,7 @@ import "../logging/audit-runtime";
 
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
-import { createWebDispatcher, type UserReader } from "@forge-ahead/rpc";
+import { createReviewedDispatcher, type UserReader } from "@forge-ahead/rpc";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { options } from "../../src/rpc";
 import { descriptionText } from "../../src/workdown/workdown-description";
@@ -32,7 +32,7 @@ const reader: UserReader = async () => ({ status: 200, body: undefined });
 
 describe("workdown.export", () => {
   it("returns corrective guidance directly from the Command dispatcher", async () => {
-    const response = await createWebDispatcher(options).dispatch(
+    const response = await createReviewedDispatcher(options).dispatch(
       {
         jsonrpc: "2.0",
         id: 1,
@@ -63,7 +63,7 @@ describe("workdown.export", () => {
     });
   });
   it("returns retry guidance directly from the Command dispatcher after a transient Jira read", async () => {
-    const response = await createWebDispatcher(options).dispatch(
+    const response = await createReviewedDispatcher(options).dispatch(
       {
         jsonrpc: "2.0",
         id: 1,
@@ -173,7 +173,7 @@ describe("workdown.export", () => {
       ),
       "utf8",
     );
-    const dispatcher = createWebDispatcher({
+    const dispatcher = createReviewedDispatcher({
       ...options,
       handlers: {
         "workdown.export": async () =>

@@ -71,7 +71,7 @@ it("runs the Command with the Forge project ID and audits the verified account",
         principal: expect.objectContaining({ accountId }),
       }),
       expect.any(Object),
-      { reader: expect.any(Function) },
+      { reader: expect.any(Function), callPath: "resolver" },
     );
     const events = publish.mock.calls.map(([event]) => event);
     expect(events).toHaveLength(2);

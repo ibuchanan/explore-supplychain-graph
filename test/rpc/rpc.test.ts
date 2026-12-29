@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
-import { publishedDocument } from "@forge-ahead/rpc";
-import { describe, expect, it, vi } from "vitest";
+import { publishedDocument, type UserReader } from "@forge-ahead/rpc";
+import { describe, expect, expectTypeOf, it, vi } from "vitest";
 import { authorityReader } from "../../src/adapters/jira/jira";
 import { logger } from "../../src/logging/logging";
 import { dispatch as dispatchCommand, invokeCommand } from "../../src/rpc";
@@ -114,8 +114,8 @@ describe("discovery dispatcher", () => {
     });
   });
   it("exposes every reviewed web Command in its reviewed execution mode", async () => {
-    const reviewed = contract.methods.filter(
-      (method) => method["x-forge-ahead"]?.web === true,
+    const reviewed = contract.methods.filter((method) =>
+      method["x-forge-ahead"]?.callPath.includes("web"),
     );
     expect(reviewed).toHaveLength(contract.methods.length);
 
@@ -132,6 +132,63 @@ describe("discovery dispatcher", () => {
         notFound.push(name);
     }
     expect(notFound).toEqual([]);
+  });
+
+  it("declares which Forge routes reach each Command", () => {
+    expect(
+      Object.fromEntries(
+        contract.methods.map(({ name, "x-forge-ahead": reviewed }) => [
+          name,
+          reviewed?.callPath,
+        ]),
+      ),
+    ).toEqual({
+      "workdown.export": ["web", "action"],
+      "docs.read": ["web", "action"],
+      "exchange.start": ["web"],
+      "document.get": ["web", "resolver", "action"],
+      "exchange.status": ["web", "action"],
+      "publication.status": ["web", "action"],
+      "logs.list": ["web", "resolver", "action"],
+      "connections.invite": ["web", "resolver"],
+      "connections.import": ["web", "resolver"],
+      "connections.list": ["web", "resolver", "action"],
+      "connections.accept": ["web", "resolver"],
+      "connections.revoke": ["web", "resolver"],
+      "webhooks.set": ["web", "resolver"],
+      "webhooks.get": ["web", "resolver"],
+      "bugSharing.set": ["web", "resolver"],
+      "bugSharing.get": ["web", "resolver"],
+    });
+  });
+
+  it("requires an explicit in-process call path", () => {
+    expectTypeOf<Parameters<typeof invokeCommand>[4]>().toEqualTypeOf<{
+      reader?: UserReader;
+      callPath: "resolver" | "action";
+    }>();
+  });
+
+  it("reaches each Command only through the routes its contract declares", async () => {
+    const mismatched = [];
+    for (const { name, "x-forge-ahead": reviewed } of contract.methods)
+      for (const callPath of ["resolver", "action"] as const) {
+        const declared = reviewed?.callPath.includes(callPath) ?? false;
+        const result = await invokeCommand(
+          name as Parameters<typeof invokeCommand>[0],
+          { unexpected: true },
+          {
+            installation: admittedInstallation,
+            principal: { accountId: "reader", authorization },
+          },
+          undefined,
+          { callPath },
+        );
+        // Undeclared routes are refused as not found before any other gate.
+        const notFound = result.isErr() && result.error.code === -32601;
+        if (notFound === declared) mismatched.push(`${callPath}:${name}`);
+      }
+    expect(mismatched).toEqual([]);
   });
 
   it("serves the application contract, which does not list discovery itself", async () => {
@@ -218,8 +275,11 @@ describe("Site Admin Authority on in-process invocation", () => {
     installation: admittedInstallation,
     principal: { accountId: "caller", authorization },
   };
-  const list = (reader?: Parameters<typeof invokeCommand>[4]) =>
-    invokeCommand("connections.list", {}, context, undefined, reader);
+  const list = (options?: { reader: UserReader }) =>
+    invokeCommand("connections.list", {}, context, undefined, {
+      callPath: "resolver",
+      ...options,
+    });
   const permission = (havePermission: unknown) => async () => ({
     status: 200,
     body: { permissions: { ADMINISTER: { havePermission } } },
@@ -259,6 +319,20 @@ describe("authorityReader", () => {
     await expect(reader("/wiki/rest/api/user/current")).rejects.toThrow(
       "Unsupported product path",
     );
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("rejects noncanonical Jira paths before reading", async () => {
+    const read = vi.fn(async () => Response.json({}));
+    const reader = authorityReader(admittedInstallation, read);
+    for (const path of [
+      "/rest/api/3//myself",
+      "/rest/api/3/issue\\detail",
+      "/rest/api/3/issue/../myself",
+      "/rest/api/3/issue/%2e%2E/myself",
+    ]) {
+      await expect(reader(path)).rejects.toThrow("Unsupported product path");
+    }
     expect(read).not.toHaveBeenCalled();
   });
 

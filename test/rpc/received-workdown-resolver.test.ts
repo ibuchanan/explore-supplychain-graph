@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { err, ok } from "@forge-ahead/errors";
-import { createWebDispatcher } from "@forge-ahead/rpc";
+import { createReviewedDispatcher } from "@forge-ahead/rpc";
 import { beforeEach, expect, it, vi } from "vitest";
 import {
   createReceivedWorkdownResolver,
@@ -93,6 +93,7 @@ it("returns the exact retained Bug and sequence under the Blue reader context", 
       principal: expect.objectContaining({ accountId }),
     }),
     expect.any(Object),
+    { callPath: "resolver" },
   );
   expect(boundary.read).toHaveBeenCalledTimes(1);
 });
@@ -158,7 +159,7 @@ it("validates results and persists one content-free audit session per read", asy
     .fn()
     .mockResolvedValueOnce(ok(bug))
     .mockResolvedValueOnce(ok({ ...bug, updateSequenceNumber: 0 }));
-  const dispatcher = createWebDispatcher({
+  const dispatcher = createReviewedDispatcher({
     ...options,
     handlers: { ["document.get"]: getDocument },
   });

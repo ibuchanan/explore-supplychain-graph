@@ -11,8 +11,13 @@ vi.mock("@forge/api", () => ({
     asUser: (accountId: string) => {
       state.accountIds.push(accountId);
       return {
-        requestJira: async (path: string) => {
+        requestJira: async (path: string, init?: RequestInit) => {
           state.paths.push(path);
+          if (path === "/rest/api/3/myself") {
+            if (init?.redirect === "error")
+              throw new Error("Unexpected redirect");
+            return { ok: true, status: 200, json: async () => ({}) };
+          }
           if (state.denied) throw new Error("private authorization details");
           return {
             ok: true,
@@ -31,7 +36,14 @@ vi.mock("@forge/api", () => ({
 }));
 
 import { jiraGet } from "../../../src/adapters/jira/jira";
+import { userJiraReader } from "../../../src/adapters/jira/jira-user-reader";
 import { eventPrincipal } from "../../../src/adapters/jira/jira-event-adapter";
+
+it("does not follow redirects on a Forge Jira read", async () => {
+  await expect(
+    userJiraReader()("myself", new AbortController().signal),
+  ).rejects.toThrow("Unexpected redirect");
+});
 
 beforeEach(() => {
   state.accountIds.length = 0;
@@ -60,4 +72,15 @@ it("routes Jira reads as the retained account without caller tokens or app fallb
     ),
   ).rejects.toThrow();
   expect(state.appCalls).toBe(0);
+});
+
+it("rejects noncanonical Jira paths without calling Forge", async () => {
+  const read = userJiraReader();
+  const signal = new AbortController().signal;
+  for (const path of ["/myself", "issue\\detail", "issue/../myself"]) {
+    await expect(read(path, signal)).rejects.toThrow(
+      "Unsupported product path",
+    );
+  }
+  expect(state.paths).toEqual([]);
 });

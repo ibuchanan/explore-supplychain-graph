@@ -1,5 +1,5 @@
 import { err, ok } from "@forge-ahead/errors";
-import { createWebDispatcher, type UserReader } from "@forge-ahead/rpc";
+import { createReviewedDispatcher, type UserReader } from "@forge-ahead/rpc";
 import { createRecordingSend } from "@forge-ahead/rpc/testing";
 import * as fc from "fast-check";
 import { describe, expect, it, vi } from "vitest";
@@ -584,7 +584,7 @@ describe("Exchange publication", () => {
     // asUser Commands need a bound reader; these handlers never call it.
     const reader: UserReader = async () => ({ status: 200, body: undefined });
     const business = createExchangeCommands(defaults());
-    const dispatch = createWebDispatcher({
+    const dispatch = createReviewedDispatcher({
       ...options,
       handlers: {
         ...options.handlers,

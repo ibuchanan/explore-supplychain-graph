@@ -204,7 +204,7 @@ function defineConnectionResolvers(
                 payload,
                 { installation: site, principal },
                 resolverAudit(site, principal),
-                { reader },
+                { reader, callPath: "resolver" },
               );
               return result.isOk()
                 ? { ok: true, result: result.value }
@@ -259,7 +259,7 @@ export function createLogResolver(invoke: typeof invokeCommand) {
             payload,
             { installation: site, principal },
             resolverAudit(site, principal),
-            { reader },
+            { reader, callPath: "resolver" },
           );
           if (result.isOk()) return { ok: true, page: result.value };
           return { ok: false, error: logError(result.error.code) };

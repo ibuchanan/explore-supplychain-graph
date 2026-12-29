@@ -216,6 +216,17 @@ export async function readSourceJiraResult(
 
 const jiraPlatformPath = "/rest/api/3/";
 
+export function assertJiraRelativePath(path: string): void {
+  const pathname = path.split(/[?#]/, 1)[0] ?? "";
+  if (
+    !pathname ||
+    pathname.startsWith("/") ||
+    path.includes("\\") ||
+    /(?:^|\/)(?:\.|%2e){2}(?:\/|$)/i.test(pathname)
+  )
+    throw new TypeError("Unsupported product path");
+}
+
 /**
  * Bind the reader that Command authorities such as `jira:administer` use to
  * this verified credential. Only Jira platform paths are readable.
@@ -227,11 +238,9 @@ export function authorityReader(
   return async (path) => {
     if (!path.startsWith(jiraPlatformPath))
       throw new Error("Unsupported product path");
-    const response = await jiraGet(
-      installation,
-      authorization,
-      path.slice(jiraPlatformPath.length),
-    );
+    const relativePath = path.slice(jiraPlatformPath.length);
+    assertJiraRelativePath(relativePath);
+    const response = await jiraGet(installation, authorization, relativePath);
     return {
       status: response.status,
       body: response.ok ? await response.json() : undefined,

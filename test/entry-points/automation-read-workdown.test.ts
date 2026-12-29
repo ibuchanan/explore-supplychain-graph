@@ -92,6 +92,7 @@ it("reads with the verified Automation user's destination identity outside Devel
       principal: expect.objectContaining({ accountId: "reader" }),
     }),
     { emit: expect.any(Function) },
+    { callPath: "action" },
   );
 });
 

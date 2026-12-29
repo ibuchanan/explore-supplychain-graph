@@ -5,7 +5,7 @@ import {
   outputValidators,
   validateRetryStageStatus,
 } from "../../src/rpc/generated/validators.js";
-import { webPolicy } from "../../src/rpc/generated/web-policy";
+import { reviewedPolicy } from "../../src/rpc/generated/reviewed-policy";
 import commands from "../../src/rpc/openrpc.json";
 import { validateWorkdown } from "../../src/workdown/workdown-validation";
 import { validateOpenRpc } from "./openrpc";
@@ -141,12 +141,14 @@ describe("application Command contract", () => {
     });
   });
 
-  it("emits each reviewed web policy as its execution mode, audit level and Authorities", () => {
-    expect(webPolicy["workdown.export"]).toEqual({
+  it("emits each reviewed policy as its call paths, execution mode, audit level and Authorities", () => {
+    expect(reviewedPolicy["workdown.export"]).toEqual({
+      callPath: ["web", "action"],
       execution: "asUser",
       audit: "standard",
     });
-    expect(webPolicy["connections.revoke"]).toEqual({
+    expect(reviewedPolicy["connections.revoke"]).toEqual({
+      callPath: ["web", "resolver"],
       execution: "asApp",
       audit: "critical",
       authority: ["jira:administer"],
