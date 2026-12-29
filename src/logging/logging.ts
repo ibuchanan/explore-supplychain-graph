@@ -54,28 +54,24 @@ function pick(record: Record<string, unknown>, ...keys: string[]) {
   );
 }
 
-function dataFor(
+type EventFields = (
   record: Record<string, unknown>,
-  level: string,
-): Record<string, unknown> | undefined {
-  let identity: { installationId: string; environment: string };
-  try {
-    identity = runtimeIdentity();
-  } catch {
-    return undefined;
-  }
-  const event = record["msg"];
-  const context = getLogContext();
-  const requestId = context["requestId"];
-  const base = { ...identity, level, event };
-  const trace = validCorrelationId(requestId)
-    ? { correlationId: requestId }
-    : {};
-  switch (event) {
-    case "workdown.background": {
+  context: ReturnType<typeof getLogContext>,
+  requestId: unknown,
+) => Record<string, unknown>;
+
+const publicationFields: EventFields = (record, _context, requestId) => ({
+  ...(validCorrelationId(requestId) && { correlationId: requestId }),
+  ...pick(record, "stage", "outcome"),
+});
+
+/** The fields each persisted operational event keeps, keyed by its message. */
+const eventFields = new Map<string, EventFields>([
+  [
+    "workdown.background",
+    (record, context, requestId) => {
       const handoff = record["handoffId"] ?? context["handoffId"];
       return {
-        ...base,
         ...(validHandoffId(handoff) && { correlationId: handoff }),
         ...(validHandoffId(requestId) && { invocationId: requestId }),
         ...pick(
@@ -87,49 +83,69 @@ function dataFor(
           "dependencyStatus",
         ),
       };
-    }
-    case "workdown.command":
-      return {
-        ...base,
-        ...(validCorrelationId(requestId) && { invocationId: requestId }),
-        ...pick(
-          record,
-          "correlationId",
-          "callPath",
-          "outcome",
-          "durationMs",
-          "statusCode",
-          "rpcErrorCode",
-          "gate",
-          "method",
-        ),
-      };
-    case "workdown.jira-refresh":
-      return {
-        ...base,
-        ...pick(record, "outcome", "correlationId", "attempt", "reason"),
-      };
-    case "workdown.connection.setup":
-      return {
-        ...base,
-        correlationId: record["connectionId"] ?? requestId,
-        invocationId: requestId,
-        ...pick(
-          record,
-          "stage",
-          "outcome",
-          "reason",
-          "detail",
-          "peerStatus",
-          "peerEndpointIssue",
-        ),
-      };
-    case "workdown.publication":
-    case "workdown.publication.summary":
-      return { ...base, ...trace, ...pick(record, "stage", "outcome") };
-    default:
-      return undefined;
+    },
+  ],
+  [
+    "workdown.command",
+    (record, _context, requestId) => ({
+      ...(validCorrelationId(requestId) && { invocationId: requestId }),
+      ...pick(
+        record,
+        "correlationId",
+        "callPath",
+        "outcome",
+        "durationMs",
+        "statusCode",
+        "rpcErrorCode",
+        "gate",
+        "method",
+      ),
+    }),
+  ],
+  [
+    "workdown.jira-refresh",
+    (record) => pick(record, "outcome", "correlationId", "attempt", "reason"),
+  ],
+  [
+    "workdown.connection.setup",
+    (record, _context, requestId) => ({
+      correlationId: record["connectionId"] ?? requestId,
+      invocationId: requestId,
+      ...pick(
+        record,
+        "stage",
+        "outcome",
+        "reason",
+        "detail",
+        "peerStatus",
+        "peerEndpointIssue",
+      ),
+    }),
+  ],
+  ["workdown.publication", publicationFields],
+  ["workdown.publication.summary", publicationFields],
+]);
+
+function dataFor(
+  record: Record<string, unknown>,
+  level: string,
+): Record<string, unknown> | undefined {
+  let identity: { installationId: string; environment: string };
+  try {
+    identity = runtimeIdentity();
+  } catch {
+    return undefined;
   }
+  const event = record["msg"];
+  const fields = typeof event === "string" && eventFields.get(event);
+  if (!fields) return undefined;
+  const context = getLogContext();
+  return {
+    ...identity,
+    level,
+    event,
+    ...fields(record, context, context["requestId"]),
+  };
 }
 
 function captureRecord(line: string) {

@@ -175,19 +175,25 @@ type ResourceAudit = Extract<
 
 type Actor = NonNullable<ResourceAudit["actor"]>;
 
+/** How each call path authenticates a human; other paths have no human. */
+const humanMechanism: Partial<
+  Record<AuditOrigin["callPath"], "jira-basic" | "forge-session">
+> = { web: "jira-basic", resolver: "forge-session", action: "forge-session" };
+
 function authenticationMechanism(
   callPath: AuditOrigin["callPath"],
   actor?: Actor,
 ) {
-  if (actor?.kind === "system") return "not-applicable";
-  if (callPath === "peer" && actor?.kind === "peer-connection")
-    return "peer-connection";
-  if (actor?.kind === "human") {
-    if (callPath === "web") return "jira-basic";
-    if (callPath === "resolver" || callPath === "action")
-      return "forge-session";
+  switch (actor?.kind) {
+    case "system":
+      return "not-applicable";
+    case "peer-connection":
+      return callPath === "peer" ? "peer-connection" : "unavailable";
+    case "human":
+      return humanMechanism[callPath] ?? "unavailable";
+    default:
+      return "unavailable";
   }
-  return "unavailable";
 }
 
 const commandChange = (method?: string) =>

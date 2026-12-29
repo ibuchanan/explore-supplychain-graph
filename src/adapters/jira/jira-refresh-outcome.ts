@@ -12,7 +12,8 @@ type RefreshOrigin = "change" | "retry";
 export type RefreshFacts =
   | { kind: "registration-succeeded" }
   | { kind: "subject"; attempted: number; failed: number }
-  | { kind: "invalid-work" | "no-registration" }
+  | { kind: "invalid-work" }
+  | { kind: "no-registration" }
   | { kind: "failed"; fields: BackgroundFields }
   | { kind: "storage-failed" }
   | {
@@ -43,46 +44,63 @@ type RefreshDecision = {
   retry?: RetryDirective;
 };
 
+function enqueueDecision({
+  acknowledged,
+  fields,
+}: Extract<RefreshFacts, { kind: "enqueue" }>): RefreshDecision {
+  const outcome = acknowledged ? "queued" : "enqueue-unconfirmed";
+  return { outcome, background: { outcome, fields } };
+}
+
+function recoveryDecision({
+  state,
+  fields,
+  retry,
+}: Extract<RefreshFacts, { kind: "recovery" }>): RefreshDecision {
+  if (retry)
+    return {
+      outcome: "retry-requested",
+      retry,
+      background: { outcome: "retry-requested", fields },
+    };
+  return {
+    outcome: "failed",
+    ...((state === "exhausted" || state === "retry-delay-unsupported") && {
+      reason: state,
+    }),
+    background: { outcome: state, fields },
+  };
+}
+
+/** A Subject with no attempted registrations settles like no registration. */
+function subjectDecision(
+  facts:
+    | Extract<RefreshFacts, { kind: "subject" }>
+    | { kind: "registration-succeeded" | "no-registration" },
+): RefreshDecision {
+  if (
+    facts.kind === "no-registration" ||
+    (facts.kind === "subject" && !facts.attempted)
+  )
+    return {
+      outcome: "skipped",
+      reason: "no-registration",
+      background: { outcome: "skipped", fields: { reason: "no-registration" } },
+    };
+  if (facts.kind === "subject" && facts.failed) return { outcome: "failed" };
+  return { outcome: "completed", background: { outcome: "completed" } };
+}
+
 function decideRefreshOutcome(facts: RefreshFacts): RefreshDecision {
   switch (facts.kind) {
-    case "enqueue": {
-      const outcome = facts.acknowledged ? "queued" : "enqueue-unconfirmed";
-      return { outcome, background: { outcome, fields: facts.fields } };
-    }
-    case "recovery": {
-      const { state, fields, retry } = facts;
-      if (retry)
-        return {
-          outcome: "retry-requested",
-          retry,
-          background: { outcome: "retry-requested", fields },
-        };
-      return {
-        outcome: "failed",
-        ...((state === "exhausted" || state === "retry-delay-unsupported") && {
-          reason: state,
-        }),
-        background: { outcome: state, fields },
-      };
-    }
+    case "enqueue":
+      return enqueueDecision(facts);
+    case "recovery":
+      return recoveryDecision(facts);
     case "subject":
     case "registration-succeeded":
     case "no-registration":
-      if (
-        facts.kind === "no-registration" ||
-        (facts.kind === "subject" && !facts.attempted)
-      )
-        return {
-          outcome: "skipped",
-          reason: "no-registration",
-          background: {
-            outcome: "skipped",
-            fields: { reason: "no-registration" },
-          },
-        };
-      if (facts.kind === "subject" && facts.failed)
-        return { outcome: "failed" };
-      return { outcome: "completed", background: { outcome: "completed" } };
+      return subjectDecision(facts);
     case "failed":
       return {
         outcome: "failed",

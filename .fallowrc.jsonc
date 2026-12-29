@@ -11,7 +11,12 @@
   "ignoreExports": [
     { "file": "src/rpc/generated/contract.ts", "exports": ["*"] },
     { "file": "src/rpc/generated/remediation.ts", "exports": ["*"] },
-    { "file": "src/rpc/generated/validators.js", "exports": ["*"] }
+    { "file": "src/rpc/generated/validators.js", "exports": ["*"] },
+    // Tests keep an independent copy of the production key scheme on purpose.
+    {
+      "file": "test/support/exchange-keys.ts",
+      "exports": ["exchangeDocumentKey"]
+    }
   ],
   "boundaries": {
     "zones": [
