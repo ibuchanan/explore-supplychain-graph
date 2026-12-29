@@ -21,6 +21,7 @@ import {
 import { type IngestionFailure, nativeRetry } from "./retry";
 import { enqueueRetry } from "./retry-queue";
 import { fail } from "./retry-stage";
+
 const pageSize = 25;
 
 export async function queueBugFromJiraEvent(

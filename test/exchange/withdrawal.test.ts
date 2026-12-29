@@ -1,8 +1,8 @@
 import { err, ok } from "@forge-ahead/errors";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import {
-  itemKey,
   type InventoryItem,
+  itemKey,
   nextWithdrawalTarget,
 } from "../../src/exchange/withdrawal-inventory";
 import type { Lifecycle } from "../../src/peer-connection/connection-storage";

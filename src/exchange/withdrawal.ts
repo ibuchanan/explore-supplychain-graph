@@ -8,8 +8,8 @@ import { uuid } from "../peer-connection/peer-wire";
 import { revocation } from "../peer-connection/revocation-transitions";
 import type { Commands } from "../rpc/generated/contract";
 import { classifyFailure } from "./retry";
-import { isDue, secondsUntilDue } from "./retry-stage";
 import { enqueueRetry } from "./retry-queue";
+import { isDue, secondsUntilDue } from "./retry-stage";
 import { nextWithdrawalTarget } from "./withdrawal-inventory";
 import {
   hasQueuedWithdrawalWork,

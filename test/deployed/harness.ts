@@ -1,12 +1,12 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
 import { fromSafePromise } from "@forge-ahead/errors";
-import { checkDiscovery } from "@forge-ahead/rpc/discovery";
 import {
   createRpcClient,
   fetchTransport,
   type RpcClientFailure,
 } from "@forge-ahead/rpc/client";
+import { checkDiscovery } from "@forge-ahead/rpc/discovery";
 import Ajv from "ajv";
 import contract from "../../src/rpc/openrpc.json" with { type: "json" };
 
